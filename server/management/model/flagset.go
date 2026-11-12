@@ -87,8 +87,8 @@ type CreateAPIKeyRequest struct {
 	Label string `json:"label" validate:"required" example:"relay-proxy-prod"`
 }
 
-// RelayProxyFlagset is a live flagset with its API keys and notifiers, as
-// needed to write a relay proxy configuration.
+// RelayProxyFlagset is a live flagset with its API keys, notifiers and
+// exporters, as needed to write a relay proxy configuration.
 type RelayProxyFlagset struct {
 	ID       string   `db:"id" json:"id"`
 	Name     string   `db:"name" json:"name"`
@@ -97,6 +97,7 @@ type RelayProxyFlagset struct {
 	// EvaluationContextEnrichment is a JSON object, or empty when unset.
 	EvaluationContextEnrichment json.RawMessage `db:"evaluation_context_enrichment" json:"evaluationContextEnrichment,omitempty"` //nolint:lll // struct tags cannot be wrapped
 	Notifiers                   []Notifier      `db:"notifiers" json:"notifiers"`
+	Exporters                   []Exporter      `db:"exporters" json:"exporters"`
 	RelayProxySettings
 }
 

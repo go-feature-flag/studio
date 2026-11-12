@@ -349,15 +349,16 @@ func TestFlagsetRepoListForRelayProxy(t *testing.T) {
 	defaults := model.RelayProxySettings{PollingInterval: 60000}
 	assert.Equal(t, []model.RelayProxyFlagset{
 		{ID: keyless.ID, Name: "empty", TeamName: "Platform", APIKeys: []string{}, RelayProxySettings: defaults,
-			Notifiers: []model.Notifier{}},
+			Notifiers: []model.Notifier{}, Exporters: []model.Exporter{}},
 		{
 			ID: prod.ID, Name: "prod", TeamName: "Platform", APIKeys: []string{"goff_first", "goff_second"},
-			RelayProxySettings: defaults, Notifiers: []model.Notifier{},
+			RelayProxySettings: defaults, Notifiers: []model.Notifier{}, Exporters: []model.Exporter{},
 		},
 		{
 			ID: dev.ID, Name: "dev", TeamName: "Web", APIKeys: []string{"goff_dev"},
 			RelayProxySettings: model.RelayProxySettings{PollingInterval: 5000, Environment: "development"},
 			Notifiers:          notifiers,
+			Exporters:          exporters,
 		},
 	}, got, "live flagsets of this company only, ordered by team then name, keys oldest first")
 

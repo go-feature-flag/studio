@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/gofeatureflag/flag-management-system/server/management/model"
 	"github.com/stretchr/testify/assert"
@@ -176,4 +177,42 @@ func TestValidateExporters(t *testing.T) {
 			assert.Equal(t, tt.wantFields, exporterErrorFields(t, err))
 		})
 	}
+}
+
+// An exporter is free-form input that ends up in goff-proxy.yaml: whatever
+// passes validation must render to YAML that reads back the same values.
+func FuzzExporterRendering(f *testing.F) {
+	for _, seed := range [][3]string{
+		{"Lake", "evaluations", "{{ .Key}};{{ .Value}}\n"},
+		{"a\nkind: log", "dir: [1] #comment", "\"a: b\"\t{{ .Key}}\r\n"},
+		{" ", "\u2028x\x85", "'\n- kind: log"},
+	} {
+		f.Add(seed[0], seed[1], seed[2])
+	}
+	f.Fuzz(func(t *testing.T, name, text, template string) {
+		es := []model.Exporter{
+			{Name: name, Kind: model.ExporterFile, Enabled: true, OutputDir: text, Filename: text, CsvTemplate: template},
+			{
+				Name: name, Kind: model.ExporterWebhook, Enabled: true, EndpointURL: "https://collector.example",
+				Secret: template, Meta: map[string]string{"k": text},
+			},
+			{Name: name, Kind: model.ExporterKafka, Enabled: true, Topic: text, Addresses: []string{text}},
+		}
+		// JSON decoding already turns invalid UTF-8 into U+FFFD before validation.
+		if validateExporters(es) != nil || !utf8.ValidString(template) {
+			return
+		}
+		_, got := parseRelayProxyConfig(t, []model.RelayProxyFlagset{
+			{ID: "id-1", Name: "prod", TeamName: "T", APIKeys: []string{"goff_a"}, Exporters: es},
+		})
+		require.Len(t, got.FlagSets, 1)
+		assert.Equal(t, []relayProxyExporter{
+			{Kind: "file", OutputDir: es[0].OutputDir, Filename: es[0].Filename, CsvTemplate: template},
+			{
+				Kind: "webhook", EndpointURL: "https://collector.example", Secret: template,
+				Meta: map[string]string{"k": text},
+			},
+			{Kind: "kafka", Kafka: relayProxyKafka{Topic: es[2].Topic, Addresses: es[2].Addresses}},
+		}, got.FlagSets[0].Exporters)
+	})
 }

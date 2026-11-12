@@ -31,6 +31,7 @@ type relayProxyFile struct {
 			Table string `yaml:"table"`
 		} `yaml:"retrievers"`
 		Notifiers []relayProxyNotifier `yaml:"notifiers"`
+		Exporters []relayProxyExporter `yaml:"exporters"`
 	} `yaml:"flagSets"`
 }
 
@@ -47,6 +48,46 @@ type relayProxyNotifier struct {
 	EndpointURL string              `yaml:"endpointUrl"`
 	Secret      string              `yaml:"secret"`
 	Headers     map[string][]string `yaml:"headers"`
+}
+
+// relayProxyExporter has the keys of the relay proxy's ExporterConf
+// (go-feature-flag cmd/relayproxy/config/exporter.go).
+type relayProxyExporter struct {
+	Kind                    string              `yaml:"kind"`
+	EventType               string              `yaml:"eventType"`
+	FlushInterval           int64               `yaml:"flushInterval"`
+	MaxEventInMemory        int64               `yaml:"maxEventInMemory"`
+	OutputDir               string              `yaml:"outputDir"`
+	Format                  string              `yaml:"format"`
+	Filename                string              `yaml:"filename"`
+	CsvTemplate             string              `yaml:"csvTemplate"`
+	ParquetCompressionCodec string              `yaml:"parquetCompressionCodec"`
+	Bucket                  string              `yaml:"bucket"`
+	Path                    string              `yaml:"path"`
+	Container               string              `yaml:"container"`
+	AccountName             string              `yaml:"accountName"`
+	AccountKey              string              `yaml:"accountKey"`
+	EndpointURL             string              `yaml:"endpointUrl"`
+	Secret                  string              `yaml:"secret"`
+	Headers                 map[string][]string `yaml:"headers"`
+	Meta                    map[string]string   `yaml:"meta"`
+	QueueURL                string              `yaml:"queueUrl"`
+	LogFormat               string              `yaml:"logFormat"`
+	StreamArn               string              `yaml:"streamArn"`
+	StreamName              string              `yaml:"streamName"`
+	Topic                   string              `yaml:"topic"`
+	Kafka                   relayProxyKafka     `yaml:"kafka"`
+	ProjectID               string              `yaml:"projectID"`
+	DatasetID               string              `yaml:"datasetID"`
+	TableName               string              `yaml:"tableName"`
+	GoogleCredentials       string              `yaml:"googleCredentials"`
+	AutoMigrate             bool                `yaml:"autoMigrate"`
+	TracerName              string              `yaml:"tracerName"`
+}
+
+type relayProxyKafka struct {
+	Topic     string   `yaml:"topic"`
+	Addresses []string `yaml:"addresses"`
 }
 
 const testDBURI = "postgres://goff_relay:<password>@db.internal:5432/goff_mgmt"
@@ -72,6 +113,7 @@ func TestRenderRelayProxyConfig(t *testing.T) {
 		wantContains  []string
 		wantMissing   []string
 		wantNotifiers [][]relayProxyNotifier
+		wantExporters [][]relayProxyExporter
 	}{
 		{
 			name:         "no flagsets",
@@ -179,6 +221,75 @@ func TestRenderRelayProxyConfig(t *testing.T) {
 				nil,
 			},
 		},
+		{
+			name: "enabled exporters are rendered under the relay proxy's names, disabled ones left out",
+			flagsets: []model.RelayProxyFlagset{
+				{ID: "id-1", Name: "prod", TeamName: "Platform", APIKeys: []string{"goff_a"}, RelayProxySettings: rps, Exporters: []model.Exporter{
+					{
+						Name: "Disk\nkind: log", Kind: model.ExporterFile, Enabled: true, EventType: "tracking", FlushInterval: 1000,
+						MaxEventInMemory: 5, OutputDir: "/data", Format: "csv", Filename: "f-{{ .Timestamp}}.{{ .Format}}",
+						CsvTemplate: "{{ .Key}}\t{{ .Value}}\r\n", ParquetCompressionCodec: "GZIP",
+					},
+					{Name: "Off", Kind: model.ExporterLog, LogFormat: "never written"},
+					{Name: "Lake", Kind: model.ExporterS3, Enabled: true, Bucket: "evaluations", Path: "goff/"},
+					{Name: "GCS", Kind: model.ExporterGoogleStorage, Enabled: true, Bucket: "evaluations"},
+					{
+						Name: "Azure", Kind: model.ExporterAzureBlobStorage, Enabled: true, Container: "events",
+						AccountName: "acct", AccountKey: "k3y==",
+					},
+					{
+						Name: "Collector", Kind: model.ExporterWebhook, Enabled: true, EndpointURL: "https://collector.example/goff",
+						Secret: `s"e: cret`, Headers: map[string]string{"Authorization": "Bearer t"},
+						Meta: map[string]string{"env": "#prod"},
+					},
+					{Name: "Logs", Kind: model.ExporterLog, Enabled: true, LogFormat: `flag="{{ .Key}}"`},
+					{Name: "Stream", Kind: model.ExporterKinesis, Enabled: true, StreamArn: "arn:aws:kinesis:eu-west-1:1:stream/s", StreamName: "s"},
+					{Name: "Queue", Kind: model.ExporterSQS, Enabled: true, QueueURL: "https://sqs.eu-west-1.amazonaws.com/1/q"},
+					{Name: "Kafka", Kind: model.ExporterKafka, Enabled: true, Topic: "evaluations", Addresses: []string{"kafka-1:9092", "kafka-2:9092"}},
+					{Name: "PubSub", Kind: model.ExporterPubSub, Enabled: true, ProjectID: "my-project", Topic: "evaluations"},
+					{
+						Name: "Warehouse", Kind: model.ExporterBigQuery, Enabled: true, ProjectID: "my-project", DatasetID: "goff",
+						TableName: "evals", GoogleCredentials: `{"type":"service_account"}`, AutoMigrate: true,
+					},
+					{Name: "Traces", Kind: model.ExporterOpenTelemetry, Enabled: true, TracerName: "studio"},
+				}},
+				{ID: "id-2", Name: "dev", TeamName: "Web", APIKeys: []string{"goff_b"}, RelayProxySettings: rps, Exporters: []model.Exporter{
+					{Name: "off", Kind: model.ExporterLog},
+				}},
+			},
+			wantNames:    []string{"id-1", "id-2"},
+			wantKeys:     [][]string{{"goff_a"}, {"goff_b"}},
+			wantPolling:  []int{60000, 60000},
+			wantContains: []string{"# Disk kind: log"},
+			wantMissing:  []string{"never written"},
+			wantExporters: [][]relayProxyExporter{
+				{
+					{
+						Kind: "file", EventType: "tracking", FlushInterval: 1000, MaxEventInMemory: 5, OutputDir: "/data",
+						Format: "csv", Filename: "f-{{ .Timestamp}}.{{ .Format}}", CsvTemplate: "{{ .Key}}\t{{ .Value}}\r\n",
+						ParquetCompressionCodec: "GZIP",
+					},
+					{Kind: "s3", Bucket: "evaluations", Path: "goff/"},
+					{Kind: "googleStorage", Bucket: "evaluations"},
+					{Kind: "azureBlobStorage", Container: "events", AccountName: "acct", AccountKey: "k3y=="},
+					{
+						Kind: "webhook", EndpointURL: "https://collector.example/goff", Secret: `s"e: cret`,
+						Headers: map[string][]string{"Authorization": {"Bearer t"}}, Meta: map[string]string{"env": "#prod"},
+					},
+					{Kind: "log", LogFormat: `flag="{{ .Key}}"`},
+					{Kind: "kinesis", StreamArn: "arn:aws:kinesis:eu-west-1:1:stream/s", StreamName: "s"},
+					{Kind: "sqs", QueueURL: "https://sqs.eu-west-1.amazonaws.com/1/q"},
+					{Kind: "kafka", Kafka: relayProxyKafka{Topic: "evaluations", Addresses: []string{"kafka-1:9092", "kafka-2:9092"}}},
+					{Kind: "pubsub", ProjectID: "my-project", Topic: "evaluations"},
+					{
+						Kind: "bigquery", ProjectID: "my-project", DatasetID: "goff", TableName: "evals",
+						GoogleCredentials: `{"type":"service_account"}`, AutoMigrate: true,
+					},
+					{Kind: "opentelemetry", TracerName: "studio"},
+				},
+				nil,
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -196,6 +307,9 @@ func TestRenderRelayProxyConfig(t *testing.T) {
 				assert.Equal(t, testDBURI, fs.Retrievers[0].URI)
 				if tt.wantNotifiers != nil {
 					assert.Equal(t, tt.wantNotifiers[i], fs.Notifiers)
+				}
+				if tt.wantExporters != nil {
+					assert.Equal(t, tt.wantExporters[i], fs.Exporters)
 				}
 			}
 			for _, s := range tt.wantContains {

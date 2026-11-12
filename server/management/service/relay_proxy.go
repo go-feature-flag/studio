@@ -26,7 +26,58 @@ var relayProxyTemplate = template.Must(template.New("goff-proxy.yaml").Funcs(tem
 	"quote":      strconv.Quote,
 	"comment":    yamlComment,
 	"enrichment": yamlEnrichment,
+	"options":    exporterOptions,
 }).Parse(relayProxyTemplateText))
+
+type yamlOption struct{ Key, Value string }
+
+// exporterOptions lists the options an exporter sets, under their relay proxy
+// names and ready to be written. Its kafka settings, headers and meta are
+// nested, so the template writes them.
+func exporterOptions(e model.Exporter) []yamlOption {
+	var opts []yamlOption
+	text := func(key, value string) {
+		if value != "" {
+			opts = append(opts, yamlOption{key, strconv.Quote(value)})
+		}
+	}
+	number := func(key string, value int64) {
+		if value != 0 {
+			opts = append(opts, yamlOption{key, strconv.FormatInt(value, 10)})
+		}
+	}
+	text("eventType", e.EventType)
+	number("flushInterval", e.FlushInterval)
+	number("maxEventInMemory", e.MaxEventInMemory)
+	text("outputDir", e.OutputDir)
+	text("bucket", e.Bucket)
+	text("container", e.Container)
+	text("accountName", e.AccountName)
+	text("accountKey", e.AccountKey)
+	text("path", e.Path)
+	text("format", e.Format)
+	text("filename", e.Filename)
+	text("csvTemplate", e.CsvTemplate)
+	text("parquetCompressionCodec", e.ParquetCompressionCodec)
+	text("endpointUrl", e.EndpointURL)
+	text("secret", e.Secret)
+	text("queueUrl", e.QueueURL)
+	text("logFormat", e.LogFormat)
+	text("streamArn", e.StreamArn)
+	text("streamName", e.StreamName)
+	text("projectID", e.ProjectID)
+	text("datasetID", e.DatasetID)
+	text("tableName", e.TableName)
+	text("googleCredentials", e.GoogleCredentials)
+	if e.AutoMigrate {
+		opts = append(opts, yamlOption{"autoMigrate", "true"})
+	}
+	text("tracerName", e.TracerName)
+	if e.Kind != model.ExporterKafka {
+		text("topic", e.Topic)
+	}
+	return opts
+}
 
 // yamlEnrichment renders the enrichment object as a one-line JSON (hence YAML
 // flow) mapping, or "" when unset, null or empty so the key is left out.
@@ -82,6 +133,9 @@ func renderRelayProxyConfig(flagsets []model.RelayProxyFlagset, dbURI string) (s
 		served = served || len(fs.APIKeys) > 0
 		flagsets[i].Notifiers = slices.DeleteFunc(slices.Clone(fs.Notifiers), func(n model.Notifier) bool {
 			return !n.Enabled
+		})
+		flagsets[i].Exporters = slices.DeleteFunc(slices.Clone(fs.Exporters), func(e model.Exporter) bool {
+			return !e.Enabled
 		})
 	}
 	var b strings.Builder

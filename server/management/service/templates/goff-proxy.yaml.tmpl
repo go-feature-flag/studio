@@ -56,5 +56,35 @@ flagSets:
 {{- end}}
 {{- end}}
 {{- end}}
+{{- with .Exporters}}
+    exporters:
+{{- range .}}
+      # {{comment .Name}}
+      - kind: {{quote (print .Kind)}}
+{{- range options .}}
+        {{.Key}}: {{.Value}}
+{{- end}}
+{{- if eq .Kind "kafka"}}
+        kafka:
+          topic: {{quote .Topic}}
+          addresses:
+{{- range .Addresses}}
+            - {{quote .}}
+{{- end}}
+{{- end}}
+{{- with .Headers}}
+        headers:
+{{- range $name, $value := .}}
+          {{quote $name}}: [{{quote $value}}]
+{{- end}}
+{{- end}}
+{{- with .Meta}}
+        meta:
+{{- range $name, $value := .}}
+          {{quote $name}}: {{quote $value}}
+{{- end}}
+{{- end}}
+{{- end}}
+{{- end}}
 {{- end}}
 {{- end}}

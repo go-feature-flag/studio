@@ -280,7 +280,7 @@ func (r *FlagsetRepo) ListForRelayProxy(ctx context.Context, companyID string) (
 		SELECT fs.id, fs.name, t.name AS team_name, fs.evaluation_context_enrichment,
 			`+relayProxyCols+`,
 			COALESCE(array_agg(k.api_key ORDER BY k.created_at, k.id) FILTER (WHERE k.api_key IS NOT NULL), '{}') AS api_keys,
-			fs.notifiers
+			fs.notifiers, fs.exporters
 		FROM flagsets fs
 		JOIN teams t ON t.id = fs.team_id
 		LEFT JOIN flagset_api_keys k ON k.flagset_id = fs.id

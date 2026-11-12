@@ -360,6 +360,8 @@ func TestFlagsetServiceExporters(t *testing.T) {
 	actor := testutil.SeedUser(t, db, "actor@acme.com", "Actor", true)
 	fs, err := svc.Create(ctx, actor.ID, team.ID, &model.CreateFlagsetRequest{Name: "prod"})
 	require.NoError(t, err)
+	_, err = svc.CreateAPIKey(ctx, actor.ID, fs.ID, "relay")
+	require.NoError(t, err)
 	missing := "00000000-0000-0000-0000-000000000000"
 
 	got, err := svc.ListExporters(ctx, fs.ID)
@@ -411,7 +413,7 @@ func TestFlagsetServiceExporters(t *testing.T) {
 		})
 	}
 
-	t.Run("audit holds no credentials", func(t *testing.T) {
+	t.Run("audit and relay proxy config", func(t *testing.T) {
 		_, err := svc.ReplaceExporters(ctx, actor.ID, fs.ID, es)
 		require.NoError(t, err)
 		var after string
@@ -420,7 +422,12 @@ func TestFlagsetServiceExporters(t *testing.T) {
 		assert.Contains(t, after, `"name": "Collector"`)
 		assert.NotContains(t, after, "top-secret")
 		assert.NotContains(t, after, "collector.example")
-		assert.NotContains(t, after, "evaluations")
+		assert.NotContains(t, after, "evaluations", "only names, kinds and states are audited")
+
+		cfg, err := svc.RelayProxyConfig(ctx, team.CompanyID)
+		require.NoError(t, err)
+		assert.Contains(t, cfg, `bucket: "evaluations"`)
+		assert.NotContains(t, cfg, "collector.example", "a disabled exporter is left out")
 	})
 
 	t.Run("list missing flagset", func(t *testing.T) {
