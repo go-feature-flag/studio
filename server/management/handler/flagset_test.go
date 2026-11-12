@@ -205,6 +205,49 @@ func TestFlagsetHandlerAPIKeys(t *testing.T) {
 	})
 }
 
+func TestFlagsetHandlerExporters(t *testing.T) {
+	s := newStack(t)
+	h := NewFlagsetHandler(s.flagsetSvc)
+	actor := testutil.SeedUser(t, s.db, "actor@acme.com", "Actor", true)
+	co := testutil.SeedCompany(t, s.db, "Acme")
+	fs := testutil.SeedFlagset(t, s.db, testutil.SeedTeam(t, s.db, co.ID, "Platform").ID, "prod")
+
+	tests := []struct {
+		name       string
+		method     string
+		id         string
+		body       string
+		wantStatus int
+		wantNames  []string
+	}{
+		{"replace", http.MethodPut, fs.ID,
+			`{"exporters":[{"name":"lake","kind":"s3","enabled":true,"bucket":"evaluations"}]}`,
+			http.StatusOK, []string{"lake"}},
+		{"list", http.MethodGet, fs.ID, "", http.StatusOK, []string{"lake"}},
+		{"replace with an invalid exporter", http.MethodPut, fs.ID, `{"exporters":[{"name":"lake","kind":"s3"}]}`,
+			http.StatusBadRequest, nil},
+		{"replace with a bad body", http.MethodPut, fs.ID, `{`, http.StatusBadRequest, nil},
+		{"replace on an unknown flagset", http.MethodPut, missingUUID, `{"exporters":[]}`, http.StatusNotFound, nil},
+		{"list an unknown flagset", http.MethodGet, missingUUID, "", http.StatusNotFound, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, rec := reqCtx(tt.method, tt.body)
+			params(c, "id", tt.id)
+			withClaims(c, actor.ID, true)
+			if tt.method == http.MethodGet {
+				require.NoError(t, h.ListExporters(c))
+			} else {
+				require.NoError(t, h.ReplaceExporters(c))
+			}
+			assert.Equal(t, tt.wantStatus, rec.Code)
+			if tt.wantNames != nil {
+				assert.Equal(t, tt.wantNames, ids(t, decodeResp(t, rec).Data, "name"))
+			}
+		})
+	}
+}
+
 func TestFlagsetHandlerRelayProxyConfig(t *testing.T) {
 	s := newStack(t)
 	h := NewFlagsetHandler(s.flagsetSvc)

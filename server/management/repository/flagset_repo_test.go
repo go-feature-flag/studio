@@ -293,6 +293,9 @@ func TestFlagsetRepoQueryErrors(t *testing.T) {
 	_, err = repo.GetNotifiers(ctx, id)
 	assert.ErrorIs(t, err, context.Canceled)
 	assert.ErrorIs(t, repo.UpdateNotifiers(ctx, id, []model.Notifier{}), context.Canceled)
+	_, err = repo.GetExporters(ctx, id)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.ErrorIs(t, repo.UpdateExporters(ctx, id, []model.Exporter{}), context.Canceled)
 }
 
 func TestFlagsetRepoListForRelayProxy(t *testing.T) {
@@ -324,6 +327,16 @@ func TestFlagsetRepoListForRelayProxy(t *testing.T) {
 	require.NoError(t, err)
 	assert.ErrorIs(t, repo.UpdateNotifiers(ctx, deleted.ID, notifiers), repository.ErrNotFound)
 	_, err = repo.GetNotifiers(ctx, deleted.ID)
+	assert.ErrorIs(t, err, repository.ErrNotFound)
+	exporters := []model.Exporter{{
+		Name: "e", Kind: model.ExporterKafka, Enabled: true, Topic: "evaluations", Addresses: []string{"kafka:9092"},
+	}}
+	require.NoError(t, repo.UpdateExporters(ctx, dev.ID, exporters))
+	stored, err := repo.GetExporters(ctx, dev.ID)
+	require.NoError(t, err)
+	assert.Equal(t, exporters, stored)
+	assert.ErrorIs(t, repo.UpdateExporters(ctx, deleted.ID, exporters), repository.ErrNotFound)
+	_, err = repo.GetExporters(ctx, deleted.ID)
 	assert.ErrorIs(t, err, repository.ErrNotFound)
 	otherTeam := testutil.SeedTeam(t, db, testutil.SeedCompany(t, db, "Other").ID, "Platform")
 	_ = testutil.SeedFlagset(t, db, otherTeam.ID, "other")

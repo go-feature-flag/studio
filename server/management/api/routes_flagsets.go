@@ -28,4 +28,7 @@ func registerFlagsetRoutes(g *echo.Group, h Handlers, s Services) {
 	// Notifiers hold webhook URLs and secrets: the same rule as keys.
 	fs.GET("/notifiers", h.Flagsets.ListNotifiers, editor)
 	fs.PUT("/notifiers", h.Flagsets.ReplaceNotifiers, admin)
+	// So can exporters (webhook secret, storage account key, cloud credentials).
+	fs.GET("/exporters", h.Flagsets.ListExporters, editor)
+	fs.PUT("/exporters", h.Flagsets.ReplaceExporters, admin)
 }

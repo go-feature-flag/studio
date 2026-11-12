@@ -233,6 +233,51 @@ func (h *FlagsetHandler) ReplaceNotifiers(c *echo.Context) error {
 	return ok(c, ns)
 }
 
+// ListExporters godoc
+// @Summary  List the relay proxy exporters of a flagset (team editor: they can hold secrets and credentials)
+// @Tags     flagsets
+// @Produce  json
+// @Param    id path string true "flagset id"
+// @Success  200 {object} model.APIResponse{data=[]model.Exporter}
+// @Failure  401 {object} model.APIResponse "no valid session"
+// @Failure  403 {object} model.APIResponse
+// @Failure  404 {object} model.APIResponse "not found, or a malformed id"
+// @Router   /flagsets/{id}/exporters [get]
+func (h *FlagsetHandler) ListExporters(c *echo.Context) error {
+	es, err := h.svc.ListExporters(c.Request().Context(), c.Param("id"))
+	if err != nil {
+		return writeServiceError(c, err, "failed to list exporters")
+	}
+	return ok(c, es)
+}
+
+// ReplaceExporters godoc
+// @Summary  Replace the relay proxy exporters of a flagset (team admin)
+// @Tags     flagsets
+// @Accept   json
+// @Produce  json
+// @Param    id   path string                        true "flagset id"
+// @Param    body body model.ReplaceExportersRequest  true "the whole exporter list"
+// @Success  200 {object} model.APIResponse{data=[]model.Exporter}
+// @Failure  400 {object} model.APIResponse
+// @Failure  401 {object} model.APIResponse "no valid session"
+// @Failure  403 {object} model.APIResponse
+// @Failure  404 {object} model.APIResponse
+// @Failure  413 {object} model.APIResponse "body larger than 256 KiB"
+// @Router   /flagsets/{id}/exporters [put]
+func (h *FlagsetHandler) ReplaceExporters(c *echo.Context) error {
+	claims := middleware.MustClaims(c)
+	var req model.ReplaceExportersRequest
+	if err := c.Bind(&req); err != nil {
+		return bindError(c, err)
+	}
+	es, err := h.svc.ReplaceExporters(c.Request().Context(), claims.UserID, c.Param("id"), req.Exporters)
+	if err != nil {
+		return writeServiceError(c, err, "failed to save exporters")
+	}
+	return ok(c, es)
+}
+
 // RelayProxyConfig godoc
 // @Summary  Relay proxy configuration (goff-proxy.yaml) serving every flagset of a company (company admin)
 // @Tags     companies

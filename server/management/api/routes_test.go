@@ -141,6 +141,11 @@ var routeCases = []struct {
 	{"PUT", "/api/v1/flagsets/{flagset}/notifiers", teamAdmin, `{"notifiers":[{"name":"n","kind":"discord","enabled":true,"webhookUrl":"https://discord.com/api/webhooks/1"}]}`, 200}, //nolint:lll // request body
 	{"PUT", "/api/v1/flagsets/{flagset}/notifiers", editor, `{"notifiers":[]}`, 403},
 	{"PUT", "/api/v1/flagsets/{flagset}/notifiers", teamAdmin, `{"notifiers":[{"name":"n","kind":"log"}]}`, 400},
+	{"GET", "/api/v1/flagsets/{flagset}/exporters", editor, "", 200},
+	{"GET", "/api/v1/flagsets/{flagset}/exporters", viewer, "", 403},
+	{"PUT", "/api/v1/flagsets/{flagset}/exporters", teamAdmin, `{"exporters":[{"name":"e","kind":"s3","enabled":true,"bucket":"evaluations"}]}`, 200}, //nolint:lll // request body
+	{"PUT", "/api/v1/flagsets/{flagset}/exporters", editor, `{"exporters":[]}`, 403},
+	{"PUT", "/api/v1/flagsets/{flagset}/exporters", teamAdmin, `{"exporters":[{"name":"e","kind":"s3"}]}`, 400},
 
 	// Flags.
 	{"GET", "/api/v1/teams/{team}/flags", viewer, "", 200},

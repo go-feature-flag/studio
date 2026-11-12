@@ -317,6 +317,30 @@ func (r *FlagsetRepo) UpdateNotifiers(ctx context.Context, id string, ns []model
 	return nil
 }
 
+// GetExporters returns the exporters of a live flagset.
+func (r *FlagsetRepo) GetExporters(ctx context.Context, id string) ([]model.Exporter, error) {
+	es := []model.Exporter{}
+	err := r.db.Pool.QueryRow(ctx,
+		`SELECT exporters FROM flagsets WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&es)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	return es, err
+}
+
+// UpdateExporters replaces the exporters of a live flagset.
+func (r *FlagsetRepo) UpdateExporters(ctx context.Context, id string, es []model.Exporter) error {
+	tag, err := r.db.Pool.Exec(ctx, `UPDATE flagsets SET exporters = $2, updated_at = NOW()
+		WHERE id = $1 AND deleted_at IS NULL`, id, es)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // DeleteAPIKey revokes a key of the given flagset and returns it. Scoping by flagset means a
 // key id from another tenant's flagset is not found rather than deleted.
 func (r *FlagsetRepo) DeleteAPIKey(ctx context.Context, flagsetID, keyID string) (*model.FlagsetAPIKey, error) {

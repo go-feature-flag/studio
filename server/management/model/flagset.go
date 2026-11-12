@@ -5,9 +5,8 @@ import (
 	"time"
 )
 
-// Flagset groups flags served to relay proxies through its API keys. How a
-// relay proxy retrieves and exports is configured in the relay proxy itself;
-// its notifiers come from Studio (see Notifier).
+// Flagset groups flags served to relay proxies through its API keys. Its
+// notifiers and exporters come from Studio (see Notifier and Exporter).
 type Flagset struct {
 	ID          string `db:"id" json:"id"`
 	TeamID      string `db:"team_id" json:"teamId"`
@@ -129,4 +128,88 @@ type Notifier struct {
 // ReplaceNotifiersRequest sets the whole notifier list of a flagset.
 type ReplaceNotifiersRequest struct {
 	Notifiers []Notifier `json:"notifiers"`
+}
+
+// ExporterKind values are the relay proxy's exporter kinds (ExporterKind in
+// go-feature-flag's cmd/relayproxy/config/exporter.go). All of them are
+// accepted per flagset.
+type ExporterKind string
+
+const (
+	ExporterFile             ExporterKind = "file"
+	ExporterS3               ExporterKind = "s3"
+	ExporterGoogleStorage    ExporterKind = "googleStorage"
+	ExporterAzureBlobStorage ExporterKind = "azureBlobStorage"
+	ExporterWebhook          ExporterKind = "webhook"
+	ExporterLog              ExporterKind = "log"
+	ExporterKinesis          ExporterKind = "kinesis"
+	ExporterSQS              ExporterKind = "sqs"
+	ExporterKafka            ExporterKind = "kafka"
+	ExporterPubSub           ExporterKind = "pubsub"
+	ExporterBigQuery         ExporterKind = "bigquery"
+	ExporterOpenTelemetry    ExporterKind = "opentelemetry"
+)
+
+// Exporter is a relay proxy exporter of a flagset: where the evaluation (or
+// tracking) events of its flags are sent. Each kind uses a few of the fields,
+// listed next to them; the others are dropped on save. A disabled exporter is
+// kept but left out of the relay proxy config.
+//
+// Apart from AccountKey and GoogleCredentials, cloud credentials are not
+// stored: the relay proxy reads them from its own environment.
+type Exporter struct {
+	Name    string       `json:"name" example:"Data lake"`
+	Kind    ExporterKind `json:"kind" enums:"file,s3,googleStorage,azureBlobStorage,webhook,log,kinesis,sqs,kafka,pubsub,bigquery,opentelemetry"` //nolint:lll // struct tags cannot be wrapped
+	Enabled bool         `json:"enabled"`
+
+	// Every kind. Empty or 0 keeps the relay proxy's default (feature events,
+	// flushed every minute or every 100000 events).
+	EventType string `json:"eventType,omitempty" enums:"feature,tracking"`
+	// FlushInterval is in milliseconds.
+	FlushInterval    int64 `json:"flushInterval,omitempty" example:"60000"`
+	MaxEventInMemory int64 `json:"maxEventInMemory,omitempty" example:"100000"`
+
+	// file, s3, googleStorage and azureBlobStorage: the files written.
+	// CsvTemplate keeps its line breaks: the relay proxy writes it as is.
+	Format                  string `json:"format,omitempty" enums:"json,csv,parquet"`
+	Filename                string `json:"filename,omitempty"`
+	CsvTemplate             string `json:"csvTemplate,omitempty"`
+	ParquetCompressionCodec string `json:"parquetCompressionCodec,omitempty" example:"SNAPPY"`
+
+	// file
+	OutputDir string `json:"outputDir,omitempty"`
+	// s3 and googleStorage (Bucket), azureBlobStorage (Container, AccountName,
+	// AccountKey); Path is the folder inside any of the three.
+	Bucket      string `json:"bucket,omitempty"`
+	Path        string `json:"path,omitempty"`
+	Container   string `json:"container,omitempty"`
+	AccountName string `json:"accountName,omitempty"`
+	AccountKey  string `json:"accountKey,omitempty"`
+	// webhook (EndpointURL, Secret, Headers, Meta) and sqs (QueueURL)
+	EndpointURL string            `json:"endpointUrl,omitempty"`
+	Secret      string            `json:"secret,omitempty"`
+	Headers     map[string]string `json:"headers,omitempty"`
+	Meta        map[string]string `json:"meta,omitempty"`
+	QueueURL    string            `json:"queueUrl,omitempty"`
+	// log
+	LogFormat string `json:"logFormat,omitempty"`
+	// kinesis: one of the two
+	StreamArn  string `json:"streamArn,omitempty"`
+	StreamName string `json:"streamName,omitempty"`
+	// kafka (Topic, Addresses) and pubsub (ProjectID, Topic)
+	Topic     string   `json:"topic,omitempty"`
+	Addresses []string `json:"addresses,omitempty"`
+	// bigquery; GoogleCredentials is a service account JSON document.
+	ProjectID         string `json:"projectId,omitempty"`
+	DatasetID         string `json:"datasetId,omitempty"`
+	TableName         string `json:"tableName,omitempty"`
+	GoogleCredentials string `json:"googleCredentials,omitempty"`
+	AutoMigrate       bool   `json:"autoMigrate,omitempty"`
+	// opentelemetry
+	TracerName string `json:"tracerName,omitempty"`
+}
+
+// ReplaceExportersRequest sets the whole exporter list of a flagset.
+type ReplaceExportersRequest struct {
+	Exporters []Exporter `json:"exporters"`
 }

@@ -279,6 +279,149 @@ definitions:
       version:
         type: string
     type: object
+  model.Exporter:
+    properties:
+      accountKey:
+        type: string
+      accountName:
+        type: string
+      addresses:
+        items:
+          type: string
+        type: array
+      autoMigrate:
+        type: boolean
+      bucket:
+        description: |-
+          s3 and googleStorage (Bucket), azureBlobStorage (Container, AccountName,
+          AccountKey); Path is the folder inside any of the three.
+        type: string
+      container:
+        type: string
+      csvTemplate:
+        type: string
+      datasetId:
+        type: string
+      enabled:
+        type: boolean
+      endpointUrl:
+        description: webhook (EndpointURL, Secret, Headers, Meta) and sqs (QueueURL)
+        type: string
+      eventType:
+        description: |-
+          Every kind. Empty or 0 keeps the relay proxy's default (feature events,
+          flushed every minute or every 100000 events).
+        enum:
+        - feature
+        - tracking
+        type: string
+      filename:
+        type: string
+      flushInterval:
+        description: FlushInterval is in milliseconds.
+        example: 60000
+        type: integer
+      format:
+        description: |-
+          file, s3, googleStorage and azureBlobStorage: the files written.
+          CsvTemplate keeps its line breaks: the relay proxy writes it as is.
+        enum:
+        - json
+        - csv
+        - parquet
+        type: string
+      googleCredentials:
+        type: string
+      headers:
+        additionalProperties:
+          type: string
+        type: object
+      kind:
+        allOf:
+        - $ref: '#/definitions/model.ExporterKind'
+        enum:
+        - file
+        - s3
+        - googleStorage
+        - azureBlobStorage
+        - webhook
+        - log
+        - kinesis
+        - sqs
+        - kafka
+        - pubsub
+        - bigquery
+        - opentelemetry
+      logFormat:
+        description: log
+        type: string
+      maxEventInMemory:
+        example: 100000
+        type: integer
+      meta:
+        additionalProperties:
+          type: string
+        type: object
+      name:
+        example: Data lake
+        type: string
+      outputDir:
+        description: file
+        type: string
+      parquetCompressionCodec:
+        example: SNAPPY
+        type: string
+      path:
+        type: string
+      projectId:
+        description: bigquery; GoogleCredentials is a service account JSON document.
+        type: string
+      queueUrl:
+        type: string
+      secret:
+        type: string
+      streamArn:
+        description: 'kinesis: one of the two'
+        type: string
+      streamName:
+        type: string
+      tableName:
+        type: string
+      topic:
+        description: kafka (Topic, Addresses) and pubsub (ProjectID, Topic)
+        type: string
+      tracerName:
+        description: opentelemetry
+        type: string
+    type: object
+  model.ExporterKind:
+    enum:
+    - file
+    - s3
+    - googleStorage
+    - azureBlobStorage
+    - webhook
+    - log
+    - kinesis
+    - sqs
+    - kafka
+    - pubsub
+    - bigquery
+    - opentelemetry
+    type: string
+    x-enum-varnames:
+    - ExporterFile
+    - ExporterS3
+    - ExporterGoogleStorage
+    - ExporterAzureBlobStorage
+    - ExporterWebhook
+    - ExporterLog
+    - ExporterKinesis
+    - ExporterSQS
+    - ExporterKafka
+    - ExporterPubSub
+    - ExporterBigQuery
+    - ExporterOpenTelemetry
   model.Flag:
     properties:
       createdAt:
@@ -589,6 +732,13 @@ definitions:
         type: string
       to:
         type: number
+    type: object
+  model.ReplaceExportersRequest:
+    properties:
+      exporters:
+        items:
+          $ref: '#/definitions/model.Exporter'
+        type: array
     type: object
   model.ReplaceNotifiersRequest:
     properties:
@@ -2123,6 +2273,96 @@ paths:
           schema:
             $ref: '#/definitions/model.APIResponse'
       summary: Revoke a flagset API key by id (team admin)
+      tags:
+      - flagsets
+  /flagsets/{id}/exporters:
+    get:
+      parameters:
+      - description: flagset id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/model.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/model.Exporter'
+                  type: array
+              type: object
+        "401":
+          description: no valid session
+          schema:
+            $ref: '#/definitions/model.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/model.APIResponse'
+        "404":
+          description: not found, or a malformed id
+          schema:
+            $ref: '#/definitions/model.APIResponse'
+      summary: 'List the relay proxy exporters of a flagset (team editor: they can
+        hold secrets and credentials)'
+      tags:
+      - flagsets
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: flagset id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: the whole exporter list
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/model.ReplaceExportersRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/model.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/model.Exporter'
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/model.APIResponse'
+        "401":
+          description: no valid session
+          schema:
+            $ref: '#/definitions/model.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/model.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/model.APIResponse'
+        "413":
+          description: body larger than 256 KiB
+          schema:
+            $ref: '#/definitions/model.APIResponse'
+      summary: Replace the relay proxy exporters of a flagset (team admin)
       tags:
       - flagsets
   /flagsets/{id}/notifiers:

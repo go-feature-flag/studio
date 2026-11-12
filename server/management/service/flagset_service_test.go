@@ -351,3 +351,80 @@ func TestFlagsetServiceNotifiers(t *testing.T) {
 		assert.ErrorIs(t, err, service.ErrNotFound)
 	})
 }
+
+func TestFlagsetServiceExporters(t *testing.T) {
+	db := testutil.StartPostgres(t)
+	svc := newFlagsetService(db)
+	ctx := t.Context()
+	team := seedTeamForFlagset(t, db)
+	actor := testutil.SeedUser(t, db, "actor@acme.com", "Actor", true)
+	fs, err := svc.Create(ctx, actor.ID, team.ID, &model.CreateFlagsetRequest{Name: "prod"})
+	require.NoError(t, err)
+	missing := "00000000-0000-0000-0000-000000000000"
+
+	got, err := svc.ListExporters(ctx, fs.ID)
+	require.NoError(t, err)
+	assert.Empty(t, got, "a new flagset has no exporters")
+
+	es := []model.Exporter{
+		{Name: " Data lake ", Kind: model.ExporterS3, Enabled: true, Bucket: "evaluations", Format: "parquet"},
+		{
+			Name: "Collector", Kind: model.ExporterWebhook, EndpointURL: "https://collector.example/goff",
+			Secret: "top-secret", Headers: map[string]string{"Authorization": "Bearer t"},
+		},
+	}
+	tests := []struct {
+		name       string
+		id         string
+		exporters  []model.Exporter
+		wantErr    error
+		wantFields []string
+		wantAudits int
+	}{
+		{name: "invalid list is rejected", id: fs.ID, exporters: []model.Exporter{{Name: "x", Kind: model.ExporterS3}},
+			wantFields: []string{"exporters[0].bucket"}},
+		{name: "missing flagset", id: missing, exporters: es, wantErr: service.ErrNotFound},
+		{name: "replace stores and audits", id: fs.ID, exporters: es, wantAudits: 1},
+		{name: "same list is a no-op", id: fs.ID, exporters: es, wantAudits: 1},
+		{name: "nil clears", id: fs.ID, exporters: nil, wantAudits: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := svc.ReplaceExporters(ctx, actor.ID, tt.id, tt.exporters)
+			switch {
+			case tt.wantFields != nil:
+				assert.Equal(t, tt.wantFields, validationFields(t, err))
+			case tt.wantErr != nil:
+				assert.ErrorIs(t, err, tt.wantErr)
+			default:
+				require.NoError(t, err)
+				stored, err := svc.ListExporters(ctx, tt.id)
+				require.NoError(t, err)
+				if tt.exporters == nil {
+					assert.Empty(t, stored)
+				} else {
+					assert.Equal(t, "Data lake", stored[0].Name, "name is trimmed")
+					assert.Equal(t, es[1], stored[1])
+				}
+				assert.Equal(t, tt.wantAudits, auditCount(t, db, model.AuditActionUpdate, model.AuditTargetFlagset))
+			}
+		})
+	}
+
+	t.Run("audit holds no credentials", func(t *testing.T) {
+		_, err := svc.ReplaceExporters(ctx, actor.ID, fs.ID, es)
+		require.NoError(t, err)
+		var after string
+		require.NoError(t, db.Pool.QueryRow(ctx,
+			`SELECT after::text FROM audit_log WHERE target_type = 'flagset' ORDER BY occurred_at DESC, id DESC LIMIT 1`).Scan(&after))
+		assert.Contains(t, after, `"name": "Collector"`)
+		assert.NotContains(t, after, "top-secret")
+		assert.NotContains(t, after, "collector.example")
+		assert.NotContains(t, after, "evaluations")
+	})
+
+	t.Run("list missing flagset", func(t *testing.T) {
+		_, err := svc.ListExporters(ctx, missing)
+		assert.ErrorIs(t, err, service.ErrNotFound)
+	})
+}

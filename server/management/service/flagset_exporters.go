@@ -1,0 +1,227 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/gofeatureflag/flag-management-system/server/management/model"
+)
+
+const (
+	maxExporters       = 20
+	maxExporterTextLen = 2048
+)
+
+var (
+	exporterEventTypes = []string{"feature", "tracking"}
+	exporterFormats    = []string{"json", "csv", "parquet"}
+	// The names parquet-go's CompressionCodecFromString accepts.
+	exporterParquetCodecs = []string{"UNCOMPRESSED", "SNAPPY", "GZIP", "LZO", "BROTLI", "LZ4", "ZSTD", "LZ4_RAW"}
+)
+
+// ListExporters returns the exporters of the flagset, secrets included.
+func (s *FlagsetService) ListExporters(ctx context.Context, id string) ([]model.Exporter, error) {
+	return s.repo.GetExporters(ctx, id)
+}
+
+// ReplaceExporters validates and stores the whole exporter list of the
+// flagset. The audit entry records names, kinds and states only: the other
+// fields can be credentials.
+func (s *FlagsetService) ReplaceExporters(
+	ctx context.Context, actorID, id string, es []model.Exporter,
+) ([]model.Exporter, error) {
+	if es == nil {
+		es = []model.Exporter{}
+	}
+	if err := validateExporters(es); err != nil {
+		return nil, err
+	}
+	return replaceFlagsetList(ctx, s, actorID, id, es, s.repo.GetExporters, s.repo.UpdateExporters, exportersAudit)
+}
+
+func exportersAudit(es []model.Exporter) map[string]any {
+	out := make([]map[string]any, len(es))
+	for i, e := range es {
+		out[i] = map[string]any{"name": e.Name, "kind": e.Kind, "enabled": e.Enabled}
+	}
+	return map[string]any{"exporters": out}
+}
+
+// validateExporters returns every problem at once and normalizes es in place:
+// text is trimmed and fields the kind does not use are dropped. The kinds and
+// their required fields follow ExporterConf.IsValid in go-feature-flag's
+// cmd/relayproxy/config/exporter.go. Studio is stricter where the relay proxy
+// takes anything: eventType and format must be known values (there, a typo
+// silently means the default), URLs must be absolute http(s) URLs,
+// googleCredentials must be JSON, and the numbers cannot be negative.
+func validateExporters(es []model.Exporter) error {
+	var errs model.ValidationErrors
+	if len(es) > maxExporters {
+		errs = append(errs, model.ValidationError{
+			Field: "exporters", Message: fmt.Sprintf("exporters must have at most %d items", maxExporters),
+		})
+	}
+	for i := range es {
+		errs = append(errs, validateExporter(&es[i], fmt.Sprintf("exporters[%d].", i))...)
+	}
+	return errs.Err()
+}
+
+func validateExporter(e *model.Exporter, p string) model.ValidationErrors {
+	// Start from an exporter holding the fields of every kind only: each kind
+	// then copies its own from in, so the others never reach the database.
+	in := *e
+	*e = model.Exporter{
+		Name: in.Name, Kind: in.Kind, Enabled: in.Enabled,
+		FlushInterval: in.FlushInterval, MaxEventInMemory: in.MaxEventInMemory,
+	}
+	c := exporterCheck{prefix: p}
+	c.errs = validateName(&e.Name, p+"name")
+	c.enum(&e.EventType, strings.ToLower(in.EventType), "eventType", exporterEventTypes)
+	c.notNegative(e.FlushInterval, "flushInterval")
+	c.notNegative(e.MaxEventInMemory, "maxEventInMemory")
+	c.kindFields(e, &in)
+	return c.errs
+}
+
+// exporterCheck collects the problems of one exporter; prefix names it in
+// the fields ("exporters[0].").
+type exporterCheck struct {
+	prefix string
+	errs   model.ValidationErrors
+}
+
+// kindFields copies into e the fields of in that its kind uses, checked.
+func (c *exporterCheck) kindFields(e, in *model.Exporter) {
+	p := c.prefix
+	switch e.Kind {
+	case model.ExporterFile:
+		c.text(&e.OutputDir, in.OutputDir, "outputDir", true)
+		c.fileOptions(e, in)
+	case model.ExporterS3, model.ExporterGoogleStorage:
+		c.text(&e.Bucket, in.Bucket, "bucket", true)
+		c.text(&e.Path, in.Path, "path", false)
+		c.fileOptions(e, in)
+	case model.ExporterAzureBlobStorage:
+		c.text(&e.Container, in.Container, "container", true)
+		c.text(&e.AccountName, in.AccountName, "accountName", true)
+		c.text(&e.AccountKey, in.AccountKey, "accountKey", false)
+		c.text(&e.Path, in.Path, "path", false)
+		c.fileOptions(e, in)
+	case model.ExporterWebhook:
+		e.EndpointURL, e.Secret, e.Headers, e.Meta = in.EndpointURL, in.Secret, in.Headers, in.Meta
+		c.add(validateHTTPURL(&e.EndpointURL, p+"endpointUrl"))
+		c.add(validateHeaders(e.Headers, p+"headers"))
+		c.meta(e.Meta)
+	case model.ExporterLog:
+		c.text(&e.LogFormat, in.LogFormat, "logFormat", false)
+	case model.ExporterKinesis:
+		c.text(&e.StreamArn, in.StreamArn, "streamArn", false)
+		c.text(&e.StreamName, in.StreamName, "streamName", false)
+		if e.StreamArn == "" && e.StreamName == "" {
+			c.fail("streamName", "is required when streamArn is empty")
+		}
+	case model.ExporterSQS:
+		e.QueueURL = in.QueueURL
+		c.add(validateHTTPURL(&e.QueueURL, p+"queueUrl"))
+	case model.ExporterKafka:
+		c.text(&e.Topic, in.Topic, "topic", true)
+		c.addresses(e, in.Addresses)
+	case model.ExporterPubSub:
+		c.text(&e.ProjectID, in.ProjectID, "projectId", true)
+		c.text(&e.Topic, in.Topic, "topic", true)
+	case model.ExporterBigQuery:
+		c.text(&e.ProjectID, in.ProjectID, "projectId", true)
+		c.text(&e.DatasetID, in.DatasetID, "datasetId", true)
+		c.text(&e.TableName, in.TableName, "tableName", false)
+		c.credentials(e, in.GoogleCredentials)
+		e.AutoMigrate = in.AutoMigrate
+	case model.ExporterOpenTelemetry:
+		c.text(&e.TracerName, in.TracerName, "tracerName", false)
+	default:
+		c.fail("kind", "must be one of file, s3, googleStorage, azureBlobStorage, webhook, log, kinesis, sqs, "+
+			"kafka, pubsub, bigquery, opentelemetry")
+	}
+}
+
+func (c *exporterCheck) add(errs model.ValidationErrors) { c.errs = append(c.errs, errs...) }
+
+func (c *exporterCheck) fail(name, problem string) {
+	field := c.prefix + name
+	c.errs = append(c.errs, model.ValidationError{Field: field, Message: field + " " + problem})
+}
+
+// text sets *dst to the trimmed src, a free-form value written into
+// goff-proxy.yaml.
+func (c *exporterCheck) text(dst *string, src, name string, required bool) {
+	*dst = src
+	c.add(validateConfigText(dst, c.prefix+name, maxExporterTextLen))
+	if required && *dst == "" {
+		c.fail(name, "is required")
+	}
+}
+
+// enum sets *dst to src, which must be empty (the relay proxy's default) or
+// one of allowed.
+func (c *exporterCheck) enum(dst *string, src, name string, allowed []string) {
+	*dst = strings.TrimSpace(src)
+	if *dst != "" && !slices.Contains(allowed, *dst) {
+		c.fail(name, "must be one of "+strings.Join(allowed, ", "))
+	}
+}
+
+func (c *exporterCheck) notNegative(v int64, name string) {
+	if v < 0 {
+		c.fail(name, "must not be negative")
+	}
+}
+
+// fileOptions are shared by the kinds that write files. The relay proxy
+// lowercases the format itself and matches the codec in upper case.
+func (c *exporterCheck) fileOptions(e, in *model.Exporter) {
+	c.enum(&e.Format, strings.ToLower(in.Format), "format", exporterFormats)
+	c.text(&e.Filename, in.Filename, "filename", false)
+	c.enum(&e.ParquetCompressionCodec, strings.ToUpper(in.ParquetCompressionCodec),
+		"parquetCompressionCodec", exporterParquetCodecs)
+	// The relay proxy writes each rendered line as is, so the template is not
+	// trimmed and keeps its line breaks and tabs.
+	e.CsvTemplate = in.CsvTemplate
+	printable := strings.NewReplacer("\n", "", "\r", "", "\t", "").Replace(in.CsvTemplate)
+	c.add(validateConfigText(&printable, c.prefix+"csvTemplate", maxExporterTextLen))
+}
+
+func (c *exporterCheck) meta(meta map[string]string) {
+	for k, v := range meta {
+		if k == "" || strings.ContainsFunc(k+v, unicode.IsControl) {
+			c.fail("meta", fmt.Sprintf("entry %q must have a key and no control characters", k))
+		}
+	}
+}
+
+func (c *exporterCheck) addresses(e *model.Exporter, addresses []string) {
+	e.Addresses = addresses
+	if len(addresses) == 0 {
+		c.fail("addresses", "is required")
+	}
+	for i := range e.Addresses {
+		c.text(&e.Addresses[i], e.Addresses[i], "addresses", true)
+	}
+}
+
+// credentials stores the service account JSON on one line.
+func (c *exporterCheck) credentials(e *model.Exporter, raw string) {
+	if raw = strings.TrimSpace(raw); raw == "" {
+		return
+	}
+	var b bytes.Buffer
+	if err := json.Compact(&b, []byte(raw)); err != nil {
+		c.fail("googleCredentials", "must be a JSON document")
+		return
+	}
+	e.GoogleCredentials = b.String()
+}
