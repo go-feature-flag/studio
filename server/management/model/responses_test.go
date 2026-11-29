@@ -46,59 +46,30 @@ func TestNewPaginatedResponseNilItemsMarshalAsEmptyArray(t *testing.T) {
 	assert.JSONEq(t, `{"data":[],"total":0,"page":1,"pageSize":10,"totalPages":0}`, string(b))
 }
 
-func TestValidationErrorsErr(t *testing.T) {
-	errs := ValidationErrors{{Field: "name", Message: "required"}}
+func TestValidationErrors(t *testing.T) {
+	grouped := ValidationErrors{
+		{Field: "name", Message: "required"},
+		{Field: "name", Message: "too long"},
+		{Field: "payload", Message: "invalid"},
+	}
 	tests := []struct {
-		name string
-		errs ValidationErrors
-		want error
+		name    string
+		errs    ValidationErrors
+		wantErr error
+		wantMsg string
+		wantMap map[string][]string
 	}{
-		{"nil is no error", nil, nil},
-		{"non-empty returns itself", errs, errs},
+		// assert.Equal tells a nil map from an empty one, so these pin non-nil.
+		{"nil", nil, nil, "0 validation error(s)", map[string][]string{}},
+		{"empty", ValidationErrors{}, nil, "0 validation error(s)", map[string][]string{}},
+		{"groups messages by field", grouped, grouped, "3 validation error(s)",
+			map[string][]string{"name": {"required", "too long"}, "payload": {"invalid"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, tt.errs.Err())
-		})
-	}
-}
-
-func TestValidationErrorsError(t *testing.T) {
-	tests := []struct {
-		name string
-		errs ValidationErrors
-		want string
-	}{
-		{"nil", nil, "0 validation error(s)"},
-		{"counts every entry", ValidationErrors{
-			{Field: "name", Message: "required"},
-			{Field: "name", Message: "too long"},
-		}, "2 validation error(s)"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, tt.errs.Error())
-		})
-	}
-}
-
-func TestValidationErrorsToMap(t *testing.T) {
-	tests := []struct {
-		name string
-		errs ValidationErrors
-		want map[string][]string
-	}{
-		{"groups messages by field", ValidationErrors{
-			{Field: "name", Message: "required"},
-			{Field: "name", Message: "too long"},
-			{Field: "payload", Message: "invalid"},
-		}, map[string][]string{"name": {"required", "too long"}, "payload": {"invalid"}}},
-		// assert.Equal tells a nil map from an empty one, so this pins non-nil.
-		{"empty input yields an empty non-nil map", ValidationErrors{}, map[string][]string{}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, tt.errs.ToMap())
+			assert.Equal(t, tt.wantErr, tt.errs.Err())
+			assert.Equal(t, tt.wantMsg, tt.errs.Error())
+			assert.Equal(t, tt.wantMap, tt.errs.ToMap())
 		})
 	}
 }
