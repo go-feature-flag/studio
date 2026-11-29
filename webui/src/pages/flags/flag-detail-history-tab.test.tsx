@@ -128,7 +128,8 @@ describe("HistoryTab", () => {
     expect(screen.getByText("flag.detail.history.title")).toBeInTheDocument();
   });
 
-  it("lists versions newest first with comment, fallback label and badges", () => {
+  it("lists versions newest first, diffs the newest by default and switches the diff on select", async () => {
+    const user = userEvent.setup();
     renderTab();
     const r = rows();
     expect(r.map((b) => b.querySelector("span.font-mono")?.textContent)).toEqual([
@@ -143,19 +144,12 @@ describe("HistoryTab", () => {
     expect(within(r[1]).getByText("add off variation")).toBeInTheDocument();
     expect(within(r[1]).getByText(/^flag\.detail\.history\.updatedBy Bob /)).toBeInTheDocument();
     expect(within(r[2]).getByText("flag.detail.history.initial")).toBeInTheDocument();
-  });
 
-  it("diffs the newest version against its predecessor by default", () => {
-    renderTab();
+    // The newest version is diffed against its predecessor by default.
     expect(screen.getByText("flag.detail.history.diffTitle 3")).toBeInTheDocument();
     expect(screen.queryByText("flag.detail.history.noPrev")).not.toBeInTheDocument();
     expect(diffMarker('"beta": true')).toBe("+");
     expect(diffMarker('"on": true')).toBe(" ");
-  });
-
-  it("switches the diff when another version is selected", async () => {
-    const user = userEvent.setup();
-    renderTab();
 
     await user.click(selectButtons()[1]);
     expect(screen.getByText("flag.detail.history.diffTitle 2")).toBeInTheDocument();
