@@ -24,7 +24,7 @@ Work in progress; APIs and data model can change freely, no backward-compat shim
   instead of re-implementing them; document any rule where Studio is stricter than GOFF.
 - Validation returns every problem at once (`errors.Join`), with messages naming the field
   (e.g. `server.port must be between 1 and 65535`).
-- Config is loaded with koanf; env vars use the `GOFF_MGMT_` prefix.
+- Config is loaded with koanf; env vars use the `GOFF_STUDIO_` prefix.
 - JSON tags are camelCase; DB tags are snake_case.
 - Comments explain *why* or a non-obvious invariant; no comments restating code.
 

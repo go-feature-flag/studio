@@ -49,7 +49,7 @@ dev: ## Start the API stack and the UI (Ctrl-C stops both)
 dev-snapshot: dev-hosts ## Build with GoReleaser (UI embedded) and run it with Postgres + Keycloak on goff.local:8080
 	mkdir -p server/management/out
 	goreleaser build --snapshot --clean --single-target --output server/management/out/goff-studio
-	GOFF_MGMT_AUTH_POSTLOGINREDIRECT=/ ./server/management/scripts/dev.sh --binary=out/goff-studio
+	GOFF_STUDIO_AUTH_POSTLOGINREDIRECT=/ ./server/management/scripts/dev.sh --binary=out/goff-studio
 
 start-api-dev: dev-hosts ## Start Postgres + Keycloak and the API (no seed data)
 	./server/management/scripts/dev.sh

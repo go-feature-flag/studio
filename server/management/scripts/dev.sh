@@ -9,7 +9,7 @@
 #
 # Flags:
 #   --no-infra        skip "docker compose up -d"
-#   --no-migrate      start without applying migrations (GOFF_MGMT_DB_MIGRATE=false)
+#   --no-migrate      start without applying migrations (GOFF_STUDIO_DB_MIGRATE=false)
 #   --rebuild-infra   docker compose down -v before bringing infra up
 #   --build           build a binary to ./out/management instead of `go run`
 #   --binary=PATH     run an already built binary instead (make dev-snapshot)
@@ -52,8 +52,8 @@ elif [ -f "${SERVICE_DIR}/.env.example" ]; then
 fi
 if [ -n "${ENV_FILE}" ]; then
   echo "==> Loading env from ${ENV_FILE}"
-  # The caller's GOFF_MGMT_* variables win over the file.
-  caller_env=$(export -p | grep ' GOFF_MGMT_' || true)
+  # The caller's GOFF_STUDIO_* variables win over the file.
+  caller_env=$(export -p | grep ' GOFF_STUDIO_' || true)
   set -a
   # shellcheck disable=SC1090
   source "${ENV_FILE}"
@@ -61,8 +61,8 @@ if [ -n "${ENV_FILE}" ]; then
   eval "${caller_env}"
 fi
 
-: "${GOFF_MGMT_DB_URL:=postgres://goff:goff@localhost:5432/goff_mgmt?sslmode=disable}"
-export GOFF_MGMT_DB_URL
+: "${GOFF_STUDIO_DB_URL:=postgres://goff:goff@localhost:5432/goff_mgmt?sslmode=disable}"
+export GOFF_STUDIO_DB_URL
 
 # --- tool checks ---
 need() { command -v "$1" >/dev/null 2>&1 || { echo "Missing required tool: $1" >&2; exit 1; }; }
@@ -96,19 +96,19 @@ if [ "$RUN_INFRA" = "1" ]; then
   # Over TCP: the image's init-time server only listens on the unix socket.
   wait_for Postgres 60 docker compose exec -T postgres pg_isready -h 127.0.0.1 -U goff -d goff_mgmt
   # The API fetches the OIDC discovery document at startup and exits without it.
-  wait_for Keycloak 120 curl -fsS "${GOFF_MGMT_OIDC_ISSUER:?set in .env}/.well-known/openid-configuration"
+  wait_for Keycloak 120 curl -fsS "${GOFF_STUDIO_OIDC_ISSUER:?set in .env}/.well-known/openid-configuration"
 fi
 
 # --- migrations ---
 # The API applies them at startup; --no-migrate turns that off.
 if [ "$RUN_MIGRATE" = "0" ]; then
-  export GOFF_MGMT_DB_MIGRATE=false
+  export GOFF_STUDIO_DB_MIGRATE=false
 fi
 
 # --- run ---
-echo "==> Starting API on :${GOFF_MGMT_SERVER_PORT:-8080}"
-echo "    Swagger:  http://goff.local:${GOFF_MGMT_SERVER_PORT:-8080}/swagger/index.html"
-echo "    Login:    http://goff.local:${GOFF_MGMT_SERVER_PORT:-8080}/auth/login"
+echo "==> Starting API on :${GOFF_STUDIO_SERVER_PORT:-8080}"
+echo "    Swagger:  http://goff.local:${GOFF_STUDIO_SERVER_PORT:-8080}/swagger/index.html"
+echo "    Login:    http://goff.local:${GOFF_STUDIO_SERVER_PORT:-8080}/auth/login"
 echo
 
 if [ -n "$BINARY" ]; then

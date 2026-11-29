@@ -40,11 +40,11 @@ func TestLoad(t *testing.T) {
 		{
 			name: "env overrides defaults",
 			env: map[string]string{
-				"GOFF_MGMT_SERVER_PORT":         "9090",
-				"GOFF_MGMT_DB_URL":              "postgres://env/db",
-				"GOFF_MGMT_LOG_LEVEL":           "debug",
-				"GOFF_MGMT_SERVER_MULTICOMPANY": "true",
-				"GOFF_MGMT_UI":                  "false",
+				"GOFF_STUDIO_SERVER_PORT":         "9090",
+				"GOFF_STUDIO_DB_URL":              "postgres://env/db",
+				"GOFF_STUDIO_LOG_LEVEL":           "debug",
+				"GOFF_STUDIO_SERVER_MULTICOMPANY": "true",
+				"GOFF_STUDIO_UI":                  "false",
 			},
 			want: func(c *Config) {
 				c.Server.Port = 9090
@@ -67,7 +67,7 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: "flag overrides env",
-			env:  map[string]string{"GOFF_MGMT_SERVER_PORT": "9090"},
+			env:  map[string]string{"GOFF_STUDIO_SERVER_PORT": "9090"},
 			args: []string{"--server.port", "7000"},
 			want: func(c *Config) { c.Server.Port = 7000 },
 		},
@@ -94,16 +94,16 @@ func TestLoad(t *testing.T) {
 		{
 			name: "empty env vars keep defaults",
 			env: map[string]string{
-				"GOFF_MGMT_AUTH_COOKIESECURE": "",
-				"GOFF_MGMT_DB_MAXCONNS":       "",
-				"GOFF_MGMT_OIDC_SCOPES":       "",
+				"GOFF_STUDIO_AUTH_COOKIESECURE": "",
+				"GOFF_STUDIO_DB_MAXCONNS":       "",
+				"GOFF_STUDIO_OIDC_SCOPES":       "",
 			},
 			want: func(c *Config) {},
 		},
 		{
 			name: "empty env var does not override config file",
 			yaml: camelCaseYAML,
-			env:  map[string]string{"GOFF_MGMT_AUTH_JWTSECRET": ""},
+			env:  map[string]string{"GOFF_STUDIO_AUTH_JWTSECRET": ""},
 			want: func(c *Config) {
 				c.Auth.CookieSecure = false
 				c.Auth.JWTSecret = "yamlsecret"
@@ -112,13 +112,13 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name:    "invalid value fails unmarshal",
-			env:     map[string]string{"GOFF_MGMT_SERVER_PORT": "notaport"},
+			env:     map[string]string{"GOFF_STUDIO_SERVER_PORT": "notaport"},
 			wantErr: "unmarshal config",
 		},
 		{
 			name: "env overrides config file",
 			yaml: "server:\n  port: 6543\n",
-			env:  map[string]string{"GOFF_MGMT_SERVER_PORT": "9090"},
+			env:  map[string]string{"GOFF_STUDIO_SERVER_PORT": "9090"},
 			want: func(c *Config) { c.Server.Port = 9090 },
 		},
 		{
@@ -134,9 +134,9 @@ func TestLoad(t *testing.T) {
 			name: "env and flags override camelCase file keys",
 			yaml: camelCaseYAML,
 			env: map[string]string{
-				"GOFF_MGMT_AUTH_COOKIESECURE": "true",
-				"GOFF_MGMT_AUTH_JWTSECRET":    "envsecret",
-				"GOFF_MGMT_AUTH_ADMINEMAILS":  "env@example.test",
+				"GOFF_STUDIO_AUTH_COOKIESECURE": "true",
+				"GOFF_STUDIO_AUTH_JWTSECRET":    "envsecret",
+				"GOFF_STUDIO_AUTH_ADMINEMAILS":  "env@example.test",
 			},
 			args: []string{"--server.multicompany"},
 			want: func(c *Config) {
@@ -159,11 +159,11 @@ func TestLoad(t *testing.T) {
 			name: "comma-separated lists and durations from env",
 			yaml: listsAndDurationsYAML,
 			env: map[string]string{
-				"GOFF_MGMT_SERVER_SHUTDOWNTIMEOUT": "15s",
-				"GOFF_MGMT_AUTH_SESSIONMAXAGE":     "2h",
-				"GOFF_MGMT_OIDC_SCOPES":            "openid,email,groups",
-				"GOFF_MGMT_AUTH_ADMINEMAILS":       "c@example.test,d@example.test",
-				"GOFF_MGMT_SERVER_TRUSTEDPROXIES":  "10.0.0.0/8,172.16.0.0/12",
+				"GOFF_STUDIO_SERVER_SHUTDOWNTIMEOUT": "15s",
+				"GOFF_STUDIO_AUTH_SESSIONMAXAGE":     "2h",
+				"GOFF_STUDIO_OIDC_SCOPES":            "openid,email,groups",
+				"GOFF_STUDIO_AUTH_ADMINEMAILS":       "c@example.test,d@example.test",
+				"GOFF_STUDIO_SERVER_TRUSTEDPROXIES":  "10.0.0.0/8,172.16.0.0/12",
 			},
 			want: func(c *Config) {
 				c.Server.TrustedProxies = []string{"10.0.0.0/8", "172.16.0.0/12"}
@@ -176,9 +176,9 @@ func TestLoad(t *testing.T) {
 		{
 			name: "env lists are trimmed and skip empty items",
 			env: map[string]string{
-				"GOFF_MGMT_OIDC_SCOPES":           "openid, email ,, groups,",
-				"GOFF_MGMT_AUTH_ADMINEMAILS":      " a@example.test, b@example.test",
-				"GOFF_MGMT_SERVER_TRUSTEDPROXIES": "10.0.0.0/8 , 172.16.0.0/12",
+				"GOFF_STUDIO_OIDC_SCOPES":           "openid, email ,, groups,",
+				"GOFF_STUDIO_AUTH_ADMINEMAILS":      " a@example.test, b@example.test",
+				"GOFF_STUDIO_SERVER_TRUSTEDPROXIES": "10.0.0.0/8 , 172.16.0.0/12",
 			},
 			want: func(c *Config) {
 				c.OIDC.Scopes = []string{"openid", "email", "groups"}
