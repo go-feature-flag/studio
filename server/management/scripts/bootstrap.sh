@@ -19,7 +19,7 @@ for i in {1..30}; do
     break
   fi
   sleep 1
-  if [ "$i" = "30" ]; then
+  if [[ "$i" = "30" ]]; then
     echo "    postgres not reachable after 30s" >&2
     exit 1
   fi
