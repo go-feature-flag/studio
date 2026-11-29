@@ -22,14 +22,9 @@ describe("GoffLogo", () => {
     expect(screen.getByRole("img")).toHaveClass("w-full");
   });
 
-  it("shows the name next to the badge and hides the image from screen readers", () => {
-    render(<GoffLogo withText />);
-    expect(screen.getByText("GO Feature Flag")).toBeInTheDocument();
-    expect(screen.queryByRole("img")).not.toBeInTheDocument();
-  });
-
-  it("merges textClassName into the name", () => {
+  it("shows the name, with textClassName merged in, next to the badge and hides the image from screen readers", () => {
     render(<GoffLogo withText textClassName="md:text-lg" />);
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
     expect(screen.getByText("GO Feature Flag")).toHaveClass(
       "font-semibold",
       "md:text-lg",
