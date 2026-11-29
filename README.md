@@ -23,6 +23,19 @@ proxy and the OpenFeature SDKs. The Studio adds the place where humans manage
 those flags: create and edit them in a UI, organize them by team, control who
 can change what, and keep a history of every change.
 
+## Try it
+
+The [`compose.yaml`](compose.yaml) at the root of this repository starts the
+published Studio image with PostgreSQL and a pre-configured Keycloak:
+
+```sh
+docker compose up -d
+```
+
+Open http://localhost:8080 and log in as `admin@local` / `admin` (a super admin)
+or `user@local` / `user`. Run `docker compose down -v` to stop it and wipe the data.
+These are demo settings, not for production.
+
 ## Requirements
 
 - **PostgreSQL 18 or later.** The schema uses `uuidv7()` and virtual generated

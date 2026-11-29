@@ -5,7 +5,7 @@ services:
     environment:
       POSTGRES_USER: goff
       POSTGRES_PASSWORD: goff
-      POSTGRES_DB: goff_mgmt
+      POSTGRES_DB: goff_studio
     ports: ["5432:5432"]
     volumes: [pgdata:/var/lib/postgresql]
 
