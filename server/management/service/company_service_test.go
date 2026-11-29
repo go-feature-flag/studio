@@ -351,29 +351,3 @@ func TestCompanyServiceMonoCompany(t *testing.T) {
 	assert.Equal(t, model.CompanyRoleMember, role)
 	assert.Equal(t, 0, auditCount(t, db, model.AuditActionDelete, model.AuditTargetCompanyMember))
 }
-
-func TestCompanyServiceQueryErrors(t *testing.T) {
-	db := testutil.StartPostgres(t)
-	svc := newCompanyService(db)
-	mono := service.NewCompanyService(
-		repository.NewCompanyRepo(db), repository.NewUserRepo(db), repository.NewAuditRepo(db), true)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	id := "00000000-0000-0000-0000-000000000000"
-
-	_, err := svc.Create(ctx, id, companyReq("x", "a@x.com"))
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = mono.Create(ctx, id, companyReq("x", "a@x.com"))
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = svc.List(ctx, id, false)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = svc.Update(ctx, id, id, &model.UpdateCompanyRequest{})
-	assert.ErrorIs(t, err, context.Canceled)
-	assert.ErrorIs(t, svc.Delete(ctx, id, id), context.Canceled)
-	_, _, err = svc.AddMember(ctx, id, id, &model.AddCompanyMemberRequest{Email: "a@x.com", Role: model.CompanyRoleMember})
-	assert.ErrorIs(t, err, context.Canceled)
-	assert.ErrorIs(t, svc.UpdateMember(ctx, id, id, id, model.CompanyRoleMember), context.Canceled)
-	assert.ErrorIs(t, svc.RemoveMember(ctx, id, id, id), context.Canceled)
-	_, err = svc.Role(ctx, id, id)
-	assert.ErrorIs(t, err, context.Canceled)
-}

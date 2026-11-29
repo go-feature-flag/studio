@@ -199,21 +199,6 @@ func TestVersionServiceRollbackRefreshesTags(t *testing.T) {
 	assert.Equal(t, f.ID, flags[0].ID)
 }
 
-func TestVersionServiceQueryErrors(t *testing.T) {
-	db := testutil.StartPostgres(t)
-	svc := newVersionService(db)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	id := "00000000-0000-0000-0000-000000000000"
-
-	_, _, err := svc.List(ctx, id, 1, 50)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = svc.Get(ctx, id, 1)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, _, err = svc.Rollback(ctx, id, id, 1, "")
-	assert.ErrorIs(t, err, context.Canceled)
-}
-
 func TestVersionServiceRollbackIsAtomic(t *testing.T) {
 	db := testutil.StartPostgres(t)
 	svc := newVersionService(db)

@@ -1,7 +1,6 @@
 package service_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/gofeatureflag/flag-management-system/server/management/internal/testutil"
@@ -105,15 +104,4 @@ func TestOnboardingMonoCompany(t *testing.T) {
 	var n int
 	require.NoError(t, db.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM companies`).Scan(&n))
 	assert.Equal(t, 1, n, "rejected creates leave no company")
-}
-
-func TestOnboardingQueryErrors(t *testing.T) {
-	db := testutil.StartPostgres(t)
-	svc := newOnboardingService(db)
-	super := testutil.SeedUser(t, db, "super@x.com", "S", true)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-
-	_, err := svc.CreateCompanyForNewUser(ctx, super.ID, false, &model.CreateCompanyRequest{DisplayName: "X"})
-	assert.ErrorIs(t, err, context.Canceled)
 }

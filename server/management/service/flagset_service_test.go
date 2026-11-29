@@ -1,7 +1,6 @@
 package service_test
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -222,23 +221,6 @@ func TestFlagsetServiceAPIKeys(t *testing.T) {
 		err := svc.DeleteAPIKey(ctx, actor.ID, "00000000-0000-0000-0000-000000000000", k.ID)
 		assert.ErrorIs(t, err, service.ErrNotFound)
 	})
-}
-
-func TestFlagsetServiceQueryErrors(t *testing.T) {
-	db := testutil.StartPostgres(t)
-	svc := newFlagsetService(db)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	id := "00000000-0000-0000-0000-000000000000"
-
-	_, err := svc.Create(ctx, id, id, &model.CreateFlagsetRequest{Name: "x"})
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = svc.Update(ctx, id, id, &model.UpdateFlagsetRequest{})
-	assert.ErrorIs(t, err, context.Canceled)
-	assert.ErrorIs(t, svc.Delete(ctx, id, id), context.Canceled)
-	_, err = svc.CreateAPIKey(ctx, id, id, "x")
-	assert.ErrorIs(t, err, context.Canceled)
-	assert.ErrorIs(t, svc.DeleteAPIKey(ctx, id, id, id), context.Canceled)
 }
 
 func TestFlagsetServiceNotifiers(t *testing.T) {

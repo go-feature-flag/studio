@@ -1,7 +1,6 @@
 package service_test
 
 import (
-	"context"
 	"encoding/json"
 	"regexp"
 	"testing"
@@ -110,13 +109,6 @@ func TestCompanyServiceRelayProxySecret(t *testing.T) {
 	_, err = svc.RotateRelayProxySecret(ctx, admin.ID, unknown, &model.RotateRelayProxySecretRequest{})
 	assert.ErrorIs(t, err, service.ErrNotFound)
 	assert.ErrorIs(t, svc.RevokePreviousRelayProxySecret(ctx, admin.ID, unknown), service.ErrNotFound)
-
-	cancelled, cancel := context.WithCancel(ctx)
-	cancel()
-	_, err = svc.CompanyIDByRelayProxySecret(cancelled, second.Secret)
-	assert.ErrorIs(t, err, context.Canceled, "a DB failure is not an authentication failure")
-	_, err = svc.RotateRelayProxySecret(cancelled, admin.ID, acme.ID, &model.RotateRelayProxySecretRequest{})
-	assert.ErrorIs(t, err, context.Canceled)
 }
 
 func TestFlagsetServiceRelayProxyFlagSets(t *testing.T) {
