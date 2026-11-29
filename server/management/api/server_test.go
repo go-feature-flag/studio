@@ -14,6 +14,7 @@ import (
 	"github.com/gofeatureflag/flag-management-system/server/management/config"
 	"github.com/gofeatureflag/flag-management-system/server/management/handler"
 	"github.com/gofeatureflag/flag-management-system/server/management/internal/testutil"
+	"github.com/gofeatureflag/flag-management-system/server/management/internal/version"
 	"github.com/gofeatureflag/flag-management-system/server/management/model"
 	"github.com/gofeatureflag/flag-management-system/server/management/repository"
 	"github.com/gofeatureflag/flag-management-system/server/management/service"
@@ -55,6 +56,15 @@ func TestLogoutUnderAPIPrefixWithoutSession(t *testing.T) {
 	}
 	require.NotNil(t, cleared, "session cookie must be cleared")
 	assert.Less(t, cleared.MaxAge, 0)
+}
+
+func TestHealthReportsTheVersion(t *testing.T) {
+	t.Cleanup(func() { version.Version = "dev" })
+	version.Version = "1.2.3"
+	e := api.New(config.Config{}, slog.New(slog.DiscardHandler), api.Handlers{}, api.Services{})
+	rec := platformServe(e, httptest.NewRequest(http.MethodGet, "/health", nil))
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.JSONEq(t, `{"data":{"status":"ok","version":"1.2.3"}}`, rec.Body.String())
 }
 
 func TestReady(t *testing.T) {

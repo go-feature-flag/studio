@@ -71,3 +71,18 @@ The full list is in [AGENTS.md](AGENTS.md); the essentials:
   checked for it.
 - Keep the commit body a short list of what changed and why.
 - Fill in the pull request template: what and why, how to test, and the issue it closes.
+
+## Releasing
+
+[release-please](https://github.com/googleapis/release-please) keeps a release pull request open
+from the Conventional Commits on `main`: it bumps the version (`webui/package.json`, the swagger
+`@version`) and `CHANGELOG.md`. Merging it tags `vX.Y.Z`, creates the GitHub release, and
+GoReleaser attaches the binaries and pushes the images (`.github/workflows/release.yml`).
+
+Releases are betas for now (`0.1.0-beta.1`, `0.1.0-beta.2`, …): GitHub prereleases, with no
+`latest` image tag. To ship `0.1.0`, set `"prerelease": false` in `release-please-config.json`.
+
+The workflow needs these repository secrets:
+- `RELEASE_PLEASE_TOKEN`: fine-grained PAT on this repository with read and write access to
+  contents and pull requests, so CI runs on the release pull request.
+- `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`: Docker Hub push access to `gofeatureflag/studio`.

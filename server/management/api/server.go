@@ -12,6 +12,7 @@ import (
 	"github.com/gofeatureflag/flag-management-system/server/management/api/middleware"
 	"github.com/gofeatureflag/flag-management-system/server/management/config"
 	"github.com/gofeatureflag/flag-management-system/server/management/handler"
+	"github.com/gofeatureflag/flag-management-system/server/management/internal/version"
 	"github.com/gofeatureflag/flag-management-system/server/management/model"
 	"github.com/gofeatureflag/flag-management-system/server/management/service"
 	"github.com/labstack/echo/v5"
@@ -221,7 +222,7 @@ func webuiOrigin(redirect string) string {
 
 func registerProbes(e *echo.Echo, ready func(context.Context) error) {
 	e.GET("/health", func(c *echo.Context) error {
-		return c.JSON(200, model.APIResponse{Data: map[string]string{"status": "ok"}})
+		return c.JSON(200, model.APIResponse{Data: map[string]string{"status": "ok", "version": version.Version}})
 	})
 	// Unlike /health (liveness), /ready fails while the database is down so the
 	// orchestrator stops routing traffic here instead of restarting the process.
