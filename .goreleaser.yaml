@@ -9,7 +9,7 @@
 # manifest are pushed with TAP_GITHUB_TOKEN (the RELEASE_PLEASE_TOKEN secret).
 version: 2
 
-project_name: goff-studio
+project_name: go-feature-flag-studio
 
 env:
   - COREPACK_ENABLE_DOWNLOAD_PROMPT=0
@@ -23,9 +23,9 @@ before:
     - sh -c 'find server/management/webui/dist -mindepth 1 ! -name .gitkeep -delete && cp -R webui/dist/. server/management/webui/dist/'
 
 builds:
-  - id: goff-studio
+  - id: go-feature-flag-studio
     dir: server/management
-    binary: goff-studio
+    binary: go-feature-flag-studio
     env:
       - CGO_ENABLED=0
     flags:
@@ -48,7 +48,7 @@ checksum:
   name_template: checksums.txt
 
 dockers_v2:
-  - ids: [goff-studio]
+  - ids: [go-feature-flag-studio]
     images:
       - ghcr.io/go-feature-flag/studio
       - gofeatureflag/studio
@@ -75,7 +75,7 @@ release:
 # Same tap and bucket as GO Feature Flag. GITHUB_TOKEN can't push outside this repository,
 # and a fine-grained token has a single owner, so RELEASE_PLEASE_TOKEN must be a classic PAT.
 homebrew_casks:
-  - name: goff-studio
+  - name: go-feature-flag-studio
     repository:
       owner: thomaspoignant
       name: homebrew-tap
@@ -89,11 +89,11 @@ homebrew_casks:
         # The binary isn't notarized: without this, Gatekeeper refuses to run it.
         install_steps: |
           on_macos do
-            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/goff-studio"]
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/go-feature-flag-studio"]
           end
 
 scoops:
-  - name: goff-studio
+  - name: go-feature-flag-studio
     repository:
       owner: go-feature-flag
       name: scoop
