@@ -52,18 +52,20 @@ describe("CompanySwitcher", () => {
     mockMono.mockReturnValue(false);
   });
 
-  it("is hidden and fetches nothing in mono company mode", () => {
-    mockMono.mockReturnValue(true);
-    const { container } = render(<CompanySwitcher />);
-    expect(container).toBeEmptyDOMElement();
-    expect(state.useList).not.toHaveBeenCalled();
-  });
+  const hiddenTests: { name: string; mono: boolean; isSuperAdmin: boolean; wantFetch: boolean }[] = [
+    { name: "in mono company mode, fetching nothing", mono: true, isSuperAdmin: true, wantFetch: false },
+    { name: "for a non super admin", mono: false, isSuperAdmin: false, wantFetch: true },
+  ];
 
-  it("is hidden for a non super admin", () => {
-    state.isSuperAdmin = false;
-    const { container } = render(<CompanySwitcher />);
-    expect(container).toBeEmptyDOMElement();
-  });
+  for (const tt of hiddenTests) {
+    it(`is hidden ${tt.name}`, () => {
+      mockMono.mockReturnValue(tt.mono);
+      state.isSuperAdmin = tt.isSuperAdmin;
+      const { container } = render(<CompanySwitcher />);
+      expect(container).toBeEmptyDOMElement();
+      expect(state.useList).toHaveBeenCalledTimes(tt.wantFetch ? 1 : 0);
+    });
+  }
 
   const menuTests: {
     name: string;
@@ -75,13 +77,14 @@ describe("CompanySwitcher", () => {
     absentItems: string[];
   }[] = [
     {
+      // Keeps the active company while the list is loading, though it isn't listed yet.
       name: "loading",
       companies: [],
       isLoading: true,
-      activeCompanyId: null,
+      activeCompanyId: "c1",
       wantLabel: "company.switcher.select",
-      wantItems: ["common.loading"],
-      absentItems: ["company.switcher.none", "company.switcher.clear"],
+      wantItems: ["common.loading", "company.switcher.clear"],
+      absentItems: ["company.switcher.none"],
     },
     {
       name: "no companies",
@@ -119,6 +122,7 @@ describe("CompanySwitcher", () => {
       for (const item of tt.absentItems) {
         expect(screen.queryByRole("menuitem", { name: item })).toBeNull();
       }
+      expect(state.setActiveCompanyId).not.toHaveBeenCalled();
     });
   }
 
@@ -141,11 +145,5 @@ describe("CompanySwitcher", () => {
     Object.assign(state, { companies: [acme], activeCompanyId: "gone" });
     render(<CompanySwitcher />);
     expect(state.setActiveCompanyId).toHaveBeenCalledWith(null);
-  });
-
-  it("keeps the active company while the list is loading", () => {
-    Object.assign(state, { isLoading: true, activeCompanyId: "c1" });
-    render(<CompanySwitcher />);
-    expect(state.setActiveCompanyId).not.toHaveBeenCalled();
   });
 });
