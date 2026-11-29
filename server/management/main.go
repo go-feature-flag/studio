@@ -1,7 +1,9 @@
 // Package main is the entry point of the GO Feature Flag Management API.
 //
 // @title       GO Feature Flag Management API
+// x-release-please-start-version
 // @version     0.1.0
+// x-release-please-end
 // @description Source-of-truth API for managing GO Feature Flag flagsets, flags, teams, and audit history.
 // @description Every route except GET /config and POST /auth/logout requires the HttpOnly `goff_mgmt_session`
 // @description session cookie set by the OIDC login (GET /auth/login, outside this base path;

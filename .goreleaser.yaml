@@ -1,11 +1,11 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 # The only way to build Studio's binaries and images:
 #   make snapshot          local build, nothing published
-#   goreleaser release     from a tag workflow, publishes everything
+#   goreleaser release     from .github/workflows/release.yml, publishes everything
 #
 # Publishing expects the workflow to log in first: ghcr.io with GITHUB_TOKEN
-# (also used to create the GitHub release), Docker Hub with the
-# DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets.
+# (also used to upload to the release release-please created), Docker Hub
+# with the DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets.
 version: 2
 
 project_name: goff-studio
@@ -29,6 +29,8 @@ builds:
       - CGO_ENABLED=0
     flags:
       - -trimpath
+    ldflags:
+      - -s -w -X github.com/gofeatureflag/flag-management-system/server/management/internal/version.Version={{ .Version }}
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
 
@@ -43,21 +45,6 @@ archives:
 
 checksum:
   name_template: checksums.txt
-
-changelog:
-  sort: asc
-  filters:
-    exclude:
-      - "^(docs|test|chore|ci)(\\(.+\\))?:"
-  groups:
-    - title: Features
-      regexp: "^feat(\\(.+\\))?!?:"
-      order: 0
-    - title: Bug fixes
-      regexp: "^fix(\\(.+\\))?!?:"
-      order: 1
-    - title: Others
-      order: 999
 
 dockers_v2:
   - ids: [goff-studio]
