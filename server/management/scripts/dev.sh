@@ -106,9 +106,12 @@ if [ "$RUN_MIGRATE" = "0" ]; then
 fi
 
 # --- run ---
+# The API's public origin is the one its OIDC callback is registered on.
+API_ORIGIN="${GOFF_STUDIO_OIDC_REDIRECTURL:?set in .env}"
+API_ORIGIN="${API_ORIGIN%/auth/callback}"
 echo "==> Starting API on :${GOFF_STUDIO_SERVER_PORT:-8080}"
-echo "    Swagger:  http://goff.local:${GOFF_STUDIO_SERVER_PORT:-8080}/swagger/index.html"
-echo "    Login:    http://goff.local:${GOFF_STUDIO_SERVER_PORT:-8080}/auth/login"
+echo "    Swagger:  ${API_ORIGIN}/swagger/index.html"
+echo "    Login:    ${API_ORIGIN}/auth/login"
 echo
 
 if [ -n "$BINARY" ]; then
