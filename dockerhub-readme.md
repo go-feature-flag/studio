@@ -16,7 +16,7 @@ Relay proxies (v1.59.0 or later) load their flagsets straight from Studio.
 ## Tags
 
 <!-- x-release-please-start-version -->
-- `<version>` (e.g. `0.1.0-beta.3`): a release, see the
+- `0.1.0-beta.3`: pin a specific version, see all old versions in
   [releases](https://github.com/go-feature-flag/studio/releases).
 - `latest`: the last stable (non-prerelease) release.
 <!-- x-release-please-end -->
