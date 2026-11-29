@@ -60,9 +60,17 @@ describe("TeamSwitcher", () => {
     state: Partial<typeof state>;
     wantLabel?: string;
     wantItems?: string[];
+    // Picking this team makes it active and goes home.
+    pick?: { name: string; wantId: string };
   }[] = [
     { name: "hidden with a single membership", state: { memberships: [core] } },
-    { name: "member picks among their teams", state: {}, wantLabel: "Core", wantItems: ["Core", "Growth"] },
+    {
+      name: "member picks among their teams",
+      state: {},
+      wantLabel: "Core",
+      wantItems: ["Core", "Growth"],
+      pick: { name: "Growth", wantId: "t2" },
+    },
     {
       name: "placeholder when the active team is not listed",
       state: { activeTeamId: "gone" },
@@ -105,14 +113,11 @@ describe("TeamSwitcher", () => {
       await userEvent.click(trigger);
       const items = await screen.findAllByRole("menuitem");
       expect(items.map((i) => i.textContent)).toEqual(tt.wantItems);
+      if (tt.pick) {
+        await userEvent.click(screen.getByRole("menuitem", { name: tt.pick.name }));
+        expect(state.setActiveTeamId).toHaveBeenCalledWith(tt.pick.wantId);
+        expect(state.navigate).toHaveBeenCalledWith("/");
+      }
     });
   }
-
-  it("picking a team makes it active and goes home", async () => {
-    render(<TeamSwitcher />);
-    await userEvent.click(screen.getByRole("button"));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Growth" }));
-    expect(state.setActiveTeamId).toHaveBeenCalledWith("t2");
-    expect(state.navigate).toHaveBeenCalledWith("/");
-  });
 });
