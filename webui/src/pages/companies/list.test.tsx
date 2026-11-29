@@ -80,7 +80,7 @@ describe("CompanyListPage list states", () => {
     });
   }
 
-  it("renders each company with a short id and its created date", () => {
+  it("renders each company with a short id and its created date, a create button and edit links", async () => {
     render(<CompanyListPage />);
     expect(screen.getByText("Acme")).toBeInTheDocument();
     expect(screen.getByText("Rockets")).toBeInTheDocument();
@@ -88,30 +88,23 @@ describe("CompanyListPage list states", () => {
     expect(screen.getByText("11111111")).toBeInTheDocument();
     expect(screen.getByText(new Date(acme.createdAt).toLocaleString())).toBeInTheDocument();
     expect(screen.queryByText("companies.list.empty")).toBeNull();
+    // Multi company: companies can be created.
+    expect(screen.getByRole("button", { name: "create" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getAllByRole("button", { name: "companies.list.editAria" })[1]);
+    expect(h.edit).toHaveBeenCalledWith("companies", globex.id);
   });
 });
 
 describe("CompanyListPage create button", () => {
-  const tests = [
-    { name: "multi company: companies can be created", mono: false, wantCreate: true },
-    { name: "mono company: no create button", mono: true, wantCreate: false },
-  ];
-  for (const tt of tests) {
-    it(tt.name, () => {
-      h.mono = tt.mono;
-      render(<CompanyListPage />);
-      expect(screen.queryByRole("button", { name: "create" }) !== null).toBe(tt.wantCreate);
-    });
-  }
+  it("mono company: no create button", () => {
+    h.mono = true;
+    render(<CompanyListPage />);
+    expect(screen.queryByRole("button", { name: "create" })).toBeNull();
+  });
 });
 
 describe("CompanyListPage actions", () => {
-  it("edit navigates to the company", async () => {
-    render(<CompanyListPage />);
-    await userEvent.click(screen.getAllByRole("button", { name: "companies.list.editAria" })[1]);
-    expect(h.edit).toHaveBeenCalledWith("companies", globex.id);
-  });
-
   const tests = [
     { name: "success", outcome: "success" as const, err: undefined, wantSuccess: true, wantError: undefined },
     {
