@@ -104,7 +104,7 @@ export function DataTablePagination({
               "font-medium"
             )}
           >
-            Page {currentPage} of {pageCount}
+            {t("pagination.pageOf", { page: currentPage, total: pageCount })}
           </div>
           <div className={cn("flex", "items-center", "gap-2")}>
             <Button

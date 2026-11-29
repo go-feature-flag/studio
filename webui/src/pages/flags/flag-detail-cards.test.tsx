@@ -70,10 +70,10 @@ describe("TargetingCard", () => {
   for (const tt of tests) {
     it(`renders a rule with ${tt.name}`, () => {
       render(<TargetingCard t={t} rules={[tt.rule]} names={names} />);
-      expect(screen.getByText("RULE 1")).toBeInTheDocument();
+      expect(screen.getByText("flag.ruleIndex")).toBeInTheDocument();
       for (const w of tt.want) expect(screen.getByText(w)).toBeInTheDocument();
       for (const a of tt.absent ?? []) expect(screen.queryByText(a)).not.toBeInTheDocument();
-      expect(screen.getByText("IF").closest(".opacity-50") !== null).toBe(!!tt.rule.disable);
+      expect(screen.getByText("flag.ruleIf").closest(".opacity-50") !== null).toBe(!!tt.rule.disable);
     });
   }
 });

@@ -29,7 +29,9 @@
     "optional": "optional",
     "copy": "Copy",
     "copied": "Copied to clipboard",
-    "copyError": "Couldn't copy to clipboard"
+    "copyError": "Couldn't copy to clipboard",
+    "close": "Close",
+    "more": "More"
   },
   "nav": {
     "company": "Company",
@@ -47,14 +49,17 @@
     "create": "Create flag",
     "home": "Home",
     "breadcrumb": "Breadcrumb",
-    "toggleSidebar": "Toggle sidebar"
+    "toggleSidebar": "Toggle sidebar",
+    "sidebar": "Sidebar",
+    "sidebarDescription": "Displays the mobile sidebar."
   },
   "pagination": {
     "rowsPerPage": "Rows per page",
     "firstPage": "Go to first page",
     "previousPage": "Go to previous page",
     "nextPage": "Go to next page",
-    "lastPage": "Go to last page"
+    "lastPage": "Go to last page",
+    "pageOf": "Page {{page}} of {{total}}"
   },
   "home": {
     "greeting": {
@@ -208,6 +213,9 @@
     "rulesCount_one": "{{count}} rule",
     "rulesCount_other": "{{count}} rules",
     "rulesCountNone": "Default only",
+    "ruleIndex": "RULE {{index}}",
+    "ruleIf": "IF",
+    "ruleThenServe": "THEN serve",
     "state": "State",
     "search": "Search flags…",
     "allFlagsets": "All flagsets",
@@ -364,6 +372,7 @@
       "flagset": "Flagset",
       "key": "Flag key",
       "keyHint": "Must be unique within the flagset. Use kebab-case.",
+      "keyPlaceholder": "checkout-progress-banner",
       "description": "Description",
       "tagsLabel": "Tags",
       "tagsHint": "Optional. Labels to organize and filter flags.",
@@ -372,6 +381,7 @@
       "variationsHint": "The possible return values. Boolean flags get on / off by default.",
       "value": "value",
       "variationNameLabel": "Variation {{index}} name",
+      "variationNamePlaceholder": "name",
       "variationValueLabel": "Variation {{index}} value",
       "variationPercent": "{{name}} percentage",
       "addVariation": "Add variation",
@@ -432,6 +442,7 @@
       "formatYaml": "YAML",
       "formatJson": "JSON",
       "commit": "Commit message",
+      "commitPlaceholder": "feat(flags): add new flag",
       "stepOf": "step {{step}} of {{total}}",
       "back": "Back",
       "continue": "Continue",
@@ -487,6 +498,7 @@
     "deleteDesc_other": "This deletes flagset \"{{name}}\" and its {{count}} flags. This action cannot be undone.",
     "modalSubtitle": "Group flags and stamp every evaluation with shared context",
     "nameHint": "A unique identifier for this flagset. Used to route evaluations by API key.",
+    "namePlaceholder": "checkout-team",
     "descPlaceholder": "What is this flagset for? Who owns it?",
     "enrichmentLabel": "Evaluation context enrichment",
     "enrichmentBadge": "merged into every evaluation",

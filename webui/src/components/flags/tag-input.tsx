@@ -207,7 +207,8 @@ export function TagInput({
                   }}
                 >
                   <span>
-                    Create <span className="font-medium">"{draftTrim}"</span>
+                    {t("common.create")}{" "}
+                    <span className="font-medium">"{draftTrim}"</span>
                   </span>
                 </CommandItem>
               )}

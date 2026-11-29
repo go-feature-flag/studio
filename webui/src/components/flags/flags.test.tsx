@@ -254,7 +254,7 @@ describe("VariationsEditor (editing)", () => {
   const tests: { name: string; act: () => void; want: Pick<Variation, "name" | "value">[] }[] = [
     {
       name: "renames a variation",
-      act: () => fireEvent.change(screen.getAllByPlaceholderText("name")[1], { target: { value: "beta" } }),
+      act: () => fireEvent.change(screen.getAllByPlaceholderText("flag.wizard.variationNamePlaceholder")[1], { target: { value: "beta" } }),
       want: [{ name: "a", value: "x" }, { name: "beta", value: "y" }, { name: "c", value: "z" }],
     },
     {
