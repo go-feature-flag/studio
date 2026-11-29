@@ -16,7 +16,7 @@ Relay proxies (v1.59.0 or later) load their flagsets straight from Studio.
 ## Tags
 
 <!-- x-release-please-start-version -->
-- `0.1.0-beta.3`: pin a specific version, see all old versions in
+- `0.1.0-beta.4`: pin a specific version, see all old versions in
   [releases](https://github.com/go-feature-flag/studio/releases).
 - `latest`: the last stable (non-prerelease) release.
 <!-- x-release-please-end -->
@@ -46,7 +46,7 @@ docker run -p 8080:8080 \
   -e GOFF_STUDIO_OIDC_REDIRECTURL=https://studio.example.com/auth/callback \
   -e GOFF_STUDIO_AUTH_JWTSECRET=... \
   -e GOFF_STUDIO_AUTH_ADMINEMAILS=you@example.com \
-  gofeatureflag/studio:0.1.0-beta.3
+  gofeatureflag/studio:0.1.0-beta.4
 ```
 <!-- x-release-please-end -->
 

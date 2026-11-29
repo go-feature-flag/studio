@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.0-beta.4](https://github.com/go-feature-flag/studio/compare/v0.1.0-beta.3...v0.1.0-beta.4) (2026-11-29)
+
+
+### 🚀 New Features
+
+* add root compose.yaml to try Studio with one command ([#134](https://github.com/go-feature-flag/studio/issues/134)) ([6b3cde3](https://github.com/go-feature-flag/studio/commit/6b3cde3e00aecd78912107270ad2f2ac8c29e276))
+* **release:** publish a Homebrew cask and Scoop manifest ([#138](https://github.com/go-feature-flag/studio/issues/138)) ([613682e](https://github.com/go-feature-flag/studio/commit/613682e7993d9f782584a80fcaa319dc6170fddd))
+
+
+### 🔧 Chores
+
+* sync Docker Hub README tags with release-please ([#136](https://github.com/go-feature-flag/studio/issues/136)) ([1558cd8](https://github.com/go-feature-flag/studio/commit/1558cd8f3ba6866813fc26abd3b5b70179626859))
+
 ## [0.1.0-beta.3](https://github.com/go-feature-flag/studio/compare/v0.1.0-beta.2...v0.1.0-beta.3) (2026-11-29)
 
 
