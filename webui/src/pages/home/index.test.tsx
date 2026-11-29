@@ -144,6 +144,11 @@ describe("HomePage", () => {
       detail: /home\.rollouts\.scheduled/,
     },
     { name: "labels the rollout of a disabled flag", disabled: true, rollout: rollFlag, pct: "50%", detail: /^home\.rollouts\.disabled$/ },
+    {
+      name: "shows a dash when a step has no date",
+      rollout: rolloutFlag({ initial: { variation: "off", date: iso(-DAY) }, end: { variation: "on" } }),
+      pct: "–",
+    },
   ];
   for (const tt of rolloutTests) {
     it(tt.name, () => {
@@ -152,7 +157,7 @@ describe("HomePage", () => {
       const row = screen.getByRole("link", { name: "roll-flag" }).closest("li") as HTMLElement;
       expect(within(row).getByRole("link")).toHaveAttribute("href", "/flags/f-roll");
       expect(within(row).getByText(tt.pct)).toBeInTheDocument();
-      expect(within(row).getByText(tt.detail)).toBeInTheDocument();
+      if (tt.detail) expect(within(row).getByText(tt.detail)).toBeInTheDocument();
     });
   }
 
