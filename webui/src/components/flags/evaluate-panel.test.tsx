@@ -88,42 +88,57 @@ beforeEach(() => {
 });
 
 describe("EvaluatePanel", () => {
-  it("seeds the context textarea from the defaultContext prop", () => {
-    renderPanel({ defaultContext: DEFAULT_TESTING_CONTEXT });
+  it("seeds the context textarea from defaultContext and reports edits through onContextChange", () => {
+    const onContextChange = vi.fn();
+    renderPanel({ defaultContext: DEFAULT_TESTING_CONTEXT, onContextChange });
     const ta = screen.getByRole("textbox") as HTMLTextAreaElement;
     expect(ta.value).toBe(DEFAULT_TESTING_CONTEXT);
     expect(ta.value).toContain("thomas@gofeatureflag.org");
-  });
 
-  it("reports context edits through onContextChange", () => {
-    const onContextChange = vi.fn();
-    renderPanel({ onContextChange });
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: '{"a":1}' } });
+    fireEvent.change(ta, { target: { value: '{"a":1}' } });
     expect(onContextChange).toHaveBeenCalledWith('{"a":1}');
   });
 
-  it("splits the JSON into targetingKey + attributes and posts to the evaluate endpoint", () => {
-    h.mutate.mockImplementation((opts) => {
-      void opts;
-    });
-    renderPanel();
-    fireEvent.click(runButton());
+  const payloadTests: {
+    name: string;
+    defaultContext?: string;
+    wantContext: { targetingKey: string; attributes: Record<string, unknown> };
+  }[] = [
+    {
+      name: "splits the JSON into targetingKey + attributes",
+      wantContext: { targetingKey: "u1", attributes: { email: "a@b.co" } },
+    },
+    {
+      name: "defaults a missing targetingKey to an empty string",
+      defaultContext: '{"email":"a@b.co"}',
+      wantContext: { targetingKey: "", attributes: { email: "a@b.co" } },
+    },
+  ];
 
-    expect(h.mutate).toHaveBeenCalledTimes(1);
-    const [opts] = h.mutate.mock.calls[0];
-    expect(opts.method).toBe("post");
-    expect(opts.url).toMatch(/\/flags\/flag-1\/evaluate$/);
-    expect(opts.values).toEqual({
-      evaluationContext: {
-        targetingKey: "u1",
-        attributes: { email: "a@b.co" },
-      },
-    });
-  });
+  for (const tt of payloadTests) {
+    it(`${tt.name} and posts to the evaluate endpoint`, () => {
+      renderPanel(tt.defaultContext ? { defaultContext: tt.defaultContext } : {});
+      fireEvent.click(runButton());
 
-  it("renders value, variation and reason on a successful evaluation", () => {
+      expect(h.mutate).toHaveBeenCalledTimes(1);
+      const [opts] = h.mutate.mock.calls[0];
+      expect(opts.method).toBe("post");
+      expect(opts.url).toMatch(/\/flags\/flag-1\/evaluate$/);
+      expect(opts.values).toEqual({ evaluationContext: tt.wantContext });
+    });
+  }
+
+  it("renders value, variation, reason, flagType and version on a successful evaluation", () => {
     h.mutate.mockImplementation((_opts, cbs) =>
-      cbs.onSuccess({ data: ok({ value: "blue", variationType: "variantA", reason: "DEFAULT" }) }),
+      cbs.onSuccess({
+        data: ok({
+          value: "blue",
+          variationType: "variantA",
+          reason: "DEFAULT",
+          flagType: "boolean",
+          version: "7",
+        }),
+      }),
     );
     renderPanel();
     fireEvent.click(runButton());
@@ -131,6 +146,9 @@ describe("EvaluatePanel", () => {
     expect(screen.getByText("blue")).toBeTruthy();
     expect(screen.getByText(/Variation: variantA/)).toBeTruthy();
     expect(screen.getByText(/Reason: DEFAULT/)).toBeTruthy();
+    expect(screen.getByText(/Type:/)).toBeTruthy();
+    expect(screen.getByText("boolean")).toBeTruthy();
+    expect(screen.getByText("7")).toBeTruthy();
   });
 
   it("pretty-prints an object value as JSON", () => {
@@ -178,90 +196,47 @@ describe("EvaluatePanel", () => {
     expect(h.toastError).toHaveBeenCalledTimes(1);
   });
 
-  it("blocks invalid JSON: shows the error and never calls the endpoint", () => {
-    renderPanel({ defaultContext: "{ not json" });
-    fireEvent.click(runButton());
+  for (const defaultContext of ["{ not json", "[1, 2, 3]"]) {
+    it(`blocks a non-object JSON context (${defaultContext}) until the user edits it`, () => {
+      renderPanel({ defaultContext });
+      fireEvent.click(runButton());
 
-    expect(h.mutate).not.toHaveBeenCalled();
-    expect(screen.getByText("Enter a valid JSON object.")).toBeTruthy();
-  });
+      expect(h.mutate).not.toHaveBeenCalled();
+      expect(screen.getByText("Enter a valid JSON object.")).toBeTruthy();
 
-  it("rejects a non-object JSON body (array) as invalid", () => {
-    renderPanel({ defaultContext: "[1, 2, 3]" });
-    fireEvent.click(runButton());
-
-    expect(h.mutate).not.toHaveBeenCalled();
-    expect(screen.getByText("Enter a valid JSON object.")).toBeTruthy();
-  });
-
-  it("clears the invalid-JSON error once the user edits the context", () => {
-    renderPanel({ defaultContext: "{ not json" });
-    fireEvent.click(runButton());
-    expect(screen.getByText("Enter a valid JSON object.")).toBeTruthy();
-
-    fireEvent.change(screen.getByRole("textbox"), {
-      target: { value: '{"targetingKey":"x"}' },
+      fireEvent.change(screen.getByRole("textbox"), {
+        target: { value: '{"targetingKey":"x"}' },
+      });
+      expect(screen.queryByText("Enter a valid JSON object.")).toBeNull();
     });
-    expect(screen.queryByText("Enter a valid JSON object.")).toBeNull();
-  });
+  }
 
-  it("defaults a missing targetingKey to an empty string", () => {
-    h.mutate.mockImplementation(() => {});
-    renderPanel({ defaultContext: '{"email":"a@b.co"}' });
-    fireEvent.click(runButton());
+  const dirtyTests: { button: string; wantSave: number; wantEvaluate: number }[] = [
+    { button: "Evaluate saved version", wantSave: 0, wantEvaluate: 1 },
+    { button: "Save & evaluate", wantSave: 1, wantEvaluate: 0 },
+  ];
 
-    const [opts] = h.mutate.mock.calls[0];
-    expect(opts.values.evaluationContext.targetingKey).toBe("");
-    expect(opts.values.evaluationContext.attributes).toEqual({ email: "a@b.co" });
-  });
+  for (const tt of dirtyTests) {
+    it(`when dirty, Run asks first; '${tt.button}' resolves it`, async () => {
+      const user = userEvent.setup();
+      const { saveAndThen } = renderPanel({ isDirty: true });
 
-  it("when dirty, Run opens the confirm dialog instead of evaluating immediately", async () => {
-    const user = userEvent.setup();
-    renderPanel({ isDirty: true });
-    await user.click(runButton());
+      await user.click(runButton());
+      expect(h.mutate).not.toHaveBeenCalled();
+      expect(await screen.findByText("You have unsaved changes")).toBeTruthy();
 
-    expect(h.mutate).not.toHaveBeenCalled();
-    expect(await screen.findByText("You have unsaved changes")).toBeTruthy();
-  });
-
-  it("dirty → 'Evaluate saved version' evaluates without saving", async () => {
-    const user = userEvent.setup();
-    h.mutate.mockImplementation(() => {});
-    const { saveAndThen } = renderPanel({ isDirty: true });
-
-    await user.click(runButton());
-    await user.click(await screen.findByRole("button", { name: "Evaluate saved version" }));
-
-    expect(saveAndThen).not.toHaveBeenCalled();
-    expect(h.mutate).toHaveBeenCalledTimes(1);
-  });
-
-  it("dirty → 'Save & evaluate' routes through saveAndThen", async () => {
-    const user = userEvent.setup();
-    const { saveAndThen } = renderPanel({ isDirty: true });
-
-    await user.click(runButton());
-    await user.click(await screen.findByRole("button", { name: "Save & evaluate" }));
-
-    expect(saveAndThen).toHaveBeenCalledTimes(1);
-    // The callback handed to saveAndThen is the evaluate function.
-    expect(typeof saveAndThen.mock.calls[0][0]).toBe("function");
-  });
+      await user.click(await screen.findByRole("button", { name: tt.button }));
+      expect(saveAndThen).toHaveBeenCalledTimes(tt.wantSave);
+      expect(h.mutate).toHaveBeenCalledTimes(tt.wantEvaluate);
+      if (tt.wantSave) {
+        // The callback handed to saveAndThen is the evaluate function.
+        expect(typeof saveAndThen.mock.calls[0][0]).toBe("function");
+      }
+    });
+  }
 
   it("disables the Run button while saving", () => {
     renderPanel({ saving: true });
     expect(runButton()).toBeDisabled();
-  });
-
-  it("renders flagType and version meta only when present", () => {
-    h.mutate.mockImplementation((_opts, cbs) =>
-      cbs.onSuccess({ data: ok({ flagType: "boolean", version: "7" }) }),
-    );
-    renderPanel();
-    fireEvent.click(runButton());
-
-    expect(screen.getByText(/Type:/)).toBeTruthy();
-    expect(screen.getByText("boolean")).toBeTruthy();
-    expect(screen.getByText("7")).toBeTruthy();
   });
 });

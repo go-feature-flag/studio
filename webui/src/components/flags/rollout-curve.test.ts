@@ -9,15 +9,12 @@ describe("rolloutStatus", () => {
   const start = 1_000;
   const end = 2_000;
 
-  it("is scheduled before the window, live within, completed after", () => {
+  it("is scheduled before the window, live within (boundaries inclusive), completed after", () => {
     expect(rolloutStatus(500, start, end)).toBe("scheduled");
-    expect(rolloutStatus(1_500, start, end)).toBe("live");
-    expect(rolloutStatus(2_500, start, end)).toBe("completed");
-  });
-
-  it("treats the boundaries as live (inclusive window)", () => {
     expect(rolloutStatus(start, start, end)).toBe("live");
+    expect(rolloutStatus(1_500, start, end)).toBe("live");
     expect(rolloutStatus(end, start, end)).toBe("live");
+    expect(rolloutStatus(2_500, start, end)).toBe("completed");
   });
 });
 
@@ -46,9 +43,6 @@ describe("relativeTime", () => {
     expect(relativeTime(now + 3 * HOUR, now)).toBe("in 3 hours");
     expect(relativeTime(now + 7 * MIN, now)).toBe("in 7 minutes");
     expect(relativeTime(now + 30 * 1000, now)).toBe("in 30 seconds");
-  });
-
-  it("falls back to seconds for sub-minute and zero diffs", () => {
     expect(relativeTime(now, now)).toBe("now");
   });
 });

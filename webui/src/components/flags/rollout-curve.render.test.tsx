@@ -45,116 +45,36 @@ vi.mock("@refinedev/core", async () => {
 
 import { RolloutCurve, RolloutTooltip } from "./rollout-curve";
 
-// A window that brackets "now" so rolloutStatus() resolves to "live" and the
-// status pill has a deterministic label to assert on.
+// Status pills (live/scheduled/completed) need the real clock: windows below
+// are placed relative to Date.now().
 const DAY = 86_400_000;
 const localDatetime = (ts: number) =>
   new Date(ts - new Date(ts).getTimezoneOffset() * 60_000)
     .toISOString()
     .slice(0, 16);
 
-const renderCurve = (disabled: boolean) =>
-  render(
-    <RolloutCurve
-      initialVariation="off"
-      endVariation="on"
-      initialPct={0}
-      endPct={100}
-      startDate={localDatetime(Date.now() - DAY)}
-      endDate={localDatetime(Date.now() + DAY)}
-      variationNames={["on", "off"]}
-      disabled={disabled}
-    />,
-  );
-
-describe("RolloutCurve serving-now status pill", () => {
-  it("renders the live status pill when the flag is enabled", () => {
-    renderCurve(false);
-    // The "Serving now" card always renders; the status pill only when enabled.
-    expect(screen.getByText("Serving now")).toBeInTheDocument();
-    expect(screen.getByText("live")).toBeInTheDocument();
-  });
-
-  it("hides the status pill when the flag is disabled", () => {
-    renderCurve(true);
-    // Card still shows, but the live/scheduled/completed pill is suppressed.
-    expect(screen.getByText("Serving now")).toBeInTheDocument();
-    expect(screen.queryByText("live")).not.toBeInTheDocument();
-  });
-
-  it("shows both variation percentages summing to 100 in the serving-now card", () => {
-    // Asymmetric window: now sits 1/4 into a 4-day rollout, so the end
-    // variation is at ~25% and the initial variation at the complement ~75%.
-    render(
-      <RolloutCurve
-        initialVariation="off"
-        endVariation="on"
-        initialPct={0}
-        endPct={100}
-        startDate={localDatetime(Date.now() - DAY)}
-        endDate={localDatetime(Date.now() + 3 * DAY)}
-        variationNames={["on", "off"]}
-        disabled={false}
-      />,
-    );
-    // Headline = end variation share; secondary line = its 100-complement.
-    expect(screen.getByText("25")).toBeInTheDocument();
-    expect(screen.getByText("75%")).toBeInTheDocument();
-  });
-});
-
 describe("RolloutTooltip", () => {
-  it("renders both variations with complementary percentages", () => {
+  it("renders both variations with complementary percentages, locked at the boundaries", () => {
     // recharts never fires its inline tooltip callback under jsdom, so the
     // popin is tested via the extracted pure component instead.
-    render(
-      <RolloutTooltip
-        ts={Date.now()}
-        pct={56}
-        gran="minute"
-        color="#0ea5e9"
-        endVariation="variation3"
-        initialColor="#64748b"
-        initialVariation="variation8"
-      />,
-    );
-    expect(screen.getByText("serving variation3")).toBeInTheDocument();
-    expect(screen.getByText("56%")).toBeInTheDocument();
-    expect(screen.getByText("serving variation8")).toBeInTheDocument();
-    expect(screen.getByText("44%")).toBeInTheDocument();
-  });
-
-  it("locks the complement at the rollout boundaries", () => {
-    // Fully rolled out: end variation 100%, initial variation 0%.
-    const { unmount } = render(
-      <RolloutTooltip
-        ts={Date.now()}
-        pct={100}
-        gran="minute"
-        color="#0ea5e9"
-        endVariation="on"
-        initialColor="#64748b"
-        initialVariation="off"
-      />,
-    );
-    expect(screen.getByText("100%")).toBeInTheDocument();
-    expect(screen.getByText("0%")).toBeInTheDocument();
-    unmount();
-
-    // Not yet started: end variation 0%, initial variation 100%.
-    render(
-      <RolloutTooltip
-        ts={Date.now()}
-        pct={0}
-        gran="minute"
-        color="#0ea5e9"
-        endVariation="on"
-        initialColor="#64748b"
-        initialVariation="off"
-      />,
-    );
-    expect(screen.getByText("0%")).toBeInTheDocument();
-    expect(screen.getByText("100%")).toBeInTheDocument();
+    for (const pct of [56, 100, 0]) {
+      const { unmount } = render(
+        <RolloutTooltip
+          ts={Date.now()}
+          pct={pct}
+          gran="minute"
+          color="#0ea5e9"
+          endVariation="variation3"
+          initialColor="#64748b"
+          initialVariation="variation8"
+        />,
+      );
+      expect(screen.getByText("serving variation3")).toBeInTheDocument();
+      expect(screen.getByText(`${pct}%`)).toBeInTheDocument();
+      expect(screen.getByText("serving variation8")).toBeInTheDocument();
+      expect(screen.getByText(`${100 - pct}%`)).toBeInTheDocument();
+      unmount();
+    }
   });
 });
 
@@ -163,7 +83,7 @@ describe("RolloutCurve placeholders and boundaries", () => {
     chart.sized = false;
   });
 
-  const curve = (startDate: string, endDate: string) =>
+  const curve = (startDate: string, endDate: string, disabled?: boolean) =>
     render(
       <RolloutCurve
         initialVariation="off"
@@ -173,6 +93,7 @@ describe("RolloutCurve placeholders and boundaries", () => {
         startDate={startDate}
         endDate={endDate}
         variationNames={["on", "off"]}
+        disabled={disabled}
       />,
     );
 
@@ -195,16 +116,33 @@ describe("RolloutCurve placeholders and boundaries", () => {
     });
   }
 
-  const boundaryTests: { name: string; start: number; end: number; wantPct: string; wantStatus: string }[] = [
-    { name: "before the window serves the initial share", start: Date.now() + DAY, end: Date.now() + 2 * DAY, wantPct: "10", wantStatus: "scheduled" },
-    { name: "after the window serves the end share", start: Date.now() - 2 * DAY, end: Date.now() - DAY, wantPct: "90", wantStatus: "completed" },
+  // The "Serving now" card shows the end variation share as the headline and
+  // its 100-complement below; the status pill only renders when enabled.
+  const servingTests: {
+    name: string;
+    start: number;
+    end: number;
+    disabled?: boolean;
+    wantPct: number;
+    wantStatus: string | null;
+  }[] = [
+    { name: "before the window serves the initial share", start: Date.now() + DAY, end: Date.now() + 2 * DAY, wantPct: 10, wantStatus: "scheduled" },
+    // Asymmetric window: now sits 1/4 into a 4-day rollout from 10% to 90%.
+    { name: "within the window interpolates and is live", start: Date.now() - DAY, end: Date.now() + 3 * DAY, wantPct: 30, wantStatus: "live" },
+    { name: "a disabled flag hides the status pill", start: Date.now() - DAY, end: Date.now() + 3 * DAY, disabled: true, wantPct: 30, wantStatus: null },
+    { name: "after the window serves the end share", start: Date.now() - 2 * DAY, end: Date.now() - DAY, wantPct: 90, wantStatus: "completed" },
   ];
 
-  for (const tt of boundaryTests) {
-    it(tt.name, () => {
-      curve(localDatetime(tt.start), localDatetime(tt.end));
-      expect(screen.getByText(tt.wantPct)).toBeInTheDocument();
-      expect(screen.getByText(tt.wantStatus)).toBeInTheDocument();
+  for (const tt of servingTests) {
+    it(`serving now: ${tt.name}`, () => {
+      curve(localDatetime(tt.start), localDatetime(tt.end), tt.disabled);
+      expect(screen.getByText("Serving now")).toBeInTheDocument();
+      expect(screen.getByText(String(tt.wantPct))).toBeInTheDocument();
+      expect(screen.getByText(`${100 - tt.wantPct}%`)).toBeInTheDocument();
+      for (const status of ["scheduled", "live", "completed"]) {
+        if (status === tt.wantStatus) expect(screen.getByText(status)).toBeInTheDocument();
+        else expect(screen.queryByText(status)).toBeNull();
+      }
     });
   }
 

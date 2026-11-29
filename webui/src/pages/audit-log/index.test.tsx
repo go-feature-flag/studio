@@ -132,7 +132,17 @@ describe("AuditLogPage states", () => {
 });
 
 describe("AuditLogPage stream", () => {
-  it("requests the team's first page and groups events by day", () => {
+  // How each row names its target, keyed by event id.
+  const targets = [
+    { name: "flag id resolves to the flag name, with flagset hint", id: 6, want: /checkout-flag.*auditLog\.inFlagset \{"name":"payments"\}/ },
+    { name: "toggle reads as disabled", id: 5, want: /bob.*auditLog\.verb\.disabled.*checkout-flag/ },
+    { name: "api key shows its snapshot label, system actor", id: 4, want: /system.*auditLog\.verb\.createdKey.*=ci-key/ },
+    { name: "active team resolves to its name", id: 3, want: /auditLog\.type\.team.*Core/ },
+    { name: "flagset id resolves to the flagset name", id: 2, want: /auditLog\.verb\.created.*payments/ },
+    { name: "unknown target falls back to the raw id and last action segment", id: 1, want: /ping.*-wh"9/ },
+  ];
+
+  it("requests the team's first page, groups events by day and names each target", () => {
     renderPage();
     const q = lastAuditQuery();
     expect(q.get("teamId")).toBe("team-1");
@@ -146,23 +156,10 @@ describe("AuditLogPage stream", () => {
     expect(screen.getByText(/2025/)).toBeInTheDocument();
     expect(screen.getAllByText('auditLog.eventCount {"count":2}')).toHaveLength(3);
     expect(rows()).toHaveLength(6);
+    for (const tt of targets) {
+      expect(rows()[entries.findIndex((e) => e.id === tt.id)], tt.name).toHaveAccessibleName(tt.want);
+    }
   });
-
-  const targets = [
-    { name: "flag id resolves to the flag name, with flagset hint", id: 6, want: /checkout-flag.*auditLog\.inFlagset \{"name":"payments"\}/ },
-    { name: "toggle reads as disabled", id: 5, want: /bob.*auditLog\.verb\.disabled.*checkout-flag/ },
-    { name: "api key shows its snapshot label, system actor", id: 4, want: /system.*auditLog\.verb\.createdKey.*=ci-key/ },
-    { name: "active team resolves to its name", id: 3, want: /auditLog\.type\.team.*Core/ },
-    { name: "flagset id resolves to the flagset name", id: 2, want: /auditLog\.verb\.created.*payments/ },
-    { name: "unknown target falls back to the raw id and last action segment", id: 1, want: /ping.*-wh"9/ },
-  ];
-  for (const tt of targets) {
-    it(tt.name, () => {
-      renderPage();
-      const row = rows()[entries.findIndex((e) => e.id === tt.id)];
-      expect(row).toHaveAccessibleName(tt.want);
-    });
-  }
 
   it("shows raw target ids until the flag and flagset names load", () => {
     mockApi({ names: false });
@@ -222,22 +219,19 @@ describe("AuditLogPage stream", () => {
 });
 
 describe("AuditLogPage detail", () => {
-  it("defaults to the newest event with its diff and metadata", () => {
-    renderPage();
-    const detail = card("auditLog.detail.title");
-    expect(within(detail).getByText("#6")).toBeInTheDocument();
-    expect(within(detail).getByText('- "variation": "a"')).toBeInTheDocument();
-    expect(within(detail).getByText('+ "variation": "b"')).toBeInTheDocument();
-    expect(within(detail).getByText("reason")).toBeInTheDocument();
-    expect(within(detail).getByText("rollout")).toBeInTheDocument();
-    expect(within(detail).queryByText("nested")).not.toBeInTheDocument();
-    expect(within(detail).getByText("alice@acme.io")).toBeInTheDocument();
-    expect(rows()[0].className).toContain("bg-primary/5");
-  });
-
-  it("shows the clicked event", async () => {
+  it("defaults to the newest event with its diff and metadata, then shows the clicked event", async () => {
     const user = userEvent.setup();
     renderPage();
+    const first = card("auditLog.detail.title");
+    expect(within(first).getByText("#6")).toBeInTheDocument();
+    expect(within(first).getByText('- "variation": "a"')).toBeInTheDocument();
+    expect(within(first).getByText('+ "variation": "b"')).toBeInTheDocument();
+    expect(within(first).getByText("reason")).toBeInTheDocument();
+    expect(within(first).getByText("rollout")).toBeInTheDocument();
+    expect(within(first).queryByText("nested")).not.toBeInTheDocument();
+    expect(within(first).getByText("alice@acme.io")).toBeInTheDocument();
+    expect(rows()[0].className).toContain("bg-primary/5");
+
     await user.click(screen.getByRole("button", { name: /auditLog\.verb\.created .*payments/ }));
     const detail = card("auditLog.detail.title");
     expect(within(detail).getByText("#2")).toBeInTheDocument();
@@ -252,7 +246,7 @@ describe("AuditLogPage detail", () => {
 });
 
 describe("AuditLogPage filters", () => {
-  it("search filters client-side and syncs ?q", async () => {
+  it("search filters client-side, syncs ?q and shows empty without a match", async () => {
     const user = userEvent.setup();
     renderPage();
     await user.type(screen.getByPlaceholderText("auditLog.search"), "core");
@@ -263,11 +257,8 @@ describe("AuditLogPage filters", () => {
     await user.click(screen.getByRole("button", { name: "auditLog.clear" }));
     expect(loc().toString()).toBe("");
     expect(rows()).toHaveLength(6);
-  });
 
-  it("a search with no match shows empty and disables export", async () => {
-    const user = userEvent.setup();
-    renderPage();
+    // A search with no match shows empty and disables export.
     await user.type(screen.getByPlaceholderText("auditLog.search"), "zzz");
     expect(screen.getByText("auditLog.empty", { selector: ".p-10" })).toBeInTheDocument();
     expect(screen.getByText("auditLog.detail.none")).toBeInTheDocument();
@@ -288,8 +279,25 @@ describe("AuditLogPage filters", () => {
   });
 
   const selects = [
-    { name: "actor filters client-side", box: 0, option: "bob", param: "actor", want: "bob@acme.io", rows: 3 },
-    { name: "flagset refetches with flagsetId", box: 1, option: "payments", param: "flagset", want: "fs-1", apiParam: "flagsetId", apiWant: "fs-1" },
+    {
+      name: "actor filters client-side",
+      box: 0,
+      wantOptions: ["auditLog.allActors", "alice", "bob"],
+      option: "bob",
+      param: "actor",
+      want: "bob@acme.io",
+      rows: 3,
+    },
+    {
+      name: "flagset (sorted options) refetches with flagsetId",
+      box: 1,
+      wantOptions: ["auditLog.allFlagsets", "payments", "zeta"],
+      option: "payments",
+      param: "flagset",
+      want: "fs-1",
+      apiParam: "flagsetId",
+      apiWant: "fs-1",
+    },
     { name: "range refetches with from", box: 2, option: "auditLog.range.7d", param: "range", want: "7d", apiParam: "from" },
   ];
   for (const tt of selects) {
@@ -297,6 +305,9 @@ describe("AuditLogPage filters", () => {
       const user = userEvent.setup();
       renderPage();
       await user.click(screen.getAllByRole("combobox")[tt.box]);
+      if (tt.wantOptions) {
+        expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(tt.wantOptions);
+      }
       await user.click(await screen.findByRole("option", { name: tt.option }));
       expect(loc().get(tt.param)).toBe(tt.want);
       if (tt.rows) expect(rows()).toHaveLength(tt.rows);
@@ -308,16 +319,6 @@ describe("AuditLogPage filters", () => {
       }
     });
   }
-
-  it("lists actors and flagsets (sorted) as options", async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await user.click(screen.getAllByRole("combobox")[1]);
-    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["auditLog.allFlagsets", "payments", "zeta"]);
-    await user.keyboard("{Escape}");
-    await user.click(screen.getAllByRole("combobox")[0]);
-    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["auditLog.allActors", "alice", "bob"]);
-  });
 
   it("reads server filters from the URL and clears them", async () => {
     const user = userEvent.setup();
@@ -332,57 +333,49 @@ describe("AuditLogPage filters", () => {
 });
 
 describe("AuditLogPage CSV export", () => {
-  it("downloads the filtered events, quoted and formula-safe", async () => {
-    let blob: Blob | undefined;
-    const createObjectURL = vi.fn((b: Blob) => ((blob = b), "blob:x"));
-    const revokeObjectURL = vi.fn();
-    Object.assign(URL, { createObjectURL, revokeObjectURL });
-    let download = "";
-    const click = vi
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(function (this: HTMLAnchorElement) {
-        download = this.download;
-      });
+  const tests = [
+    {
+      name: "downloads the filtered events, quoted and formula-safe",
+      entry: "/audit-log?scope=keys",
+      teamId: "team-1",
+      wantFile: "audit-log-Core.csv",
+      wantLines: [
+        '"id","occurredAt","actor","action","targetType","target"',
+        `"4","${yesterday.toISOString()}","system","create","api_key","'=ci-key"`,
+      ],
+    },
+    {
+      name: "escapes quotes and leading dashes, naming the file after an unknown team's id",
+      entry: "/audit-log?q=ping",
+      teamId: "team-9",
+      wantFile: "audit-log-team-9.csv",
+      wantLines: [
+        '"id","occurredAt","actor","action","targetType","target"',
+        '"1","2025-01-15T11:00:00Z","bob@acme.io","ping","webhook","\'-wh""9"',
+      ],
+    },
+  ];
+  for (const tt of tests) {
+    it(tt.name, async () => {
+      let blob: Blob | undefined;
+      const revokeObjectURL = vi.fn();
+      Object.assign(URL, { createObjectURL: (b: Blob) => ((blob = b), "blob:x"), revokeObjectURL });
+      let download = "";
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(function (this: HTMLAnchorElement) {
+          download = this.download;
+        });
+      h.team.activeTeamId = tt.teamId;
 
-    const user = userEvent.setup();
-    renderPage("/audit-log?scope=keys");
-    await user.click(screen.getByRole("button", { name: "auditLog.exportCsv" }));
+      const user = userEvent.setup();
+      renderPage(tt.entry);
+      await user.click(screen.getByRole("button", { name: "auditLog.exportCsv" }));
 
-    expect(download).toBe("audit-log-Core.csv");
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:x");
-    expect((await readText(blob!)).split("\n")).toEqual([
-      '"id","occurredAt","actor","action","targetType","target"',
-      `"4","${yesterday.toISOString()}","system","create","api_key","'=ci-key"`,
-    ]);
-    click.mockRestore();
-  });
-
-  it("names the file after the team id when the team name is unknown", async () => {
-    Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} });
-    let download = "";
-    const click = vi
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(function (this: HTMLAnchorElement) {
-        download = this.download;
-      });
-    h.team.activeTeamId = "team-9";
-    const user = userEvent.setup();
-    renderPage();
-    await user.click(screen.getByRole("button", { name: "auditLog.exportCsv" }));
-    expect(download).toBe("audit-log-team-9.csv");
-    click.mockRestore();
-  });
-
-  it("escapes quotes and leading dashes", async () => {
-    let blob: Blob | undefined;
-    Object.assign(URL, { createObjectURL: (b: Blob) => ((blob = b), "blob:x"), revokeObjectURL: () => {} });
-    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    const user = userEvent.setup();
-    renderPage("/audit-log?q=ping");
-    await user.click(screen.getByRole("button", { name: "auditLog.exportCsv" }));
-    expect((await readText(blob!)).split("\n")[1]).toBe(
-      '"1","2025-01-15T11:00:00Z","bob@acme.io","ping","webhook","\'-wh""9"',
-    );
-    click.mockRestore();
-  });
+      expect(download).toBe(tt.wantFile);
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:x");
+      expect((await readText(blob!)).split("\n")).toEqual(tt.wantLines);
+      click.mockRestore();
+    });
+  }
 });

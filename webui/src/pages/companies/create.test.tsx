@@ -114,10 +114,8 @@ describe("CompanyCreatePage", () => {
       want: { message: "companies.create.error", type: "error" },
     },
   ];
-  for (const tt of notifications) {
-    it(`notification: ${tt.name}`, () => {
-      render(<CompanyCreatePage />);
-      expect(tt.notify()).toEqual(tt.want);
-    });
-  }
+  it("builds the success and error notifications", () => {
+    render(<CompanyCreatePage />);
+    for (const tt of notifications) expect(tt.notify(), tt.name).toEqual(tt.want);
+  });
 });

@@ -63,16 +63,12 @@ describe("OnboardingGuard", () => {
     { name: "multi super admin, no company", mono: false, isSuperAdmin: true, company: null, membership: [], want: "flags page" },
     { name: "multi member, no company", mono: false, isSuperAdmin: false, company: null, membership: [], want: "choice page" },
     { name: "multi member, no team", mono: false, isSuperAdmin: false, company: company("member"), membership: [], want: "flags page" },
+    // Even a user who would pass renders nothing until the identity resolves.
+    { name: "identity still loading", loading: true, mono: false, isSuperAdmin: true, company: company("admin"), membership: [], want: null },
   ])("$name → $want", ({ want, ...s }) => {
-    Object.assign(state, s);
+    Object.assign(state, { loading: false, ...s });
     renderGuard();
-    expect(screen.getByText(want)).toBeInTheDocument();
-  });
-
-  it("renders nothing while the identity loads", () => {
-    Object.assign(state, { loading: true, mono: false, isSuperAdmin: true, company: company("admin") });
-    renderGuard();
-    expect(screen.queryByText(/page$/)).toBeNull();
-    state.loading = false;
+    if (want) expect(screen.getByText(want)).toBeInTheDocument();
+    else expect(screen.queryByText(/page$/)).toBeNull();
   });
 });

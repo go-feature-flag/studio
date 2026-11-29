@@ -97,12 +97,21 @@ describe("FlagCodeSampleTab", () => {
     expect(screen.queryByText(/no API key yet/i)).toBeNull();
   });
 
-  it("shows provider setup + a typed evaluation that embeds the flag name", () => {
+  it("with no keys: shows Go setup + a typed evaluation with the placeholder, the no-key hint, no picker, and switches language", () => {
     render(<FlagCodeSampleTab flag={makeFlag()} canReadKeys />);
 
     // Default language is Go.
     expect(snippet()).toContain("gofeatureflag.NewProviderWithContext");
     expect(snippet()).toContain("BooleanValue");
+    expect(snippet()).toContain("checkout-redesign");
+    expect(snippet()).toContain("<your-api-key>");
+    expect(screen.getByText(/no API key yet/i)).toBeTruthy();
+    expect(screen.queryByRole("combobox")).toBeNull();
+
+    // Switching language replaces the snippet body but keeps the flag.
+    fireEvent.click(screen.getByRole("radio", { name: "Python" }));
+    expect(snippet()).toContain("gofeatureflag_python_provider");
+    expect(snippet()).toContain("get_boolean_value");
     expect(snippet()).toContain("checkout-redesign");
   });
 
@@ -121,15 +130,6 @@ describe("FlagCodeSampleTab", () => {
     expect(snippet()).toContain("StringValue");
     expect(snippet()).not.toContain("BooleanValue");
     expect(snippet()).toContain("welcome-banner");
-  });
-
-  it("with no keys: shows the no-key hint, the placeholder, and no key picker", () => {
-    h.keys = [];
-    render(<FlagCodeSampleTab flag={makeFlag()} canReadKeys />);
-
-    expect(screen.getByText(/no API key yet/i)).toBeTruthy();
-    expect(snippet()).toContain("<your-api-key>");
-    expect(screen.queryByRole("combobox")).toBeNull();
   });
 
   it("on a failed key fetch: shows the error hint, not the no-key hint", () => {
@@ -152,30 +152,25 @@ describe("FlagCodeSampleTab", () => {
     expect(snippet()).toContain("<your-api-key>");
   });
 
-  it("with one key: embeds that key, hides the hint, and shows the picker", () => {
-    h.keys = [{ id: "k1", label: "Prod", apiKey: "goff_abc" }];
+  it("with one key: embeds it verbatim, hides the hint, shows the picker and copies the resolved snippet", async () => {
+    // The string form of replaceAll would treat `$2`/`$$` as replacement
+    // patterns and mangle the key; the function form must keep it verbatim.
+    h.keys = [{ id: "k1", label: "Prod", apiKey: "goff_$2_$$secret" }];
     render(<FlagCodeSampleTab flag={makeFlag()} canReadKeys />);
 
-    expect(snippet()).toContain("goff_abc");
+    expect(snippet()).toContain("goff_$2_$$secret");
     expect(snippet()).not.toContain("<your-api-key>");
     expect(screen.queryByText(/no API key yet/i)).toBeNull();
     expect(screen.getByRole("combobox")).toBeTruthy();
-  });
 
-  it("selecting a different key embeds that key in the snippet", async () => {
-    const user = userEvent.setup();
-    h.keys = [
-      { id: "k1", label: "First", apiKey: "goff_first" },
-      { id: "k2", label: "Second", apiKey: "goff_second" },
-    ];
-    render(<FlagCodeSampleTab flag={makeFlag()} canReadKeys />);
-    expect(snippet()).toContain("goff_first");
-
-    await user.click(screen.getByRole("combobox"));
-    await user.click(await screen.findByRole("option", { name: "Second" }));
-
-    await waitFor(() => expect(snippet()).toContain("goff_second"));
-    expect(snippet()).not.toContain("goff_first");
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() =>
+      expect(h.copyToClipboard).toHaveBeenCalledWith(
+        expect.stringContaining("goff_$2_$$secret"),
+      ),
+    );
+    expect(h.toastSuccess).toHaveBeenCalled();
+    expect(h.toastError).not.toHaveBeenCalled();
   });
 
   it("falls back to the key id in the picker when a key has no label", async () => {
@@ -189,31 +184,6 @@ describe("FlagCodeSampleTab", () => {
     ).toBeTruthy();
   });
 
-  it("switching language replaces the snippet body but keeps the flag", () => {
-    render(<FlagCodeSampleTab flag={makeFlag()} canReadKeys />);
-    expect(snippet()).toContain("gofeatureflag.NewProviderWithContext");
-
-    fireEvent.click(screen.getByRole("radio", { name: "Python" }));
-    expect(snippet()).toContain("gofeatureflag_python_provider");
-    expect(snippet()).toContain("get_boolean_value");
-    expect(snippet()).toContain("checkout-redesign");
-  });
-
-  it("copy: success path copies the resolved snippet and toasts success", async () => {
-    h.keys = [{ id: "k1", label: "Prod", apiKey: "goff_abc" }];
-    render(<FlagCodeSampleTab flag={makeFlag()} canReadKeys />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
-
-    await waitFor(() =>
-      expect(h.copyToClipboard).toHaveBeenCalledWith(
-        expect.stringContaining("goff_abc"),
-      ),
-    );
-    expect(h.toastSuccess).toHaveBeenCalled();
-    expect(h.toastError).not.toHaveBeenCalled();
-  });
-
   it("copy: failure path toasts an error", async () => {
     h.copyToClipboard.mockResolvedValue(false);
     h.keys = [{ id: "k1", label: "Prod", apiKey: "goff_abc" }];
@@ -223,15 +193,6 @@ describe("FlagCodeSampleTab", () => {
 
     await waitFor(() => expect(h.toastError).toHaveBeenCalled());
     expect(h.toastSuccess).not.toHaveBeenCalled();
-  });
-
-  it("embeds a key containing $ sequences verbatim (function-replacement guard)", () => {
-    // The string form of replaceAll would treat `$2`/`$$` as replacement
-    // patterns and mangle the key; the function form must keep it verbatim.
-    h.keys = [{ id: "k1", label: "Prod", apiKey: "goff_$2_$$secret" }];
-    render(<FlagCodeSampleTab flag={makeFlag()} canReadKeys />);
-
-    expect(snippet()).toContain("goff_$2_$$secret");
   });
 
   it("falls back to the placeholder when the keys payload is not an array", () => {
@@ -244,17 +205,19 @@ describe("FlagCodeSampleTab", () => {
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 
-  it("drops a stale selection and falls back to the first key when keys change", async () => {
+  it("selecting a different key embeds it; a stale selection falls back to the first key when keys change", async () => {
     const user = userEvent.setup();
     h.keys = [
       { id: "k1", label: "First", apiKey: "goff_first" },
       { id: "k2", label: "Second", apiKey: "goff_second" },
     ];
     const { rerender } = render(<FlagCodeSampleTab flag={makeFlag()} canReadKeys />);
+    expect(snippet()).toContain("goff_first");
 
     await user.click(screen.getByRole("combobox"));
     await user.click(await screen.findByRole("option", { name: "Second" }));
     await waitFor(() => expect(snippet()).toContain("goff_second"));
+    expect(snippet()).not.toContain("goff_first");
 
     // The selected key disappears from the list — effectiveKeyId must fall back
     // to the first available key rather than the placeholder or the stale key.

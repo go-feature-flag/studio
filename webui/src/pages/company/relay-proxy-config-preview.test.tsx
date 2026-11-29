@@ -40,11 +40,12 @@ beforeEach(() => {
 });
 
 describe("RelayProxyConfigPreview", () => {
-  it("starts collapsed without fetching, then loads and copies the complete response as YAML", async () => {
+  it("starts collapsed without fetching, loads and copies the complete response as YAML, and refetches on Refresh and reopen", async () => {
     const requests: (string | null)[] = [];
     server.use(http.get(url, ({ request }) => {
       requests.push(request.headers.get("authorization"));
-      return HttpResponse.json(config);
+      // Later fetches return a new version, so a refetch shows fresh data.
+      return HttpResponse.json(requests.length === 1 ? config : { flagSets: [], version: requests.length });
     }));
     render(preview());
     expect(toggle()).toHaveAttribute("aria-expanded", "false");
@@ -57,14 +58,7 @@ describe("RelayProxyConfigPreview", () => {
     const displayed = codeRegion().textContent ?? "";
     expect(displayed).toContain("flagSets:\n  - name: production\n");
     expect(copy).toHaveBeenCalledWith(displayed);
-  });
 
-  it("fetches fresh data on Refresh and when reopened", async () => {
-    let version = 0;
-    server.use(http.get(url, () => HttpResponse.json({ flagSets: [], version: ++version })));
-    render(preview());
-    await userEvent.click(toggle());
-    await waitFor(() => expect(renderedYAML()).toEqual({ flagSets: [], version: 1 }));
     await userEvent.click(screen.getByRole("button", { name: "Refresh configuration" }));
     await waitFor(() => expect(renderedYAML()).toEqual({ flagSets: [], version: 2 }));
     await userEvent.click(toggle());

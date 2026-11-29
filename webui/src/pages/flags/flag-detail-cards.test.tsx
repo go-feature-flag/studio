@@ -24,9 +24,10 @@ describe("TargetingCard", () => {
 
   const tests: { name: string; rule: FlagRule; want: string[]; absent?: string[] }[] = [
     {
-      name: "single variation",
-      rule: { name: "beta", query: 'key eq "a"', variation: "off" },
+      name: "single variation, turned on explicitly",
+      rule: { name: "beta", query: 'key eq "a"', variation: "off", disable: false },
       want: ["beta", 'key eq "a"', "off"],
+      absent: ["flag.wizard.ruleOff"],
     },
     {
       name: "percentage split",
@@ -64,12 +65,6 @@ describe("TargetingCard", () => {
       name: "rule turned off",
       rule: { name: "beta", query: "q", variation: "on", disable: true },
       want: ["beta", "flag.wizard.ruleOff"],
-    },
-    {
-      name: "rule turned on explicitly",
-      rule: { name: "beta", query: "q", variation: "on", disable: false },
-      want: ["beta"],
-      absent: ["flag.wizard.ruleOff"],
     },
   ];
   for (const tt of tests) {

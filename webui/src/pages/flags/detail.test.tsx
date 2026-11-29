@@ -198,24 +198,14 @@ beforeEach(() => {
 });
 
 describe("FlagDetailPage header", () => {
-  it("renders the flag name and a flagset badge", () => {
+  it("renders the flag name and a flagset badge, and copies the flag key", async () => {
     renderPage();
     expect(screen.getAllByText("my-feature").length).toBeGreaterThan(0);
     expect(screen.getByText("Checkout flagset")).toBeInTheDocument();
-  });
-
-  it("shows a Disabled badge only when the flag is disabled", () => {
-    const { unmount } = renderPage();
+    // Enabled flag: no Disabled badge, and no 'View flagset' button any more.
     expect(screen.queryByText("Disabled")).not.toBeInTheDocument();
-    unmount();
+    expect(screen.queryByRole("link", { name: /view flagset/i })).not.toBeInTheDocument();
 
-    wireData(makeFlag(true));
-    renderPage();
-    expect(screen.getByText("Disabled")).toBeInTheDocument();
-  });
-
-  it("copies the flag key when the copy button is clicked", async () => {
-    renderPage();
     // Synchronous click (no hover) so the Radix Tooltip trigger doesn't
     // re-render and detach the node mid-interaction under parallel load.
     fireEvent.click(
@@ -226,29 +216,21 @@ describe("FlagDetailPage header", () => {
     );
   });
 
-  it("no longer renders a 'View flagset' button", () => {
+  it("shows a Disabled badge when the flag is disabled", () => {
+    wireData(makeFlag(true));
     renderPage();
-    expect(
-      screen.queryByRole("link", { name: /view flagset/i }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByText("Disabled")).toBeInTheDocument();
   });
 });
 
 describe("FlagDetailPage settings tab", () => {
-  it("links to the flagset configuration page", async () => {
+  it("links to the flagset configuration page and hides the Danger zone for read-only viewers", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     renderPage();
     await openSettingsTab(user);
 
     const link = screen.getByRole("link", { name: /Checkout flagset/ });
     expect(link).toHaveAttribute("href", "/flagsets/fs-1");
-  });
-
-  it("hides the Danger zone for read-only viewers", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderPage();
-    await openSettingsTab(user);
-
     expect(screen.queryByText("Danger zone")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Disable flag" }),
@@ -260,7 +242,9 @@ describe("FlagDetailPage settings tab", () => {
     { name: "a dash without any version", versions: [], want: "—" },
   ];
   for (const tt of createdByTests) {
-    it(`shows ${tt.name} as a read-only 'Created by' field`, async () => {
+    it(`shows ${tt.name} as a read-only 'Created by' field, next to an editable description`, async () => {
+      const setDescription = vi.fn();
+      h.form = { setDescription };
       h.perms = { canEdit: true, role: "editor", admin: true };
       wireData(makeFlag(false), false, tt.versions);
       const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -271,40 +255,17 @@ describe("FlagDetailPage settings tab", () => {
       expect(within(field).getByText(tt.want)).toBeInTheDocument();
       // No editable Owner input remains.
       expect(screen.queryByText("Owner")).not.toBeInTheDocument();
+
+      const description = screen.getByText("Description").parentElement as HTMLElement;
+      await user.type(within(description).getByRole("textbox"), "x");
+      expect(setDescription).toHaveBeenCalledWith("x");
     });
   }
-
-  it("edits the description", async () => {
-    const setDescription = vi.fn();
-    h.form = { setDescription };
-    h.perms = { canEdit: true, role: "editor", admin: true };
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderPage();
-    await openSettingsTab(user);
-
-    const field = screen.getByText("Description").parentElement as HTMLElement;
-    await user.type(within(field).getByRole("textbox"), "x");
-    expect(setDescription).toHaveBeenCalledWith("x");
-  });
 });
 
 describe("FlagDetailPage danger zone", () => {
   beforeEach(() => {
     h.perms = { canEdit: true, role: "editor", admin: true };
-  });
-
-  it("shows a 'Disable flag' action when the flag is enabled", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderPage();
-    await openSettingsTab(user);
-
-    expect(screen.getByText("Danger zone")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Disable flag" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Enable flag" }),
-    ).not.toBeInTheDocument();
   });
 
   it("lets an editor (non-admin) delete the flag", async () => {
@@ -319,86 +280,22 @@ describe("FlagDetailPage danger zone", () => {
       screen.getByRole("button", { name: "Delete flag" }),
     ).toBeInTheDocument();
   });
-
-  it("shows an 'Enable flag' action when the flag is disabled", async () => {
-    wireData(makeFlag(true));
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderPage();
-    await openSettingsTab(user);
-
-    expect(
-      screen.getByRole("button", { name: "Enable flag" }),
-    ).toBeInTheDocument();
-  });
-
-  it("confirms before toggling the flag", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderPage();
-    await openSettingsTab(user);
-
-    await user.click(screen.getByRole("button", { name: "Disable flag" }));
-    const dialog = screen.getByRole("alertdialog");
-    await user.click(within(dialog).getByRole("button", { name: "Confirm" }));
-
-    await waitFor(() => expect(h.mutate).toHaveBeenCalledTimes(1));
-    const callArgs = h.mutate.mock.calls[0][0];
-    expect(callArgs.url).toMatch(/\/flags\/flag-1\/disable$/);
-    expect(callArgs.values).toEqual({ disabled: true });
-  });
-
-  it("keeps the confirm button disabled until the flag name is typed", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderPage();
-    await openSettingsTab(user);
-
-    await user.click(screen.getByRole("button", { name: "Delete flag" }));
-    const dialog = screen.getByRole("alertdialog");
-    const confirm = within(dialog).getByRole("button", { name: "Delete flag" });
-
-    // Disabled with no input, and with a non-matching name.
-    expect(confirm).toBeDisabled();
-    await user.type(within(dialog).getByRole("textbox"), "wrong-name");
-    expect(confirm).toBeDisabled();
-
-    // Enabled once the exact name is typed.
-    await user.clear(within(dialog).getByRole("textbox"));
-    await user.type(within(dialog).getByRole("textbox"), "my-feature");
-    expect(confirm).toBeEnabled();
-  });
-
-  it("deletes the flag from the danger zone", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderPage();
-    await openSettingsTab(user);
-
-    await user.click(screen.getByRole("button", { name: "Delete flag" }));
-    const dialog = screen.getByRole("alertdialog");
-    await user.type(within(dialog).getByRole("textbox"), "my-feature");
-    await user.click(within(dialog).getByRole("button", { name: "Delete flag" }));
-
-    await waitFor(() => expect(h.mutate).toHaveBeenCalledTimes(1));
-    const callArgs = h.mutate.mock.calls[0][0];
-    expect(callArgs.url).toMatch(/\/flags\/flag-1$/);
-    expect(callArgs.method).toBe("delete");
-  });
 });
 
 describe("FlagDetailPage targeting tab", () => {
   // The targeting tab is the default tab, so its content renders on mount.
 
-  it("shows the editor with its tips for users who can edit", () => {
+  it("shows the editor with its tips to users who can edit, and no badge without rules", () => {
     h.perms = { canEdit: true, role: "editor", admin: true };
+    // makeFlag() defaults to an empty targeting array (rulesCount === 0).
     renderPage();
     expect(screen.getByTestId("rules-editor")).toHaveAttribute("data-show-tips", "true");
+    const tab = screen.getByRole("button", { name: /Targeting/ });
+    expect(within(tab).queryByText("0")).not.toBeInTheDocument();
   });
 
-  it("hides the editor for read-only viewers", () => {
+  it("hides the editor for read-only viewers and shows a rules-count badge when rules exist", () => {
     // Default beforeEach perms are read-only.
-    renderPage();
-    expect(screen.queryByTestId("rules-editor")).not.toBeInTheDocument();
-  });
-
-  it("shows a rules-count badge on the Targeting tab when rules exist", () => {
     const flag = makeFlag(false);
     flag.payload.targeting = [
       { query: "a", variation: "on" },
@@ -406,16 +303,9 @@ describe("FlagDetailPage targeting tab", () => {
     ] as never;
     wireData(flag);
     renderPage();
-
+    expect(screen.queryByTestId("rules-editor")).not.toBeInTheDocument();
     const tab = screen.getByRole("button", { name: /Targeting/ });
     expect(within(tab).getByText("2")).toBeInTheDocument();
-  });
-
-  it("omits the rules-count badge when there are no targeting rules", () => {
-    // makeFlag() defaults to an empty targeting array (rulesCount === 0).
-    renderPage();
-    const tab = screen.getByRole("button", { name: /Targeting/ });
-    expect(within(tab).queryByText("0")).not.toBeInTheDocument();
   });
 });
 
@@ -431,7 +321,7 @@ describe("FlagDetailPage delete confirmation modal", () => {
     return screen.getByRole("alertdialog");
   }
 
-  it("renders the title, description and the flag name as an inline code block", async () => {
+  it("renders the flag name as an inline code block and requires an exact, case-sensitive match", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     renderPage();
     const dialog = await openDeleteModal(user);
@@ -441,22 +331,19 @@ describe("FlagDetailPage delete confirmation modal", () => {
       within(dialog).getByText(/permanently removes the flag/i),
     ).toBeInTheDocument();
     expect(within(dialog).getByText("Type", { exact: false })).toBeInTheDocument();
-
     // The flag name is rendered inside a <code> element (markdown-style).
-    const code = within(dialog).getByText("my-feature");
-    expect(code.tagName).toBe("CODE");
-  });
+    expect(within(dialog).getByText("my-feature").tagName).toBe("CODE");
 
-  it("requires an exact, case-sensitive match to enable the confirm button", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderPage();
-    const dialog = await openDeleteModal(user);
     const confirm = within(dialog).getByRole("button", { name: "Delete flag" });
     const input = within(dialog).getByRole("textbox");
+    expect(confirm).toBeDisabled();
 
+    // A different name stays disabled.
+    await user.type(input, "wrong-name");
     expect(confirm).toBeDisabled();
 
     // Wrong case stays disabled.
+    await user.clear(input);
     await user.type(input, "MY-FEATURE");
     expect(confirm).toBeDisabled();
 
@@ -471,7 +358,7 @@ describe("FlagDetailPage delete confirmation modal", () => {
     expect(confirm).toBeEnabled();
   });
 
-  it("cancelling closes the modal without deleting", async () => {
+  it("cancelling closes the modal without deleting and resets the typed confirmation", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     renderPage();
     const dialog = await openDeleteModal(user);
@@ -479,23 +366,10 @@ describe("FlagDetailPage delete confirmation modal", () => {
     // Even after typing the correct name, Cancel must not trigger a delete.
     await user.type(within(dialog).getByRole("textbox"), "my-feature");
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-
     await waitFor(() =>
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
     );
     expect(h.mutate).not.toHaveBeenCalled();
-  });
-
-  it("resets the typed confirmation when reopened after cancelling", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderPage();
-    const dialog = await openDeleteModal(user);
-
-    await user.type(within(dialog).getByRole("textbox"), "my-feature");
-    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
-    );
 
     // Reopen: the input is cleared and the confirm button disabled again.
     await user.click(screen.getByRole("button", { name: "Delete flag" }));
@@ -508,101 +382,53 @@ describe("FlagDetailPage delete confirmation modal", () => {
 });
 
 describe("FlagDetailPage left-menu navigation", () => {
-  it("keeps the metadata pane mounted (only hidden) while another section is active", async () => {
-    // The metadata editor is uncontrolled and must survive section switches so
-    // in-progress rows aren't discarded — it stays in the DOM behind `hidden`
-    // rather than being conditionally rendered like the other panes.
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderPage();
-
-    // Default section is Targeting; the metadata pane should already be mounted.
-    const metadataPane = screen.getByText(
-      "Custom typed properties attached to this flag",
-    );
-    expect(metadataPane).toBeInTheDocument();
-    // ...but its wrapper carries the `hidden` class while Targeting is active.
-    expect(metadataPane.closest(".hidden")).not.toBeNull();
-
-    // Switching to Settings keeps the metadata pane in the DOM (still mounted).
-    await openSettingsTab(user);
-    expect(
-      screen.getByText("Custom typed properties attached to this flag"),
-    ).toBeInTheDocument();
-  });
-
-  it("switches sections, unmounting the previously active pane", async () => {
+  it("switches sections: marks the active button, unmounts the previous pane, keeps metadata mounted", async () => {
     // Targeting and Settings panes are conditionally rendered, so navigating
-    // away should remove the previous pane's content from the DOM.
+    // away removes the previous pane's content. The metadata editor is
+    // uncontrolled and must survive section switches so in-progress rows
+    // aren't discarded — it stays in the DOM behind `hidden` instead.
     h.perms = { canEdit: true, role: "editor", admin: true };
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderPage();
-
-    // Targeting is the default section; its editor is visible.
-    expect(screen.getByTestId("rules-editor")).toBeInTheDocument();
-
-    await openSettingsTab(user);
-
-    // Settings content is now shown and the Targeting pane is unmounted.
-    expect(screen.getByText("Danger zone")).toBeInTheDocument();
-    expect(screen.queryByTestId("rules-editor")).not.toBeInTheDocument();
-  });
-
-  it("marks the active menu button and updates it on navigation", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     renderPage();
 
     const targeting = screen.getByRole("button", { name: /Targeting/ });
     const settings = screen.getByRole("button", { name: "Settings" });
+    const metadataText = "Custom typed properties attached to this flag";
 
     // Targeting is active on mount: active gets the muted background + medium
     // weight; inactive buttons render muted-foreground text instead.
+    expect(screen.getByTestId("rules-editor")).toBeInTheDocument();
     expect(targeting).toHaveClass("bg-muted", "font-medium");
     expect(targeting).toHaveAttribute("aria-current", "true");
     expect(settings).toHaveClass("text-muted-foreground");
     expect(settings).not.toHaveAttribute("aria-current");
+    expect(screen.getByText(metadataText).closest(".hidden")).not.toBeNull();
 
     await user.click(settings);
 
+    expect(screen.getByText("Danger zone")).toBeInTheDocument();
+    expect(screen.queryByTestId("rules-editor")).not.toBeInTheDocument();
     expect(settings).toHaveClass("bg-muted", "font-medium");
     expect(settings).toHaveAttribute("aria-current", "true");
     expect(targeting).toHaveClass("text-muted-foreground");
     expect(targeting).not.toHaveAttribute("aria-current");
+    expect(screen.getByText(metadataText)).toBeInTheDocument();
   });
 });
 
 describe("FlagDetailPage evaluate tab", () => {
-  it("renders the Evaluate panel and seeds the default context fallback", async () => {
+  it("seeds the default context, keeps an edit across tabs and drops it when another flag loads", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderPage(); // FLAGSET has no defaultTestingEvaluationContext → fallback
+    const { rerender } = renderPage(); // FLAGSET has no defaultTestingEvaluationContext → fallback
     await user.click(screen.getByRole("button", { name: "Evaluate" }));
-
     expect(screen.getByText("Test this flag")).toBeInTheDocument();
-    const ta = screen.getByRole("textbox") as HTMLTextAreaElement;
-    expect(ta.value).toBe(DEFAULT_TESTING_CONTEXT);
-  });
+    const textarea = () => screen.getByRole("textbox") as HTMLTextAreaElement;
+    expect(textarea().value).toBe(DEFAULT_TESTING_CONTEXT);
 
-  it("keeps an edited context when switching tabs and coming back", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderPage();
-    await user.click(screen.getByRole("button", { name: "Evaluate" }));
-    fireEvent.change(screen.getByRole("textbox"), {
-      target: { value: '{"targetingKey":"edited"}' },
-    });
-
+    fireEvent.change(textarea(), { target: { value: '{"targetingKey":"edited"}' } });
     await user.click(screen.getByRole("button", { name: "Settings" }));
     await user.click(screen.getByRole("button", { name: "Evaluate" }));
-
-    const ta = screen.getByRole("textbox") as HTMLTextAreaElement;
-    expect(ta.value).toBe('{"targetingKey":"edited"}');
-  });
-
-  it("drops the edited context when another flag loads on the same page", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    const { rerender } = renderPage();
-    await user.click(screen.getByRole("button", { name: "Evaluate" }));
-    fireEvent.change(screen.getByRole("textbox"), {
-      target: { value: '{"targetingKey":"edited"}' },
-    });
+    expect(textarea().value).toBe('{"targetingKey":"edited"}');
 
     // The route component is reused across ids, so only the flag data changes.
     wireData({ ...makeFlag(false), id: "flag-2" });
@@ -613,9 +439,7 @@ describe("FlagDetailPage evaluate tab", () => {
         </Routes>
       </MemoryRouter>,
     );
-
-    const ta = screen.getByRole("textbox") as HTMLTextAreaElement;
-    expect(ta.value).toBe(DEFAULT_TESTING_CONTEXT);
+    expect(textarea().value).toBe(DEFAULT_TESTING_CONTEXT);
   });
 
   it("seeds the context from the flagset's configured default when set", async () => {
@@ -696,13 +520,15 @@ describe("FlagDetailPage variations tab", () => {
 });
 
 describe("FlagDetailPage history and code sample tabs", () => {
-  it("shows the version timeline", async () => {
+  it("shows the version timeline and the SDK code sample", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     renderPage();
     await user.click(screen.getByRole("button", { name: "History" }));
-
     expect(screen.getByText("Timeline")).toBeInTheDocument();
     expect(screen.getByText("v1 · changes")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Code sample" }));
+    expect(screen.getByRole("radio", { name: "Python" })).toBeInTheDocument();
   });
 
   it("refreshes the flag after reverting to an older version", async () => {
@@ -718,14 +544,6 @@ describe("FlagDetailPage history and code sample tabs", () => {
     act(() => cbs.onSuccess());
     expect(refetchFlag).toHaveBeenCalled();
   });
-
-  it("shows the SDK code sample", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderPage();
-    await user.click(screen.getByRole("button", { name: "Code sample" }));
-
-    expect(screen.getByRole("radio", { name: "Python" })).toBeInTheDocument();
-  });
 });
 
 describe("FlagDetailPage save bar", () => {
@@ -733,12 +551,11 @@ describe("FlagDetailPage save bar", () => {
     h.perms = { canEdit: true, role: "editor", admin: true };
   });
 
-  it("is hidden while the form is pristine", () => {
-    renderPage();
+  it("is hidden while the form is pristine, and for read-only viewers even when dirty", () => {
+    const { unmount } = renderPage();
     expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
-  });
+    unmount();
 
-  it("is hidden for read-only viewers even when the form is dirty", () => {
     h.perms = { canEdit: false, role: undefined, admin: false };
     h.form = { isDirty: true };
     renderPage();
@@ -766,8 +583,9 @@ describe("FlagDetailPage save bar", () => {
     expect(screen.getByPlaceholderText("Describe this change (optional)")).toHaveValue("");
   });
 
-  it("reports a failed save and re-enables the button", async () => {
-    h.form = { isDirty: true };
+  it("reports a failed save, re-enables the button and discards the changes", async () => {
+    const reset = vi.fn();
+    h.form = { isDirty: true, reset };
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     renderPage();
     await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -776,35 +594,23 @@ describe("FlagDetailPage save bar", () => {
     expect(h.toastError).toHaveBeenCalledWith("Failed to save flag", { description: "conflict" });
     expect(refetchFlag).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(reset).toHaveBeenCalled();
   });
 
-  it("blocks Save & evaluate on an invalid form", async () => {
-    h.perms = { canEdit: true, role: "editor", admin: true };
+  it("blocks saving an invalid form, including Save & evaluate", async () => {
     h.form = { isDirty: true, valid: false };
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderPage();
-    await user.click(screen.getByRole("button", { name: "Evaluate" }));
-    await user.click(screen.getByRole("button", { name: "Run evaluation" }));
-    await user.click(screen.getByRole("button", { name: "Save & evaluate" }));
-
-    expect(h.mutate).not.toHaveBeenCalled();
-    expect(h.toastError).toHaveBeenCalledWith("Fix validation errors before saving.");
-  });
-
-  it("blocks saving an invalid form", () => {
-    h.form = { isDirty: true, valid: false };
     renderPage();
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
     expect(screen.getByText("Fix validation errors before saving.")).toBeInTheDocument();
-  });
 
-  it("discards the changes", async () => {
-    const reset = vi.fn();
-    h.form = { isDirty: true, reset };
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderPage();
-    await user.click(screen.getByRole("button", { name: "Discard" }));
-    expect(reset).toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Evaluate" }));
+    await user.click(screen.getByRole("button", { name: "Run evaluation" }));
+    await user.click(screen.getByRole("button", { name: "Save & evaluate" }));
+    expect(h.mutate).not.toHaveBeenCalled();
+    expect(h.toastError).toHaveBeenCalledWith("Fix validation errors before saving.");
   });
 });
 
@@ -815,22 +621,29 @@ describe("FlagDetailPage danger zone results", () => {
 
   async function confirmDisable(user: ReturnType<typeof userEvent.setup>, action = "Disable flag") {
     await openSettingsTab(user);
+    // Toggling always asks for confirmation first.
     await user.click(screen.getByRole("button", { name: action }));
+    expect(h.mutate).not.toHaveBeenCalled();
     const dialog = screen.getByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "Confirm" }));
   }
 
   const toggleTests = [
-    { name: "disabling", disabled: false, action: "Disable flag", toast: "Flag disabled" },
-    { name: "enabling", disabled: true, action: "Enable flag", toast: "Flag enabled" },
+    { name: "disabling", disabled: false, action: "Disable flag", other: "Enable flag", toast: "Flag disabled" },
+    { name: "enabling", disabled: true, action: "Enable flag", other: "Disable flag", toast: "Flag enabled" },
   ];
   for (const tt of toggleTests) {
-    it(`refreshes the flag after ${tt.name} it`, async () => {
+    it(`offers ${tt.action} and refreshes the flag after ${tt.name} it`, async () => {
       wireData(makeFlag(tt.disabled));
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       renderPage();
+      await openSettingsTab(user);
+      expect(screen.getByText("Danger zone")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: tt.other })).not.toBeInTheDocument();
       await confirmDisable(user, tt.action);
 
+      await waitFor(() => expect(h.mutate).toHaveBeenCalledTimes(1));
+      expect(h.mutate.mock.calls[0][0].url).toMatch(/\/flags\/flag-1\/(disable|enable)$/);
       expect(h.mutate.mock.calls[0][0].values).toEqual({ disabled: !tt.disabled });
       act(() => h.mutate.mock.calls[0][1].onSuccess());
       expect(h.toastSuccess).toHaveBeenCalledWith(tt.toast);
@@ -857,11 +670,14 @@ describe("FlagDetailPage danger zone results", () => {
     await user.click(within(dialog).getByRole("button", { name: "Delete flag" }));
   }
 
-  it("returns to the flags list after deleting", async () => {
+  it("deletes the flag and returns to the flags list", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     renderPage();
     await confirmDelete(user);
 
+    await waitFor(() => expect(h.mutate).toHaveBeenCalledTimes(1));
+    expect(h.mutate.mock.calls[0][0].url).toMatch(/\/flags\/flag-1$/);
+    expect(h.mutate.mock.calls[0][0].method).toBe("delete");
     act(() => h.mutate.mock.calls[0][1].onSuccess());
     expect(h.toastSuccess).toHaveBeenCalledWith("Flag deleted");
     expect(await screen.findByText("flags list page")).toBeInTheDocument();
