@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.0-beta.2](https://github.com/go-feature-flag/studio/compare/v0.1.0-beta.1...v0.1.0-beta.2) (2026-11-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* **server:** rename config env var prefix to GOFF_STUDIO_ ([#129](https://github.com/go-feature-flag/studio/issues/129))
+
+### 🚀 New Features
+
+* **release:** sync Docker Hub README on release ([#130](https://github.com/go-feature-flag/studio/issues/130)) ([909c227](https://github.com/go-feature-flag/studio/commit/909c2279237c4a851f119470e0285c93a6aa354d))
+* **server:** rename config env var prefix to GOFF_STUDIO_ ([#129](https://github.com/go-feature-flag/studio/issues/129)) ([955cedd](https://github.com/go-feature-flag/studio/commit/955cedde069e43f0c93c70d4d74a2eb17b84b32f))
+
 ## 0.1.0-beta.1 (2026-11-29)
 
 
