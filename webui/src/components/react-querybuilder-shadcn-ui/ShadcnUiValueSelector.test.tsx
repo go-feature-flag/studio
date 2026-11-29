@@ -35,9 +35,9 @@ const setup = (over: Record<string, unknown> = {}) => {
 
 describe("ShadcnUiValueSelector single", () => {
   it.each([
-    ["flat options", flat],
-    ["option groups", grouped],
-  ])("selects an option from %s", async (_, options) => {
+    ["flat options", flat, []],
+    ["option groups", grouped, ["Letters", "Others"]],
+  ])("selects an option from %s", async (_, options, wantGroups) => {
     const { handleOnChange } = setup({ options });
     const trigger = screen.getByRole("combobox");
     expect(trigger).toHaveTextContent("Pick one");
@@ -46,15 +46,9 @@ describe("ShadcnUiValueSelector single", () => {
       "aria-disabled",
       "true",
     );
+    for (const group of wantGroups) expect(screen.getByText(group)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("option", { name: "Alpha" }));
     expect(handleOnChange).toHaveBeenCalledWith("a");
-  });
-
-  it("renders group labels", async () => {
-    setup({ options: grouped });
-    await userEvent.click(screen.getByRole("combobox"));
-    expect(await screen.findByText("Letters")).toBeInTheDocument();
-    expect(screen.getByText("Others")).toBeInTheDocument();
   });
 
   it("shows the current value and honours disabled", () => {
