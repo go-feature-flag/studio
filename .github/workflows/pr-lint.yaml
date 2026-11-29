@@ -1,7 +1,8 @@
 name: "Lint PR title"
 
 on:
-  pull_request_target:
+  # Needed to comment on fork PRs. Safe: no job checks out or runs the PR's code.
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
     types:
       - opened
       - edited

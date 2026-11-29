@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+          persist-credentials: false
 
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: paths
@@ -47,10 +48,21 @@ jobs:
               - '.github/workflows/ci.yml'
             workflows:
               - '.github/workflows/**'
+              - '.github/dependabot.yml'
+              - '.github/zizmor.yml'
 
       - name: Validate GitHub Actions workflows
         if: steps.paths.outputs.workflows == 'true'
         uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 # 1.7.12
+
+      - name: Audit GitHub Actions security
+        if: steps.paths.outputs.workflows == 'true'
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          # Code scanning upload needs security-events: write, which fork PRs never get.
+          advanced-security: false
+          annotations: true
+          version: 1.31.1
 
   server:
     needs: changes
@@ -75,16 +87,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # GoReleaser reads the tags and the changelog from history
+          persist-credentials: false
 
+      # No caches, like release.yml: this job must build exactly what a release would.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: server/management/go.mod
-          cache-dependency-path: server/management/go.sum
+          cache: false
 
       # pnpm itself comes from corepack, in the GoReleaser before hooks.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
+          package-manager-cache: false
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
