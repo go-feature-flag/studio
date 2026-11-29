@@ -82,14 +82,10 @@ describe("ShadcnUiValueEditor", () => {
     });
   }
 
-  it("uses an empty placeholder without fieldData and spreads extraProps", () => {
-    setup({ fieldData: undefined, extraProps: { "aria-label": "custom" } });
+  it("uses an empty placeholder without fieldData, spreads extraProps and honours disabled", () => {
+    setup({ fieldData: undefined, extraProps: { "aria-label": "custom" }, disabled: true });
     expect(screen.getByLabelText("custom")).toHaveAttribute("placeholder", "");
-  });
-
-  it("disables the text input", () => {
-    setup({ disabled: true });
-    expect(screen.getByPlaceholderText("Type…")).toBeDisabled();
+    expect(screen.getByLabelText("custom")).toBeDisabled();
   });
 
   it("textarea calls handleOnChange with the typed text", () => {
@@ -109,23 +105,20 @@ describe("ShadcnUiValueEditor", () => {
   const toggleTests = [
     { name: "switch off → on", type: "switch", role: "switch", value: false, want: true },
     { name: "switch on → off", type: "switch", role: "switch", value: true, want: false },
-    { name: "checkbox off → on", type: "checkbox", role: "checkbox", value: false, want: true },
-    { name: "checkbox on → off", type: "checkbox", role: "checkbox", value: true, want: false },
+    // The checkbox uses the rule id as its element id.
+    { name: "checkbox off → on", type: "checkbox", role: "checkbox", value: false, want: true, wantId: "r1" },
+    { name: "checkbox on → off", type: "checkbox", role: "checkbox", value: true, want: false, wantId: "r1" },
   ];
   for (const tt of toggleTests) {
     it(tt.name, async () => {
       const { handleOnChange } = setup({ type: tt.type as "switch", value: tt.value });
       const el = screen.getByRole(tt.role);
       expect(el).toHaveAttribute("aria-checked", String(tt.value));
+      if (tt.wantId) expect(el).toHaveAttribute("id", tt.wantId);
       await userEvent.click(el);
       expect(handleOnChange).toHaveBeenCalledWith(tt.want);
     });
   }
-
-  it("checkbox uses the rule id as element id", () => {
-    setup({ type: "checkbox" });
-    expect(screen.getByRole("checkbox")).toHaveAttribute("id", "r1");
-  });
 
   it.each(["switch", "checkbox"])("disables the %s", (type) => {
     setup({ type: type as "switch", disabled: true });
