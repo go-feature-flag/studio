@@ -1,0 +1,48 @@
+name: go-version
+
+# Dependabot never bumps the go directive of go.mod, so this keeps it on the latest patch of the
+# oldest supported Go release: users can build with either supported release, and CI (go-version-file)
+# still gets the security fixes.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bump the go directive
+        id: bump
+        working-directory: server/management
+        run: |
+          # Without include=all, go.dev lists only the supported releases, newest first.
+          target=$(curl -sSf 'https://go.dev/dl/?mode=json' | jq -r '.[-1].version | ltrimstr("go")')
+          current=$(go mod edit -json | jq -r .Go)
+          # Never downgrade: a dependency may already require a newer Go.
+          if [ "$(printf '%s\n' "$current" "$target" | sort -V | tail -1)" != "$current" ]; then
+            go mod edit -go="$target"
+          fi
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+
+      # Opens nothing when go.mod is unchanged. A PAT, not GITHUB_TOKEN: PRs opened with GITHUB_TOKEN don't trigger CI.
+      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          branch: chore/go-directive
+          title: "chore(server): bump go directive from ${{ steps.bump.outputs.current }} to ${{ steps.bump.outputs.target }}"
+          commit-message: "chore(server): bump go directive from ${{ steps.bump.outputs.current }} to ${{ steps.bump.outputs.target }}"
+          body: |
+            Go ${{ steps.bump.outputs.target }} is the latest patch of the oldest supported Go release ([release policy](https://go.dev/doc/devel/release#policy)).
+          labels: |
+            dependencies
+            automerge
+          delete-branch: true
