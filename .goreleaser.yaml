@@ -5,7 +5,8 @@
 #
 # Publishing expects the workflow to log in first: ghcr.io with GITHUB_TOKEN
 # (also used to upload to the release release-please created), Docker Hub
-# with the DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets.
+# with the DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets. The Homebrew cask and Scoop
+# manifest are pushed with TAP_GITHUB_TOKEN (the RELEASE_PLEASE_TOKEN secret).
 version: 2
 
 project_name: goff-studio
@@ -70,3 +71,34 @@ release:
     owner: go-feature-flag
     name: studio
   prerelease: auto
+
+# Same tap and bucket as GO Feature Flag. GITHUB_TOKEN can't push outside this repository,
+# and a fine-grained token has a single owner, so RELEASE_PLEASE_TOKEN must be a classic PAT.
+homebrew_casks:
+  - name: goff-studio
+    repository:
+      owner: thomaspoignant
+      name: homebrew-tap
+      branch: master
+      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
+    homepage: https://github.com/go-feature-flag/studio
+    description: Web UI and management API for GO Feature Flag
+    license: MIT
+    hooks:
+      post:
+        # The binary isn't notarized: without this, Gatekeeper refuses to run it.
+        install: |
+          if OS.mac?
+            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/goff-studio"]
+          end
+
+scoops:
+  - name: goff-studio
+    repository:
+      owner: go-feature-flag
+      name: scoop
+      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
+    commit_msg_template: "Scoop update for {{ .ProjectName }} version {{ .Tag }}"
+    homepage: https://github.com/go-feature-flag/studio
+    description: Web UI and management API for GO Feature Flag
+    license: MIT
