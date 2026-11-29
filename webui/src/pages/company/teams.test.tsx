@@ -99,19 +99,16 @@ describe("CompanyTeamsCard list", () => {
     });
   }
 
-  it("lists teams with their description and creation date", () => {
+  it("lists teams with their description and creation date, editing navigates to the detail page", async () => {
     h.teams = [team, { ...team, id: "t2", name: "Growth", createdAt: "" }];
+    const user = userEvent.setup();
     renderCard();
     expect(screen.getByText("Platform")).toBeInTheDocument();
     expect(screen.getByText("Growth")).toBeInTheDocument();
     expect(screen.getAllByText("Core infra")).toHaveLength(2);
     expect(screen.getByText(new Date(team.createdAt).toLocaleString())).toBeInTheDocument();
-  });
 
-  it("edit navigates to the team detail page", async () => {
-    const user = userEvent.setup();
-    renderCard();
-    await user.click(screen.getByRole("button", { name: "company.teams.editAria" }));
+    await user.click(screen.getAllByRole("button", { name: "company.teams.editAria" })[0]);
     expect(h.navigate).toHaveBeenCalledWith("/company/teams/t1");
   });
 });
@@ -126,6 +123,12 @@ describe("CompanyTeamsCard delete", () => {
       h.outcome = tt.outcome;
       const user = userEvent.setup();
       renderCard();
+      // Cancel closes the dialog without calling the API.
+      await user.click(screen.getByRole("button", { name: "company.teams.deleteAria" }));
+      await user.click(screen.getByRole("button", { name: "common.cancel" }));
+      expect(screen.queryByText("company.teams.deleteTitle")).toBeNull();
+      expect(h.mutate).not.toHaveBeenCalled();
+
       await user.click(screen.getByRole("button", { name: "company.teams.deleteAria" }));
       expect(screen.getByText("company.teams.deleteTitle")).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "common.delete" }));
@@ -140,6 +143,9 @@ describe("CompanyTeamsCard delete", () => {
       } else {
         expect(h.toastError).toHaveBeenCalledWith("company.teams.deleteError", { description: "boom" });
         expect(h.refetch).not.toHaveBeenCalled();
+        // A failed delete keeps the active team and memberships.
+        expect(h.refreshIdentity).not.toHaveBeenCalled();
+        expect(h.setActiveTeamId).not.toHaveBeenCalled();
       }
     });
   }
@@ -171,16 +177,6 @@ describe("CompanyTeamsCard delete", () => {
     });
   }
 
-  it("a failed delete keeps the active team and memberships", async () => {
-    h.outcome = "error";
-    const user = userEvent.setup();
-    renderCard();
-    await user.click(screen.getByRole("button", { name: "company.teams.deleteAria" }));
-    await user.click(screen.getByRole("button", { name: "common.delete" }));
-    expect(h.refreshIdentity).not.toHaveBeenCalled();
-    expect(h.setActiveTeamId).not.toHaveBeenCalled();
-  });
-
   it("while the delete is in flight, reopening shows it pending", async () => {
     h.mutate.mockImplementation(() => {});
     const user = userEvent.setup();
@@ -191,30 +187,15 @@ describe("CompanyTeamsCard delete", () => {
     expect(screen.getByRole("button", { name: "common.deleting" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "common.cancel" })).toBeDisabled();
   });
-
-  it("cancel closes the dialog without calling the API", async () => {
-    const user = userEvent.setup();
-    renderCard();
-    await user.click(screen.getByRole("button", { name: "company.teams.deleteAria" }));
-    await user.click(screen.getByRole("button", { name: "common.cancel" }));
-    expect(screen.queryByText("company.teams.deleteTitle")).toBeNull();
-    expect(h.mutate).not.toHaveBeenCalled();
-  });
 });
 
 describe("CompanyTeamsCard create", () => {
+  // The form is collapsed until 'new team' is clicked.
   const openForm = async (user: ReturnType<typeof userEvent.setup>) => {
+    expect(screen.queryByRole("button", { name: "common.create" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "company.teams.newTeam" }));
     return screen.getByRole("button", { name: "common.create" });
   };
-
-  it("the form is collapsed until 'new team' is clicked", async () => {
-    const user = userEvent.setup();
-    renderCard();
-    expect(screen.queryByRole("button", { name: "common.create" })).toBeNull();
-    await openForm(user);
-    expect(screen.getByRole("button", { name: "common.create" })).toBeInTheDocument();
-  });
 
   const validation = [
     { name: "name and admin are required", desc: "", want: ["company.teams.nameRequired", "company.teams.adminRequired"] },
