@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/gofeatureflag/flag-management-system/server/management/internal/version"
 	"go.opentelemetry.io/contrib/exporters/autoexport"
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
 	"go.opentelemetry.io/otel"
@@ -23,7 +24,7 @@ import (
 func Setup(ctx context.Context) (shutdown func(context.Context) error, err error) {
 	// Merge so OTEL_SERVICE_NAME / OTEL_RESOURCE_ATTRIBUTES override the default name.
 	res, err := resource.Merge(
-		resource.NewSchemaless(semconv.ServiceName("goff-management")),
+		resource.NewSchemaless(semconv.ServiceName("goff-management"), semconv.ServiceVersion(version.Version)),
 		resource.Environment(),
 	)
 	if err != nil {

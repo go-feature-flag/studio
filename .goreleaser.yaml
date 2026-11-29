@@ -29,6 +29,8 @@ builds:
       - CGO_ENABLED=0
     flags:
       - -trimpath
+    ldflags:
+      - -s -w -X github.com/gofeatureflag/flag-management-system/server/management/internal/version.Version={{ .Version }}
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
 

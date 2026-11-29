@@ -50,9 +50,10 @@ the full binaries and a local image, run `make snapshot` from the repository roo
 [GoReleaser](https://goreleaser.com) v2, Node 22 and Docker with Buildx); nothing is published.
 
 The server listens on `server.port` (8080 by default) and answers two probes without a
-session: `GET /health` (liveness) is `200` while the process runs, and `GET /ready` (readiness)
-is `503` while the database doesn't answer a ping within 2s. It stops gracefully on `SIGTERM`,
-waiting up to `server.shutdownTimeout` for in-flight requests.
+session: `GET /health` (liveness) is `200` while the process runs and returns the running
+version (`{"data":{"status":"ok","version":"0.1.0"}}`, `dev` outside a GoReleaser build), and
+`GET /ready` (readiness) is `503` while the database doesn't answer a ping within 2s. It stops
+gracefully on `SIGTERM`, waiting up to `server.shutdownTimeout` for in-flight requests.
 
 ## Configuration
 
