@@ -14,7 +14,8 @@ jobs:
     outputs:
       server: ${{ steps.paths.outputs.server }}
       webui: ${{ steps.paths.outputs.webui }}
-      release: ${{ steps.paths.outputs.release }}
+      # The snapshot is slow (multi-arch images), so only the release-please PR pays for it.
+      release: ${{ startsWith(github.head_ref, 'release-please--') && steps.paths.outputs.release || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
