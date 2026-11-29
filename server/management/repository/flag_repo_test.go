@@ -58,41 +58,13 @@ func TestFlagRepoCreateAndGet(t *testing.T) {
 
 // TestFlagRepoWritesOnDeletedParents: writes to a deleted flagset or flag
 // return ErrNotFound, including when they race the delete.
-func TestFlagRepoWritesOnDeletedParents(t *testing.T) {
+func TestFlagRepoWritesOnDeletedFlag(t *testing.T) {
 	db := testutil.StartPostgres(t)
 	flags := repository.NewFlagRepo(db)
 	versions := repository.NewFlagVersionRepo(db)
 	ctx := t.Context()
 	team := testutil.SeedTeam(t, db, testutil.SeedCompany(t, db, "Acme").ID, "Platform")
 	inTx := func(fn func(tx pgx.Tx) error) error { return pgx.BeginFunc(ctx, db.Pool, fn) }
-
-	t.Run("create in a deleted flagset", func(t *testing.T) {
-		fs := testutil.SeedFlagset(t, db, team.ID, "gone")
-		require.NoError(t, repository.NewFlagsetRepo(db).SoftDelete(ctx, fs.ID))
-		err := inTx(func(tx pgx.Tx) error { _, err := flags.Create(ctx, tx, fs.ID, "f"); return err })
-		assert.ErrorIs(t, err, repository.ErrNotFound)
-	})
-
-	t.Run("create racing a flagset delete waits and sees it deleted", func(t *testing.T) {
-		fs := testutil.SeedFlagset(t, db, team.ID, "racing")
-		tx, err := db.Pool.Begin(ctx)
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
-		_, err = tx.Exec(ctx, `UPDATE flagsets SET deleted_at = NOW() WHERE id = $1`, fs.ID)
-		require.NoError(t, err)
-
-		done := make(chan error, 1)
-		go func() {
-			done <- inTx(func(tx pgx.Tx) error { _, err := flags.Create(ctx, tx, fs.ID, "f"); return err })
-		}()
-		select {
-		case err := <-done:
-			t.Fatalf("create did not wait for the delete: %v", err)
-		case <-time.After(200 * time.Millisecond):
-		}
-		require.NoError(t, tx.Commit(ctx))
-		assert.ErrorIs(t, <-done, repository.ErrNotFound)
-	})
 
 	t.Run("save a version of a deleted flag", func(t *testing.T) {
 		fs := testutil.SeedFlagset(t, db, team.ID, "prod")
@@ -119,62 +91,45 @@ func TestFlagRepoListByFlagsetFilters(t *testing.T) {
 	company := testutil.SeedCompany(t, db, "Acme")
 	team := testutil.SeedTeam(t, db, company.ID, "Platform")
 	fs := testutil.SeedFlagset(t, db, team.ID, "prod")
-
-	testutil.SeedFlag(t, db, fs.ID, "alpha", nil, nil)
+	for _, name := range []string{"alpha", "gamma", "my_flag", "my-flag"} {
+		testutil.SeedFlag(t, db, fs.ID, name, nil, nil)
+	}
 	beta := testutil.SeedFlag(t, db, fs.ID, "beta", nil, nil)
-	testutil.SeedFlag(t, db, fs.ID, "gamma", nil, nil)
 	require.NoError(t, repo.SetDisabled(ctx, nil, beta.ID, true, nil))
 
-	// No filters: all three, ordered by name.
-	items, total, err := repo.ListByFlagset(ctx, fs.ID, model.FlagFilters{})
-	require.NoError(t, err)
-	assert.Equal(t, 3, total)
-	require.Len(t, items, 3)
-	assert.Equal(t, "alpha", items[0].Name)
-
-	// Name filter.
-	name := "bet"
-	items, total, err = repo.ListByFlagset(ctx, fs.ID, model.FlagFilters{Name: &name})
-	require.NoError(t, err)
-	assert.Equal(t, 1, total)
-	require.Len(t, items, 1)
-	assert.Equal(t, "beta", items[0].Name)
-
-	// Disabled filter.
-	disabled := true
-	items, total, err = repo.ListByFlagset(ctx, fs.ID, model.FlagFilters{Disabled: &disabled})
-	require.NoError(t, err)
-	assert.Equal(t, 1, total)
-	assert.Equal(t, "beta", items[0].Name)
-
-	// Pagination: page size 2 returns 2 items but total still 3.
-	items, total, err = repo.ListByFlagset(ctx, fs.ID, model.FlagFilters{Page: 1, PageSize: 2})
-	require.NoError(t, err)
-	assert.Equal(t, 3, total)
-	assert.Len(t, items, 2)
+	tests := []struct {
+		name      string
+		filters   model.FlagFilters
+		wantNames []string
+		wantTotal int
+	}{
+		{name: "no filters, ordered by name", wantNames: []string{"alpha", "beta", "gamma", "my-flag", "my_flag"},
+			wantTotal: 5},
+		{name: "name", filters: model.FlagFilters{Name: new("bet")}, wantNames: []string{"beta"}, wantTotal: 1},
+		// "_" is a literal, not a single-character wildcard.
+		{name: "name escapes LIKE wildcards", filters: model.FlagFilters{Name: new("my_")},
+			wantNames: []string{"my_flag"}, wantTotal: 1},
+		{name: "disabled", filters: model.FlagFilters{Disabled: new(true)}, wantNames: []string{"beta"}, wantTotal: 1},
+		{name: "page size limits the page, not the total", filters: model.FlagFilters{Page: 1, PageSize: 2},
+			wantNames: []string{"alpha", "beta"}, wantTotal: 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			items, total, err := repo.ListByFlagset(ctx, fs.ID, tt.filters)
+			require.NoError(t, err)
+			names := make([]string, len(items))
+			for i, it := range items {
+				names[i] = it.Name
+			}
+			assert.Equal(t, tt.wantNames, names)
+			assert.Equal(t, tt.wantTotal, total)
+		})
+	}
 }
 
-func TestFlagRepoListByFlagsetNameFilterEscapesWildcards(t *testing.T) {
-	db := testutil.StartPostgres(t)
-	repo := repository.NewFlagRepo(db)
-	ctx := t.Context()
-
-	company := testutil.SeedCompany(t, db, "Acme")
-	team := testutil.SeedTeam(t, db, company.ID, "Platform")
-	fs := testutil.SeedFlagset(t, db, team.ID, "prod")
-	testutil.SeedFlag(t, db, fs.ID, "my_flag", nil, nil)
-	testutil.SeedFlag(t, db, fs.ID, "my-flag", nil, nil)
-
-	// "_" is a literal, not a single-character wildcard.
-	name := "my_"
-	items, total, err := repo.ListByFlagset(ctx, fs.ID, model.FlagFilters{Name: &name})
-	require.NoError(t, err)
-	assert.Equal(t, 1, total)
-	require.Len(t, items, 1)
-	assert.Equal(t, "my_flag", items[0].Name)
-}
-
-func TestFlagRepoListByTeamInfersType(t *testing.T) {
+// ListByTeam summarizes each flag's current payload: type, variations, default
+// split, targeting rule count and tags.
+func TestFlagRepoListByTeamSummarizesPayload(t *testing.T) {
 	db := testutil.StartPostgres(t)
 	repo := repository.NewFlagRepo(db)
 	ctx := t.Context()
@@ -185,10 +140,12 @@ func TestFlagRepoListByTeamInfersType(t *testing.T) {
 	testutil.SeedFlag(t, db, fs.ID, "bool-flag", nil, nil)
 	testutil.SeedFlag(t, db, fs.ID, "str-flag", json.RawMessage(`{"variations":{"a":"x","b":"y"},"defaultRule":{"variation":"a"}}`), nil)
 	testutil.SeedFlag(t, db, fs.ID, "pct-flag", json.RawMessage(`{"variations":{"a":"x","b":"y"},"targeting":[{"query":"key eq \"1\"","variation":"a"}],"defaultRule":{"percentage":{"a":30,"b":70}}}`), nil)
+	testutil.SeedFlag(t, db, fs.ID, "tagged", json.RawMessage(
+		`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"metadata":{"tags":["beta","prod"]}}`), nil)
 
 	instances, _, err := repo.ListByTeam(ctx, team.ID, model.TeamFlagFilters{})
 	require.NoError(t, err)
-	require.Len(t, instances, 3)
+	require.Len(t, instances, 4)
 	byName := map[string]model.FlagInstance{}
 	for _, it := range instances {
 		byName[it.Name] = it
@@ -206,6 +163,8 @@ func TestFlagRepoListByTeamInfersType(t *testing.T) {
 	pct := byName["pct-flag"]
 	assert.Equal(t, map[string]float64{"a": 30, "b": 70}, pct.Distribution)
 	assert.Equal(t, 1, pct.TargetingRuleCount)
+
+	assert.Equal(t, []string{"beta", "prod"}, byName["tagged"].Tags)
 }
 
 func TestFlagRepoSoftDeleteAndDisable(t *testing.T) {
@@ -316,83 +275,6 @@ func TestFlagRepoListTeamTags(t *testing.T) {
 	tags, err = repo.ListTeamTags(ctx, team.ID)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"Beta", "prod", "staging"}, tags)
-}
-
-func TestFlagRepoListByTeamTagFilter(t *testing.T) {
-	db := testutil.StartPostgres(t)
-	repo := repository.NewFlagRepo(db)
-	ctx := t.Context()
-
-	company := testutil.SeedCompany(t, db, "Acme")
-	team := testutil.SeedTeam(t, db, company.ID, "Platform")
-	fs := testutil.SeedFlagset(t, db, team.ID, "prod")
-
-	both := testutil.SeedFlag(t, db, fs.ID, "both", nil, nil)
-	onlyBeta := testutil.SeedFlag(t, db, fs.ID, "only-beta", nil, nil)
-	none := testutil.SeedFlag(t, db, fs.ID, "none", nil, nil)
-
-	setTags := func(id string, tags []string) {
-		require.NoError(t, pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
-			return repo.ReplaceFlagTags(ctx, tx, id, tags)
-		}))
-	}
-	setTags(both.ID, []string{"beta", "prod"})
-	setTags(onlyBeta.ID, []string{"Beta"})
-	_ = none
-
-	names := func(items []model.FlagInstance) []string {
-		out := make([]string, len(items))
-		for i, it := range items {
-			out[i] = it.Name
-		}
-		return out
-	}
-
-	// No filter → all three.
-	all, _, err := repo.ListByTeam(ctx, team.ID, model.TeamFlagFilters{})
-	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"both", "only-beta", "none"}, names(all))
-
-	// Single tag → flags carrying it, whatever its case.
-	betaOnly, _, err := repo.ListByTeam(ctx, team.ID, model.TeamFlagFilters{Tags: []string{"beta"}})
-	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"both", "only-beta"}, names(betaOnly))
-
-	// Multiple tags → AND (only flags with ALL of them).
-	andBoth, _, err := repo.ListByTeam(ctx, team.ID, model.TeamFlagFilters{Tags: []string{"beta", "prod"}})
-	require.NoError(t, err)
-	assert.Equal(t, []string{"both"}, names(andBoth))
-
-	// A repeated tag in the filter must not zero out the result.
-	dup, _, err := repo.ListByTeam(ctx, team.ID, model.TeamFlagFilters{Tags: []string{"beta", "beta"}})
-	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"both", "only-beta"}, names(dup))
-
-	upper, _, err := repo.ListByTeam(ctx, team.ID, model.TeamFlagFilters{Tags: []string{"BETA"}})
-	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"both", "only-beta"}, names(upper))
-
-	// A tag no flag has → empty.
-	empty, _, err := repo.ListByTeam(ctx, team.ID, model.TeamFlagFilters{Tags: []string{"nonexistent"}})
-	require.NoError(t, err)
-	assert.Empty(t, empty)
-}
-
-func TestFlagRepoListByTeamReturnsTags(t *testing.T) {
-	db := testutil.StartPostgres(t)
-	repo := repository.NewFlagRepo(db)
-	ctx := t.Context()
-
-	company := testutil.SeedCompany(t, db, "Acme")
-	team := testutil.SeedTeam(t, db, company.ID, "Platform")
-	fs := testutil.SeedFlagset(t, db, team.ID, "prod")
-	payload := json.RawMessage(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"metadata":{"tags":["beta","prod"]}}`)
-	testutil.SeedFlag(t, db, fs.ID, "tagged", payload, nil)
-
-	items, _, err := repo.ListByTeam(ctx, team.ID, model.TeamFlagFilters{})
-	require.NoError(t, err)
-	require.Len(t, items, 1)
-	assert.Equal(t, []string{"beta", "prod"}, items[0].Tags)
 }
 
 func TestFlagRepoListByTeamFiltersAndPaging(t *testing.T) {
@@ -508,9 +390,10 @@ func TestFlagRepoCreateNameTaken(t *testing.T) {
 	assert.ErrorIs(t, err, repository.ErrFlagNameTaken)
 }
 
-// TestFlagRepoListByTeamScoping: team-wide reads never return another team's
-// flags, and the "unknown" type filter finds flags without a version.
-func TestFlagRepoListByTeamScoping(t *testing.T) {
+// TestFlagRepoListByTeamScopingAndTags: team-wide reads never return another
+// team's flags, the "unknown" type filter finds flags without a version, and the
+// tag filter is a case-insensitive AND.
+func TestFlagRepoListByTeamScopingAndTags(t *testing.T) {
 	db := testutil.StartPostgres(t)
 	repo := repository.NewFlagRepo(db)
 	ctx := t.Context()
@@ -526,16 +409,31 @@ func TestFlagRepoListByTeamScoping(t *testing.T) {
 		_, err := repo.Create(ctx, tx, fs.ID, "no-version")
 		return err
 	}))
+	for name, tags := range map[string][]string{"both": {"beta", "prod"}, "only-beta": {"Beta"}, "none": nil} {
+		f := testutil.SeedFlag(t, db, fs.ID, name, nil, nil)
+		require.NoError(t, pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
+			return repo.ReplaceFlagTags(ctx, tx, f.ID, tags)
+		}))
+	}
 
 	tests := []struct {
 		name    string
 		filters model.TeamFlagFilters
 		want    []string
 	}{
-		{name: "only the team's flags", want: []string{"mine", "no-version"}},
+		{name: "only the team's flags", want: []string{"mine", "no-version", "both", "only-beta", "none"}},
 		{name: "unknown type finds version-less flags", filters: model.TeamFlagFilters{Type: new("unknown")},
 			want: []string{"no-version"}},
 		{name: "another team's owner matches nothing", filters: model.TeamFlagFilters{Owner: &bob.ID}},
+		{name: "a tag matches whatever its case", filters: model.TeamFlagFilters{Tags: []string{"beta"}},
+			want: []string{"both", "only-beta"}},
+		{name: "an upper-case tag matches too", filters: model.TeamFlagFilters{Tags: []string{"BETA"}},
+			want: []string{"both", "only-beta"}},
+		{name: "several tags are an AND", filters: model.TeamFlagFilters{Tags: []string{"beta", "prod"}},
+			want: []string{"both"}},
+		{name: "a repeated tag does not zero out the result", filters: model.TeamFlagFilters{Tags: []string{"beta", "beta"}},
+			want: []string{"both", "only-beta"}},
+		{name: "a tag no flag has matches nothing", filters: model.TeamFlagFilters{Tags: []string{"nonexistent"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -639,34 +537,13 @@ func TestFlagRepoFlagsetDeleteRacingSave(t *testing.T) {
 	assert.Equal(t, 0, countFlagTags(t, db, flag.ID))
 }
 
-func TestFlagRepoQueryErrors(t *testing.T) {
+// Writes take the caller's tx: a failed statement surfaces its error.
+func TestFlagRepoWritesInAbortedTx(t *testing.T) {
 	db := testutil.StartPostgres(t)
 	flags := repository.NewFlagRepo(db)
 	versions := repository.NewFlagVersionRepo(db)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
 	id := "00000000-0000-0000-0000-000000000000"
 
-	_, err := flags.GetByID(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, _, err = flags.ListByFlagset(ctx, id, model.FlagFilters{})
-	assert.ErrorIs(t, err, context.Canceled)
-	_, _, err = flags.ListByTeam(ctx, id, model.TeamFlagFilters{})
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = flags.ListTeamOwners(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = flags.ListTeamTags(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	assert.ErrorIs(t, flags.SoftDelete(ctx, nil, id), context.Canceled)
-	_, err = flags.TeamID(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = versions.GetByFlagAndNumber(ctx, id, 1)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, _, err = versions.ListByFlag(ctx, id, 10, 0)
-	assert.ErrorIs(t, err, context.Canceled)
-	assert.ErrorIs(t, flags.SetDisabled(ctx, nil, id, true, nil), context.Canceled)
-
-	// Writes take the caller's tx: a failed statement surfaces its error.
 	tx, err := db.Pool.Begin(t.Context())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })

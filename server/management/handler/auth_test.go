@@ -223,22 +223,6 @@ func TestAuthHandlerCallback(t *testing.T) {
 	}
 }
 
-func TestAuthHandlerLogout(t *testing.T) {
-	h := NewAuthHandler(config.Config{Auth: config.AuthConfig{CookieDomain: "goff.local"}}, nil, nil, nil, nil)
-
-	c, rec := reqCtx(http.MethodPost, "")
-	require.NoError(t, h.Logout(c))
-	assert.Equal(t, http.StatusNoContent, rec.Code)
-
-	// Cleared (MaxAge < 0) on the Domain it was set on, otherwise the browser
-	// keeps the original.
-	session := cookieNamed(rec, h.sessionCookie)
-	require.NotNil(t, session, "session cookie should be cleared on logout")
-	assert.Negative(t, session.MaxAge)
-	assert.Equal(t, "goff.local", session.Domain)
-	assert.Equal(t, http.SameSiteLaxMode, session.SameSite)
-}
-
 func TestAuthHandlerMe(t *testing.T) {
 	s := newStack(t)
 	h := NewAuthHandler(config.Config{}, nil, s.userRepo, s.teamSvc, s.companySvc)
@@ -280,8 +264,10 @@ func TestAuthHandlerMe(t *testing.T) {
 }
 
 // A Secure host-only cookie is __Host- prefixed, so a sibling subdomain can't
-// plant one under that name; the prefix requires Secure and no Domain.
-func TestAuthHandlerCookieNames(t *testing.T) {
+// plant one under that name; the prefix requires Secure and no Domain. Logout
+// clears the session cookie (MaxAge < 0) on the Domain it was set on,
+// otherwise the browser keeps the original.
+func TestAuthHandlerCookies(t *testing.T) {
 	tests := []struct {
 		name                   string
 		auth                   config.AuthConfig
@@ -301,11 +287,14 @@ func TestAuthHandlerCookieNames(t *testing.T) {
 
 			c, rec := reqCtx(http.MethodPost, "")
 			require.NoError(t, h.Logout(c))
+			assert.Equal(t, http.StatusNoContent, rec.Code)
 			session := cookieNamed(rec, tt.wantSession)
 			require.NotNil(t, session)
+			assert.Negative(t, session.MaxAge)
+			assert.Equal(t, tt.auth.CookieDomain, session.Domain)
+			assert.Equal(t, http.SameSiteLaxMode, session.SameSite)
 			if strings.HasPrefix(session.Name, "__Host-") {
 				assert.True(t, session.Secure)
-				assert.Empty(t, session.Domain)
 				assert.Equal(t, "/", session.Path)
 			}
 		})

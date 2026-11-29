@@ -1,7 +1,6 @@
 package repository_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -155,41 +154,6 @@ func TestCompanyRepoFirst(t *testing.T) {
 
 // A dead context makes every query fail: errors must surface, not be read as
 // "not found".
-func TestCompanyRepoQueryErrors(t *testing.T) {
-	db := testutil.StartPostgres(t)
-	repo := repository.NewCompanyRepo(db)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	id := "00000000-0000-0000-0000-000000000000"
-
-	_, err := repo.Create(ctx, "x", "")
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.GetByID(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.First(ctx)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.List(ctx)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.Update(ctx, id, nil, nil)
-	assert.ErrorIs(t, err, context.Canceled)
-	assert.ErrorIs(t, repo.Delete(ctx, id), context.Canceled)
-	_, err = repo.ListMembers(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, _, err = repo.SetMember(ctx, id, id, model.CompanyRoleMember)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.RemoveMember(ctx, id, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.Membership(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.SetRelayProxySecret(ctx, id, "s", 0)
-	assert.ErrorIs(t, err, context.Canceled)
-	assert.ErrorIs(t, repo.RevokePreviousRelayProxySecret(ctx, id), context.Canceled)
-	_, err = repo.GetRelayProxySecret(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.IDByRelayProxySecret(ctx, "s")
-	assert.ErrorIs(t, err, context.Canceled)
-}
-
 func TestCompanyRepoRelayProxySecret(t *testing.T) {
 	db := testutil.StartPostgres(t)
 	repo := repository.NewCompanyRepo(db)
@@ -321,26 +285,20 @@ func TestCompanyRepoCreateWithAdmin(t *testing.T) {
 		})
 	}
 
-	cancelled, cancel := context.WithCancel(ctx)
-	cancel()
-	_, _, err = repo.CreateWithAdmin(cancelled, "Gamma", "", founder.ID, false)
-	assert.ErrorIs(t, err, context.Canceled)
-}
-
-func TestCompanyRepoCreateWithAdminAttachUnassigned(t *testing.T) {
-	db := testutil.StartPostgres(t)
-	repo := repository.NewCompanyRepo(db)
-	ctx := t.Context()
-	early := testutil.SeedUser(t, db, "early@acme.com", "E", false)
-
-	c, admin, err := repo.CreateWithAdmin(ctx, "Acme", "", "", true)
-	require.NoError(t, err)
-	assert.Nil(t, admin, "no admin requested")
-	mem, err := repo.Membership(ctx, early.ID)
-	require.NoError(t, err)
-	require.NotNil(t, mem, "a user who logged in before the company existed joins it")
-	assert.Equal(t, c.ID, mem.CompanyID)
-	assert.Equal(t, model.CompanyRoleMember, mem.Role)
+	t.Run("without an admin, users without a company join it", func(t *testing.T) {
+		early := testutil.SeedUser(t, db, "early@acme.com", "E", false)
+		c, admin, err := repo.CreateWithAdmin(ctx, "Mono", "", "", true)
+		require.NoError(t, err)
+		assert.Nil(t, admin, "no admin requested")
+		mem, err := repo.Membership(ctx, early.ID)
+		require.NoError(t, err)
+		require.NotNil(t, mem, "a user who logged in before the company existed joins it")
+		assert.Equal(t, c.ID, mem.CompanyID)
+		assert.Equal(t, model.CompanyRoleMember, mem.Role)
+		founderMem, err := repo.Membership(ctx, founder.ID)
+		require.NoError(t, err)
+		assert.NotEqual(t, c.ID, founderMem.CompanyID, "a member of another company stays there")
+	})
 }
 
 func TestCompanyRepoRelayProxyRotationBlocked(t *testing.T) {

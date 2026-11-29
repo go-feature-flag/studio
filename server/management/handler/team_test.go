@@ -110,34 +110,16 @@ func TestTeamHandler(t *testing.T) {
 		assert.Equal(t, http.StatusNoContent, rec.Code)
 	})
 
-	notFound := []struct {
-		name string
-		call func(h *TeamHandler, c *echo.Context) error
-		body string
-	}{
-		{"Get", (*TeamHandler).Get, ""},
-		{"Update", (*TeamHandler).Update, `{"name":"X"}`},
-		{"AddableMembers", (*TeamHandler).AddableMembers, ""},
-		{"Delete", (*TeamHandler).Delete, ""},
-	}
-	for _, tt := range notFound {
-		t.Run(tt.name+" unknown team -> 404", func(t *testing.T) {
-			c, rec := reqCtx(http.MethodGet, tt.body)
-			params(c, "id", missingUUID)
-			withClaims(c, actor.ID, true)
-			require.NoError(t, tt.call(h, c))
-			assert.Equal(t, http.StatusNotFound, rec.Code)
-			assert.Equal(t, "not found", decodeResp(t, rec).Message)
-		})
-	}
-
-	t.Run("Update bad body -> 400", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPatch, `{`)
-		params(c, "id", team.ID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.Update(c))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
-		assert.Equal(t, "invalid JSON at offset 1", decodeResp(t, rec).Message)
+	onMissing := []string{"id", missingUUID}
+	runErrorCases(t, actor.ID, []errorCase{
+		{name: "Get unknown team", call: h.Get, params: onMissing, wantStatus: http.StatusNotFound, wantMsg: "not found"},
+		{name: "Update unknown team", call: h.Update, params: onMissing, body: `{"name":"X"}`,
+			wantStatus: http.StatusNotFound, wantMsg: "not found"},
+		{name: "AddableMembers unknown team", call: h.AddableMembers, params: onMissing,
+			wantStatus: http.StatusNotFound, wantMsg: "not found"},
+		{name: "Delete unknown team", call: h.Delete, params: onMissing, wantStatus: http.StatusNotFound, wantMsg: "not found"},
+		{name: "Update bad body", call: h.Update, params: []string{"id", team.ID}, body: `{`,
+			wantStatus: http.StatusBadRequest, wantMsg: "invalid JSON at offset 1"},
 	})
 }
 

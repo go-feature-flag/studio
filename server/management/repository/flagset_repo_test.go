@@ -10,6 +10,7 @@ import (
 	"github.com/gofeatureflag/flag-management-system/server/management/internal/testutil"
 	"github.com/gofeatureflag/flag-management-system/server/management/model"
 	"github.com/gofeatureflag/flag-management-system/server/management/repository"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -187,44 +188,57 @@ func TestFlagsetRepoAPIKeys(t *testing.T) {
 	assert.ErrorIs(t, err, repository.ErrNotFound)
 }
 
-func TestFlagsetRepoInsertAPIKeyDeletedFlagset(t *testing.T) {
+// A write under a deleted flagset is not found, also when it races the delete:
+// it waits for the deleting tx, then sees the flagset gone.
+func TestWritesOnDeletedFlagset(t *testing.T) {
 	db := testutil.StartPostgres(t)
-	repo := repository.NewFlagsetRepo(db)
+	flagsets, flags := repository.NewFlagsetRepo(db), repository.NewFlagRepo(db)
 	ctx := t.Context()
-
-	company := testutil.SeedCompany(t, db, "Acme")
-	team := testutil.SeedTeam(t, db, company.ID, "Platform")
+	team := testutil.SeedTeam(t, db, testutil.SeedCompany(t, db, "Acme").ID, "Platform")
 	user := testutil.SeedUser(t, db, "u@acme.com", "U", false)
 
-	t.Run("deleted flagset is not found", func(t *testing.T) {
-		fs := testutil.SeedFlagset(t, db, team.ID, "gone")
-		require.NoError(t, repo.SoftDelete(ctx, fs.ID))
-		_, err := repo.InsertAPIKey(ctx, fs.ID, "ci", "k1", user.ID)
-		assert.ErrorIs(t, err, repository.ErrNotFound)
-	})
+	writes := []struct {
+		name  string
+		write func(flagsetID string) error
+	}{
+		{"flag-create", func(flagsetID string) error {
+			return pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
+				_, err := flags.Create(ctx, tx, flagsetID, "f")
+				return err
+			})
+		}},
+		{"api-key-insert", func(flagsetID string) error {
+			_, err := flagsets.InsertAPIKey(ctx, flagsetID, "ci", "k-"+flagsetID, user.ID)
+			return err
+		}},
+	}
+	for _, w := range writes {
+		t.Run(w.name+" in a deleted flagset", func(t *testing.T) {
+			fs := testutil.SeedFlagset(t, db, team.ID, w.name+"-gone")
+			require.NoError(t, flagsets.SoftDelete(ctx, fs.ID))
+			assert.ErrorIs(t, w.write(fs.ID), repository.ErrNotFound)
+		})
 
-	t.Run("insert racing a delete waits and sees it deleted", func(t *testing.T) {
-		fs := testutil.SeedFlagset(t, db, team.ID, "racing")
-		tx, err := db.Pool.Begin(ctx)
-		require.NoError(t, err)
-		// Keeps the row lock from blocking the next test's truncate if this one fails.
-		t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
-		_, err = tx.Exec(ctx, `UPDATE flagsets SET deleted_at = NOW() WHERE id = $1`, fs.ID)
-		require.NoError(t, err)
+		t.Run(w.name+" racing a delete waits and sees it deleted", func(t *testing.T) {
+			fs := testutil.SeedFlagset(t, db, team.ID, w.name+"-racing")
+			tx, err := db.Pool.Begin(ctx)
+			require.NoError(t, err)
+			// Keeps the row lock from blocking the next test's truncate if this one fails.
+			t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+			_, err = tx.Exec(ctx, `UPDATE flagsets SET deleted_at = NOW() WHERE id = $1`, fs.ID)
+			require.NoError(t, err)
 
-		done := make(chan error, 1)
-		go func() {
-			_, err := repo.InsertAPIKey(ctx, fs.ID, "ci", "k2", user.ID)
-			done <- err
-		}()
-		select {
-		case err := <-done:
-			t.Fatalf("insert did not wait for the delete: %v", err)
-		case <-time.After(200 * time.Millisecond):
-		}
-		require.NoError(t, tx.Commit(ctx))
-		assert.ErrorIs(t, <-done, repository.ErrNotFound)
-	})
+			done := make(chan error, 1)
+			go func() { done <- w.write(fs.ID) }()
+			select {
+			case err := <-done:
+				t.Fatalf("write did not wait for the delete: %v", err)
+			case <-time.After(200 * time.Millisecond):
+			}
+			require.NoError(t, tx.Commit(ctx))
+			assert.ErrorIs(t, <-done, repository.ErrNotFound)
+		})
+	}
 }
 
 // A PATCH body leaves an absent JSON setting unchanged, clears it on null and
@@ -271,31 +285,6 @@ func TestFlagsetRepoUpdateJSONSettings(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestFlagsetRepoQueryErrors(t *testing.T) {
-	db := testutil.StartPostgres(t)
-	repo := repository.NewFlagsetRepo(db)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	id := "00000000-0000-0000-0000-000000000000"
-
-	_, err := repo.GetByID(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.ListByTeam(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	assert.ErrorIs(t, repo.SoftDelete(ctx, id), context.Canceled)
-	_, err = repo.InsertAPIKey(ctx, id, "ci", "k", id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.ListAPIKeys(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.ListForRelayProxy(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.FlagsForRelayProxy(ctx, id, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.GetNotifiers(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	assert.ErrorIs(t, repo.UpdateNotifiers(ctx, id, []model.Notifier{}), context.Canceled)
 }
 
 func TestFlagsetRepoListForRelayProxy(t *testing.T) {

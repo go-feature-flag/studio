@@ -877,7 +877,7 @@ info:
     (`Authorization: Bearer <secret>`), for GO Feature Flag relay proxies.
     Errors use the `{message, errors?}` envelope (model.APIResponse).
   title: GO Feature Flag Management API
-  version: 0.1.0-beta.1
+  version: 0.1.0-beta.3
 paths:
   /audit:
     get:

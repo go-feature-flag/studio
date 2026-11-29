@@ -11,6 +11,8 @@ import (
 	"github.com/gofeatureflag/flag-management-system/server/management/repository"
 	"github.com/gofeatureflag/flag-management-system/server/management/service"
 	"github.com/labstack/echo/v5"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // reqCtx builds an *echo.Context for the given method/body and returns it with
@@ -99,3 +101,38 @@ func params(c *echo.Context, kv ...string) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// errorCase is a handler call that must fail with wantStatus, and when set,
+// with wantMsg as the message and each of wantFields among the field errors.
+type errorCase struct {
+	name       string
+	call       echo.HandlerFunc
+	params     []string
+	query      string
+	body       string
+	wantStatus int
+	wantMsg    string
+	wantFields []string
+}
+
+// runErrorCases runs each case as a subtest, called by userID as a super admin.
+func runErrorCases(t *testing.T, userID string, cases []errorCase) {
+	t.Helper()
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			c, rec := reqCtx(http.MethodPost, tt.body)
+			c.Request().URL.RawQuery = tt.query
+			params(c, tt.params...)
+			withClaims(c, userID, true)
+			require.NoError(t, tt.call(c))
+			assert.Equal(t, tt.wantStatus, rec.Code)
+			resp := decodeResp(t, rec)
+			if tt.wantMsg != "" {
+				assert.Equal(t, tt.wantMsg, resp.Message)
+			}
+			for _, f := range tt.wantFields {
+				assert.Contains(t, resp.Errors, f)
+			}
+		})
+	}
+}

@@ -32,23 +32,6 @@ func TestVersionHandler(t *testing.T) {
 		assert.Equal(t, 1, page.Data[len(page.Data)-1].VersionNumber, "newest first, v1 last")
 	})
 
-	t.Run("List unknown flag -> 404", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodGet, "")
-		params(c, "id", missingUUID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.List(c))
-		assert.Equal(t, http.StatusNotFound, rec.Code)
-	})
-
-	t.Run("List non-integer page -> 400", func(t *testing.T) {
-		c, rec := reqCtxQuery("page=x")
-		params(c, "id", flag.ID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.List(c))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
-		assert.Contains(t, decodeResp(t, rec).Errors, "page")
-	})
-
 	t.Run("Get success", func(t *testing.T) {
 		c, rec := reqCtx(http.MethodGet, "")
 		params(c, "id", flag.ID, "n", "1")
@@ -56,22 +39,6 @@ func TestVersionHandler(t *testing.T) {
 		require.NoError(t, h.Get(c))
 		assert.Equal(t, http.StatusOK, rec.Code)
 		assert.EqualValues(t, 1, dataMap(t, decodeResp(t, rec).Data)["versionNumber"])
-	})
-
-	t.Run("Get invalid version number -> 400", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodGet, "")
-		params(c, "id", flag.ID, "n", "abc")
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.Get(c))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
-	})
-
-	t.Run("Get missing version -> 404", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodGet, "")
-		params(c, "id", flag.ID, "n", "999")
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.Get(c))
-		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
 
 	t.Run("Rollback to the served payload -> 200, nothing written", func(t *testing.T) {
@@ -105,27 +72,17 @@ func TestVersionHandler(t *testing.T) {
 		assert.Equal(t, http.StatusCreated, rec.Code)
 	})
 
-	t.Run("Rollback bad body -> 400", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPost, `{`)
-		params(c, "id", flag.ID, "n", "1")
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.Rollback(c))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
-	})
-
-	t.Run("Rollback invalid version number -> 400", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPost, `{}`)
-		params(c, "id", flag.ID, "n", "xx")
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.Rollback(c))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
-	})
-
-	t.Run("Rollback missing source version -> 404", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPost, `{}`)
-		params(c, "id", flag.ID, "n", "999")
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.Rollback(c))
-		assert.Equal(t, http.StatusNotFound, rec.Code)
+	version := func(n string) []string { return []string{"id", flag.ID, "n", n} }
+	runErrorCases(t, actor.ID, []errorCase{
+		{name: "List unknown flag", call: h.List, params: []string{"id", missingUUID}, wantStatus: http.StatusNotFound},
+		{name: "List non-integer page", call: h.List, params: []string{"id", flag.ID}, query: "page=x",
+			wantStatus: http.StatusBadRequest, wantFields: []string{"page"}},
+		{name: "Get invalid version number", call: h.Get, params: version("abc"), wantStatus: http.StatusBadRequest},
+		{name: "Get missing version", call: h.Get, params: version("999"), wantStatus: http.StatusNotFound},
+		{name: "Rollback bad body", call: h.Rollback, params: version("1"), body: `{`, wantStatus: http.StatusBadRequest},
+		{name: "Rollback invalid version number", call: h.Rollback, params: version("xx"), body: `{}`,
+			wantStatus: http.StatusBadRequest},
+		{name: "Rollback missing source version", call: h.Rollback, params: version("999"), body: `{}`,
+			wantStatus: http.StatusNotFound},
 	})
 }

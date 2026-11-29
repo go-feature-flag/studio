@@ -25,23 +25,6 @@ func TestFlagsetHandler(t *testing.T) {
 		assert.Equal(t, "prod", dataMap(t, decodeResp(t, rec).Data)["name"])
 	})
 
-	t.Run("Create validation error empty name", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPost, `{"name":""}`)
-		params(c, "teamId", team.ID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.Create(c))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
-		assert.Contains(t, decodeResp(t, rec).Errors, "name")
-	})
-
-	t.Run("Create bad body", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPost, `{`)
-		params(c, "teamId", team.ID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.Create(c))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
-	})
-
 	t.Run("ListByTeam", func(t *testing.T) {
 		listed := testutil.SeedTeam(t, s.db, co.ID, "Listed")
 		fs := testutil.SeedFlagset(t, s.db, listed.ID, "only")
@@ -74,14 +57,6 @@ func TestFlagsetHandler(t *testing.T) {
 		assert.Equal(t, "staging", dataMap(t, decodeResp(t, rec).Data)["name"])
 	})
 
-	t.Run("Get not found", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodGet, "")
-		params(c, "id", missingUUID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.Get(c))
-		assert.Equal(t, http.StatusNotFound, rec.Code)
-	})
-
 	t.Run("Update success", func(t *testing.T) {
 		fs := testutil.SeedFlagset(t, s.db, team.ID, "qa")
 		c, rec := reqCtx(http.MethodPatch, `{"name":"qa2"}`)
@@ -90,22 +65,6 @@ func TestFlagsetHandler(t *testing.T) {
 		require.NoError(t, h.Update(c))
 		assert.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, "qa2", dataMap(t, decodeResp(t, rec).Data)["name"])
-	})
-
-	t.Run("Update not found", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPatch, `{"name":"x"}`)
-		params(c, "id", missingUUID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.Update(c))
-		assert.Equal(t, http.StatusNotFound, rec.Code)
-	})
-
-	t.Run("Update bad body", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPatch, `{`)
-		params(c, "id", missingUUID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.Update(c))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
 	})
 
 	t.Run("Delete success", func(t *testing.T) {
@@ -117,12 +76,16 @@ func TestFlagsetHandler(t *testing.T) {
 		assert.Equal(t, http.StatusNoContent, rec.Code)
 	})
 
-	t.Run("Delete not found", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodDelete, "")
-		params(c, "id", missingUUID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.Delete(c))
-		assert.Equal(t, http.StatusNotFound, rec.Code)
+	onMissing := []string{"id", missingUUID}
+	runErrorCases(t, actor.ID, []errorCase{
+		{name: "Create empty name", call: h.Create, params: []string{"teamId", team.ID}, body: `{"name":""}`,
+			wantStatus: http.StatusBadRequest, wantFields: []string{"name"}},
+		{name: "Create bad body", call: h.Create, params: []string{"teamId", team.ID}, body: `{`,
+			wantStatus: http.StatusBadRequest},
+		{name: "Get not found", call: h.Get, params: onMissing, wantStatus: http.StatusNotFound},
+		{name: "Update not found", call: h.Update, params: onMissing, body: `{"name":"x"}`, wantStatus: http.StatusNotFound},
+		{name: "Update bad body", call: h.Update, params: onMissing, body: `{`, wantStatus: http.StatusBadRequest},
+		{name: "Delete not found", call: h.Delete, params: onMissing, wantStatus: http.StatusNotFound},
 	})
 }
 
@@ -143,22 +106,6 @@ func TestFlagsetHandlerAPIKeys(t *testing.T) {
 		data := dataMap(t, decodeResp(t, rec).Data)
 		assert.Equal(t, "ci", data["label"])
 		assert.NotEmpty(t, data["id"])
-	})
-
-	t.Run("CreateAPIKey flagset not found -> 404", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPost, `{"label":"x"}`)
-		params(c, "id", missingUUID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.CreateAPIKey(c))
-		assert.Equal(t, http.StatusNotFound, rec.Code)
-	})
-
-	t.Run("CreateAPIKey bad body -> 400", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPost, `{`)
-		params(c, "id", fs.ID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.CreateAPIKey(c))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
 	})
 
 	t.Run("ListAPIKeys", func(t *testing.T) {
@@ -194,13 +141,14 @@ func TestFlagsetHandlerAPIKeys(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, rec.Code)
 	})
 
-	t.Run("DeleteAPIKey unknown key", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodDelete, "")
-		params(c, "id", fs.ID, "keyId", missingUUID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.DeleteAPIKey(c))
+	runErrorCases(t, actor.ID, []errorCase{
+		{name: "CreateAPIKey flagset not found", call: h.CreateAPIKey, params: []string{"id", missingUUID},
+			body: `{"label":"x"}`, wantStatus: http.StatusNotFound},
+		{name: "CreateAPIKey bad body", call: h.CreateAPIKey, params: []string{"id", fs.ID}, body: `{`,
+			wantStatus: http.StatusBadRequest},
 		// FlagsetService.DeleteAPIKey translates repository.ErrNotFound into
 		// service.ErrNotFound, so deleting an unknown key returns 404.
-		assert.Equal(t, http.StatusNotFound, rec.Code)
+		{name: "DeleteAPIKey unknown key", call: h.DeleteAPIKey, params: []string{"id", fs.ID, "keyId", missingUUID},
+			wantStatus: http.StatusNotFound},
 	})
 }

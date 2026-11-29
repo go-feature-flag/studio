@@ -75,45 +75,48 @@ func TestRequireAuth(t *testing.T) {
 	broken.Close()
 	brokenAuth := authTestService(t, repository.NewUserRepo(broken))
 
+	// cookie returns the session to send and the user id next must see ("" means next must not run).
 	tests := []struct {
 		name        string
 		auth        *service.AuthService
-		cookie      func(t *testing.T) string
+		cookie      func(t *testing.T) (string, string)
 		wantStatus  int
 		wantMessage string
 	}{
-		{"no cookie", auth, func(*testing.T) string { return "" }, http.StatusUnauthorized, "unauthenticated"},
-		{"invalid token", auth, func(*testing.T) string { return "not.a.jwt" }, http.StatusUnauthorized, "unauthenticated"},
-		{"deleted user", auth, func(t *testing.T) string {
+		{"valid session sets the claims", auth, func(t *testing.T) (string, string) {
+			token, u := sessionOf(t, "a@b.com")
+			return token, u.ID
+		}, http.StatusOK, ""},
+		{"no cookie", auth, func(*testing.T) (string, string) { return "", "" }, http.StatusUnauthorized, "unauthenticated"},
+		{"invalid token", auth, func(*testing.T) (string, string) { return "not.a.jwt", "" },
+			http.StatusUnauthorized, "unauthenticated"},
+		{"deleted user", auth, func(t *testing.T) (string, string) {
 			token, u := sessionOf(t, "gone@b.com")
 			_, err := db.Pool.Exec(t.Context(), `DELETE FROM users WHERE id = $1`, u.ID)
 			require.NoError(t, err)
-			return token
+			return token, ""
 		}, http.StatusUnauthorized, "unauthenticated"},
-		{"database failure is a 500, not a logout", brokenAuth, func(t *testing.T) string {
+		{"database failure is a 500, not a logout", brokenAuth, func(t *testing.T) (string, string) {
 			token, _ := sessionOf(t, "db@b.com")
-			return token
+			return token, ""
 		}, http.StatusInternalServerError, "failed to authenticate"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec, _, called := runAuth(t, tt.auth, tt.cookie(t))
+			cookie, wantUser := tt.cookie(t)
+			rec, got, called := runAuth(t, tt.auth, cookie)
 			assert.Equal(t, tt.wantStatus, rec.Code)
+			if wantUser != "" {
+				require.True(t, called)
+				assert.Equal(t, wantUser, got.UserID)
+				return
+			}
 			assert.False(t, called, "next must not run")
 			var body model.APIResponse
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 			assert.Equal(t, tt.wantMessage, body.Message)
 		})
 	}
-
-	t.Run("valid session sets the claims", func(t *testing.T) {
-		token, u := sessionOf(t, "a@b.com")
-		rec, got, called := runAuth(t, auth, token)
-		assert.Equal(t, http.StatusOK, rec.Code)
-		assert.True(t, called)
-		require.NotNil(t, got)
-		assert.Equal(t, u.ID, got.UserID)
-	})
 }
 
 func TestMustClaimsPanicsWithoutRequireAuth(t *testing.T) {
