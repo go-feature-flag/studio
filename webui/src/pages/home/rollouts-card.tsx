@@ -41,8 +41,8 @@ function RolloutRow({ flag }: { flag: FlagInstance }) {
     queryOptions: { queryKey: ["flag", flag.id] },
   });
   const pr = query.data?.data?.payload?.defaultRule?.progressiveRollout;
-  const startTs = pr?.initial?.date ? new Date(pr.initial.date).getTime() : NaN;
-  const endTs = pr?.end?.date ? new Date(pr.end.date).getTime() : NaN;
+  const startTs = pr?.initial?.date ? new Date(pr.initial.date).getTime() : Number.NaN;
+  const endTs = pr?.end?.date ? new Date(pr.end.date).getTime() : Number.NaN;
   const known = !Number.isNaN(startTs) && !Number.isNaN(endTs);
 
   const now = Date.now();

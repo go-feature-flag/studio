@@ -191,7 +191,7 @@ export function coerce(type: FlagType, value: string): unknown {
     case "boolean":
       return value === "true";
     case "int":
-      return parseInt(value, 10);
+      return Number.parseInt(value, 10);
     case "float":
       return Number(value);
     case "json":
