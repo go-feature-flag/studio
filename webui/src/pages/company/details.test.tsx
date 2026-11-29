@@ -42,22 +42,14 @@ const nameInput = () => screen.getByRole("textbox", { name: "common.displayName"
 const descInput = () => screen.getByRole("textbox", { name: "common.description" });
 
 describe("CompanyDetailsCard", () => {
-  it("edits the given company via refine", () => {
+  it("edits the given company via refine, with success and error notifications", () => {
     render(<CompanyDetailsCard companyId="c1" />);
     expect(h.refineCoreProps).toMatchObject({ resource: "companies", action: "edit", id: "c1", redirect: false });
     expect(h.refineCoreProps.successNotification().message).toBe("companies.edit.success");
+    // The error notification prefers the server message, else a generic one.
+    expect(h.refineCoreProps.errorNotification(new HttpError("name taken", 409)).message).toBe("name taken");
+    expect(h.refineCoreProps.errorNotification(undefined).message).toBe("companies.edit.error");
   });
-
-  const notifications = [
-    { name: "error notification prefers the server message", err: new HttpError("name taken", 409), want: "name taken" },
-    { name: "error notification falls back to a generic message", err: undefined, want: "companies.edit.error" },
-  ];
-  for (const tt of notifications) {
-    it(tt.name, () => {
-      render(<CompanyDetailsCard companyId="c1" />);
-      expect(h.refineCoreProps.errorNotification(tt.err).message).toBe(tt.want);
-    });
-  }
 
   it("saves the form and refreshes the identity", async () => {
     const user = userEvent.setup();
