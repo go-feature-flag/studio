@@ -61,7 +61,7 @@ if [ -n "${ENV_FILE}" ]; then
   eval "${caller_env}"
 fi
 
-: "${GOFF_STUDIO_DB_URL:=postgres://goff:goff@localhost:5432/goff_mgmt?sslmode=disable}"
+: "${GOFF_STUDIO_DB_URL:=postgres://goff:goff@localhost:5432/goff_studio?sslmode=disable}"
 export GOFF_STUDIO_DB_URL
 
 # --- tool checks ---
@@ -94,7 +94,7 @@ wait_for() { # name, seconds, command...
 }
 if [ "$RUN_INFRA" = "1" ]; then
   # Over TCP: the image's init-time server only listens on the unix socket.
-  wait_for Postgres 60 docker compose exec -T postgres pg_isready -h 127.0.0.1 -U goff -d goff_mgmt
+  wait_for Postgres 60 docker compose exec -T postgres pg_isready -h 127.0.0.1 -U goff -d goff_studio
   # The API fetches the OIDC discovery document at startup and exits without it.
   wait_for Keycloak 120 curl -fsS "${GOFF_STUDIO_OIDC_ISSUER:?set in .env}/.well-known/openid-configuration"
 fi

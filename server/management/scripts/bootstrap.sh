@@ -10,7 +10,7 @@ done
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-: "${GOFF_STUDIO_DB_URL:=postgres://goff:goff@localhost:5432/goff_mgmt?sslmode=disable}"
+: "${GOFF_STUDIO_DB_URL:=postgres://goff:goff@localhost:5432/goff_studio?sslmode=disable}"
 
 echo "==> Waiting for PostgreSQL"
 for i in {1..30}; do

@@ -1,0 +1,48 @@
+# Try the published Studio image with Postgres and Keycloak:
+#   docker compose up    →  http://localhost:8080  (admin@local / admin)
+# Demo settings only, not for production.
+services:
+  studio:
+    image: ghcr.io/go-feature-flag/studio:0.1.0-beta.2 # x-release-please-version
+    # The OIDC issuer URL must be the same for the browser and for studio:
+    # sharing Keycloak's network makes localhost:8180 Keycloak for both.
+    # Studio's port is published on the keycloak service.
+    network_mode: service:keycloak
+    environment:
+      GOFF_STUDIO_DB_URL: postgres://goff:goff@postgres:5432/goff_studio?sslmode=disable
+      GOFF_STUDIO_OIDC_ISSUER: http://localhost:8180/realms/goff
+      GOFF_STUDIO_OIDC_CLIENTID: goff-studio
+      GOFF_STUDIO_OIDC_CLIENTSECRET: goff-studio-secret
+      GOFF_STUDIO_OIDC_REDIRECTURL: http://localhost:8080/auth/callback
+      GOFF_STUDIO_AUTH_JWTSECRET: demo-only-jwt-secret-not-for-production
+      GOFF_STUDIO_AUTH_COOKIESECURE: "false"
+      GOFF_STUDIO_AUTH_ADMINEMAILS: admin@local.io
+    depends_on:
+      postgres: { condition: service_healthy }
+      keycloak: { condition: service_started }
+    # Exits when the OIDC discovery document is unreachable: retries until Keycloak is up.
+    restart: on-failure
+
+  postgres:
+    image: postgres:18-alpine
+    environment: { POSTGRES_USER: goff, POSTGRES_PASSWORD: goff, POSTGRES_DB: goff_studio }
+    healthcheck:
+      # Over TCP: the image's init-time server only listens on the unix socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "goff", "-d", "goff_studio"]
+      interval: 2s
+      retries: 30
+    volumes: [pgdata:/var/lib/postgresql]
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # Off 8080, which studio uses in the shared network namespace.
+      KC_HTTP_PORT: "8180"
+    ports: ["8180:8180", "8080:8080"]
+    volumes: ["./server/management/scripts/keycloak-realm.json:/opt/keycloak/data/import/goff-realm.json:ro"]
+
+volumes:
+  pgdata:
