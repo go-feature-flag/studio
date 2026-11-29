@@ -105,11 +105,9 @@ describe("variationNames / formatVariationValue", () => {
 });
 
 describe("humanizeQuery", () => {
-  it("renders json-logic as natural language", () => {
+  it("renders json-logic as natural language and falls back to the raw string otherwise", () => {
     const q = JSON.stringify({ "==": [{ var: "email" }, "a@b.co"] });
     expect(humanizeQuery(q)).toContain("email");
-  });
-  it("falls back to the raw string for non-json-logic", () => {
     expect(humanizeQuery('email ew "@acme.co"')).toBe('email ew "@acme.co"');
     expect(humanizeQuery("")).toBe("");
   });
@@ -125,57 +123,51 @@ describe("diffLines", () => {
 });
 
 describe("flag atoms render", () => {
-  it("renders a distribution bar segment per non-zero variation", () => {
-    const { container } = render(
-      <DistributionBar
-        variations={["on", "off"]}
-        percentages={{ on: 40, off: 60 }}
-      />,
-    );
-    // outer bar + 2 segments
-    expect(container.querySelectorAll("div").length).toBeGreaterThanOrEqual(3);
-  });
-
-  it("sizes segments against a full 100% bar, leaving blank space below 100%", () => {
-    // Sum is 60, not 100 — segments keep their raw widths so the unallocated
-    // 40% shows the muted background instead of stretching to fill the bar.
-    const { container } = render(
-      <DistributionBar
-        variations={["on", "off"]}
-        percentages={{ on: 40, off: 20 }}
-      />,
-    );
-    const bar = container.firstElementChild as HTMLElement;
-    const segments = Array.from(bar.children) as HTMLElement[];
-    expect(segments.map((el) => el.style.width)).toEqual(["40%", "20%"]);
-    // shrink-0 keeps the widths literal so the bar stays a 0-100 scale.
-    expect(segments.every((el) => el.className.includes("shrink-0"))).toBe(true);
-  });
-
-  it("keeps segment widths literal even when weights sum past 100", () => {
-    // Legacy/unnormalized data can sum > 100; widths stay the raw values
-    // (shrink-0 + overflow-hidden clip the excess) rather than rescaling.
-    const { container } = render(
-      <DistributionBar
-        variations={["on", "off"]}
-        percentages={{ on: 80, off: 80 }}
-      />,
-    );
-    const bar = container.firstElementChild as HTMLElement;
-    const widths = Array.from(bar.children).map(
-      (el) => (el as HTMLElement).style.width,
-    );
-    expect(widths).toEqual(["80%", "80%"]);
-  });
-
-  it("shows decimal weights in the segment tooltip without rounding", () => {
-    const { container } = render(
-      <DistributionBar variations={["on"]} percentages={{ on: 42.56 }} />,
-    );
-    const seg = (container.firstElementChild as HTMLElement)
-      .firstElementChild as HTMLElement;
-    expect(seg.title).toBe("on · 42.56%");
-  });
+  const barTests: {
+    name: string;
+    variations: string[];
+    percentages: Record<string, number>;
+    wantWidths: string[];
+    wantTitles: string[];
+  }[] = [
+    {
+      // Sum is 60, not 100 — segments keep their raw widths so the unallocated
+      // 40% shows the muted background instead of stretching to fill the bar.
+      name: "one segment per non-zero variation, sized against a full 100% bar",
+      variations: ["on", "off", "none"],
+      percentages: { on: 40, off: 20, none: 0 },
+      wantWidths: ["40%", "20%"],
+      wantTitles: ["on · 40%", "off · 20%"],
+    },
+    {
+      // Legacy/unnormalized data can sum > 100; widths stay the raw values
+      // (shrink-0 + overflow-hidden clip the excess) rather than rescaling.
+      name: "literal widths even when weights sum past 100",
+      variations: ["on", "off"],
+      percentages: { on: 80, off: 80 },
+      wantWidths: ["80%", "80%"],
+      wantTitles: ["on · 80%", "off · 80%"],
+    },
+    {
+      name: "decimal weights in the segment tooltip without rounding",
+      variations: ["on"],
+      percentages: { on: 42.56 },
+      wantWidths: ["42.56%"],
+      wantTitles: ["on · 42.56%"],
+    },
+  ];
+  for (const tt of barTests) {
+    it(`distribution bar: ${tt.name}`, () => {
+      const { container } = render(
+        <DistributionBar variations={tt.variations} percentages={tt.percentages} />,
+      );
+      const segments = Array.from(container.firstElementChild!.children) as HTMLElement[];
+      expect(segments.map((el) => el.style.width)).toEqual(tt.wantWidths);
+      expect(segments.map((el) => el.title)).toEqual(tt.wantTitles);
+      // shrink-0 keeps the widths literal so the bar stays a 0-100 scale.
+      expect(segments.every((el) => el.className.includes("shrink-0"))).toBe(true);
+    });
+  }
 
   it("renders a variation pill with name and value", () => {
     const { getByText } = render(
@@ -222,24 +214,8 @@ describe("VariationsEditor (boolean)", () => {
     expect(removeButtons.every((b) => b.disabled)).toBe(true);
   });
 
-  it("keeps non-boolean values editable", () => {
-    const { container } = render(
-      <VariationsEditor
-        t={t}
-        type="string"
-        variations={[
-          { id: 1, name: "control", value: "a" },
-          { id: 2, name: "treatment-1", value: "b" },
-        ]}
-        setVariations={() => {}}
-      />,
-    );
-    const inputs = Array.from(container.querySelectorAll("input"));
-    expect(inputs.some((i) => i.disabled)).toBe(false);
-  });
-
-  it("renders name/value validation errors for non-boolean variations", () => {
-    const { getByText, getAllByText } = render(
+  it("keeps non-boolean variations editable and renders name/value validation errors", () => {
+    const { container, getByText, getAllByText } = render(
       <VariationsEditor
         t={t}
         type="int"
@@ -254,6 +230,8 @@ describe("VariationsEditor (boolean)", () => {
     expect(getByText("flag.wizard.errNameRequired")).toBeInTheDocument();
     expect(getAllByText("flag.wizard.errNameDup")).toHaveLength(2);
     expect(getByText("flag.wizard.errValueRequired")).toBeInTheDocument();
+    // Unlike boolean, non-boolean names and values stay editable.
+    expect(Array.from(container.querySelectorAll("input")).some((i) => i.disabled)).toBe(false);
   });
 });
 
@@ -295,7 +273,7 @@ describe("VariationsEditor (editing)", () => {
       ],
     },
     {
-      name: "removes a variation",
+      name: "removes a variation, down to the two-variation floor",
       act: () => fireEvent.click(removeButtons()[0]),
       want: [{ name: "b", value: "y" }, { name: "c", value: "z" }],
     },
@@ -306,13 +284,9 @@ describe("VariationsEditor (editing)", () => {
       render(<Harness initial={three()} onChange={(vs) => (got = vs)} />);
       tt.act();
       expect(got.map(({ name, value }) => ({ name, value }))).toEqual(tt.want);
+      // Removing stops at two variations.
+      const removable = got.length > 2;
+      expect(removeButtons().every((b) => (b as HTMLButtonElement).disabled === !removable)).toBe(true);
     });
   }
-
-  it("stops removing at two variations", () => {
-    render(<Harness initial={three()} onChange={() => {}} />);
-    expect(removeButtons().every((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
-    fireEvent.click(removeButtons()[0]);
-    expect(removeButtons().every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
-  });
 });
