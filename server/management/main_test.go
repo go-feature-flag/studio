@@ -88,6 +88,10 @@ func TestRun(t *testing.T) {
 	t.Setenv("GOFF_STUDIO_OIDC_CLIENTSECRET", "secret")
 	t.Setenv("GOFF_STUDIO_OIDC_REDIRECTURL", "http://localhost/auth/callback")
 	t.Setenv("GOFF_STUDIO_AUTH_JWTSECRET", "0123456789abcdef0123456789abcdef")
+	busy, err := net.Listen("tcp", ":0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = busy.Close() })
+	busyPort := fmt.Sprint(busy.Addr().(*net.TCPAddr).Port)
 
 	tests := []struct {
 		name    string
@@ -105,6 +109,8 @@ func TestRun(t *testing.T) {
 			wantErr: "ping db"},
 		{name: "unreachable issuer", issuer: "http://127.0.0.1:1", args: []string{"--db.url", dbURL},
 			wantErr: "init oidc provider"},
+		{name: "port in use", issuer: issuer, args: []string{"--db.url", dbURL, "--server.port", busyPort},
+			wantErr: "address already in use"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -167,16 +173,6 @@ func TestRun(t *testing.T) {
 			assert.Equal(t, tt.wantSchema, hasFlags)
 		})
 	}
-
-	t.Run("port in use", func(t *testing.T) {
-		t.Setenv("GOFF_STUDIO_OIDC_ISSUER", issuer)
-		l, err := net.Listen("tcp", ":0")
-		require.NoError(t, err)
-		defer func() { _ = l.Close() }()
-		port := l.Addr().(*net.TCPAddr).Port
-		err = run(t.Context(), []string{"--db.url", dbURL, "--server.port", fmt.Sprint(port)})
-		assert.ErrorContains(t, err, "address already in use")
-	})
 }
 
 // setWebUI swaps the embedded web UI for the rest of the test.
