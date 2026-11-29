@@ -48,8 +48,8 @@ dev: ## Start the API stack and the UI (Ctrl-C stops both)
 # The UI is on the API's origin: login must land back on it, not on Vite's :5173.
 dev-snapshot: dev-hosts ## Build with GoReleaser (UI embedded) and run it with Postgres + Keycloak on goff.local:8080
 	mkdir -p server/management/out
-	goreleaser build --snapshot --clean --single-target --output server/management/out/goff-studio
-	GOFF_STUDIO_AUTH_POSTLOGINREDIRECT=/ ./server/management/scripts/dev.sh --binary=out/goff-studio
+	goreleaser build --snapshot --clean --single-target --output server/management/out/go-feature-flag-studio
+	GOFF_STUDIO_AUTH_POSTLOGINREDIRECT=/ ./server/management/scripts/dev.sh --binary=out/go-feature-flag-studio
 
 start-api-dev: dev-hosts ## Start Postgres + Keycloak and the API (no seed data)
 	./server/management/scripts/dev.sh
