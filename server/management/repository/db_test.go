@@ -7,6 +7,7 @@ import (
 
 	"github.com/gofeatureflag/flag-management-system/server/management/config"
 	"github.com/gofeatureflag/flag-management-system/server/management/internal/testutil"
+	"github.com/gofeatureflag/flag-management-system/server/management/model"
 	"github.com/gofeatureflag/flag-management-system/server/management/repository"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
@@ -134,6 +135,76 @@ func TestLookupMalformedIDIsAnError(t *testing.T) {
 			var pgErr *pgconn.PgError
 			require.ErrorAs(t, tt.lookup(t.Context()), &pgErr)
 			assert.Equal(t, "22P02", pgErr.Code)
+		})
+	}
+}
+
+// A failed query (here a cancelled context) surfaces its error, never a not
+// found or an empty result.
+func TestQueryErrors(t *testing.T) {
+	db := testutil.StartPostgres(t)
+	companies, teams := repository.NewCompanyRepo(db), repository.NewTeamRepo(db)
+	flagsets, flags, versions := repository.NewFlagsetRepo(db), repository.NewFlagRepo(db), repository.NewFlagVersionRepo(db)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	id := "00000000-0000-0000-0000-000000000000"
+	// errOf and errOf2 keep only the error of a call.
+	errOf := func(_ any, err error) error { return err }
+	errOf2 := func(_, _ any, err error) error { return err }
+
+	tests := []struct {
+		name string
+		call func() error
+	}{
+		{"CompanyRepo.Create", func() error { return errOf(companies.Create(ctx, "x", "")) }},
+		{"CompanyRepo.CreateWithAdmin", func() error { return errOf2(companies.CreateWithAdmin(ctx, "x", "", id, false)) }},
+		{"CompanyRepo.GetByID", func() error { return errOf(companies.GetByID(ctx, id)) }},
+		{"CompanyRepo.First", func() error { return errOf(companies.First(ctx)) }},
+		{"CompanyRepo.List", func() error { return errOf(companies.List(ctx)) }},
+		{"CompanyRepo.Update", func() error { return errOf(companies.Update(ctx, id, nil, nil)) }},
+		{"CompanyRepo.Delete", func() error { return companies.Delete(ctx, id) }},
+		{"CompanyRepo.ListMembers", func() error { return errOf(companies.ListMembers(ctx, id)) }},
+		{"CompanyRepo.SetMember", func() error { return errOf2(companies.SetMember(ctx, id, id, model.CompanyRoleMember)) }},
+		{"CompanyRepo.RemoveMember", func() error { return errOf(companies.RemoveMember(ctx, id, id)) }},
+		{"CompanyRepo.Membership", func() error { return errOf(companies.Membership(ctx, id)) }},
+		{"CompanyRepo.SetRelayProxySecret", func() error { return errOf(companies.SetRelayProxySecret(ctx, id, "s", 0)) }},
+		{"CompanyRepo.RevokePreviousRelayProxySecret", func() error {
+			return companies.RevokePreviousRelayProxySecret(ctx, id)
+		}},
+		{"CompanyRepo.GetRelayProxySecret", func() error { return errOf(companies.GetRelayProxySecret(ctx, id)) }},
+		{"CompanyRepo.IDByRelayProxySecret", func() error { return errOf(companies.IDByRelayProxySecret(ctx, "s")) }},
+		{"TeamRepo.Create", func() error { return errOf(teams.Create(ctx, id, "x", "")) }},
+		{"TeamRepo.GetByID", func() error { return errOf(teams.GetByID(ctx, id)) }},
+		{"TeamRepo.List", func() error { return errOf(teams.List(ctx, id, false)) }},
+		{"TeamRepo.Update", func() error { return errOf(teams.Update(ctx, id, nil, nil)) }},
+		{"TeamRepo.GetRole", func() error { return errOf(teams.GetRole(ctx, id, id)) }},
+		{"TeamRepo.ListMembers", func() error { return errOf(teams.ListMembers(ctx, id)) }},
+		{"TeamRepo.SetMember", func() error { return errOf2(teams.SetMember(ctx, id, id, model.RoleViewer)) }},
+		{"TeamRepo.CreateWithAdmin", func() error { return errOf2(teams.CreateWithAdmin(ctx, id, "x", "", id)) }},
+		{"TeamRepo.Memberships", func() error { return errOf(teams.Memberships(ctx, id)) }},
+		{"FlagsetRepo.GetByID", func() error { return errOf(flagsets.GetByID(ctx, id)) }},
+		{"FlagsetRepo.ListByTeam", func() error { return errOf(flagsets.ListByTeam(ctx, id)) }},
+		{"FlagsetRepo.SoftDelete", func() error { return flagsets.SoftDelete(ctx, id) }},
+		{"FlagsetRepo.InsertAPIKey", func() error { return errOf(flagsets.InsertAPIKey(ctx, id, "ci", "k", id)) }},
+		{"FlagsetRepo.ListAPIKeys", func() error { return errOf(flagsets.ListAPIKeys(ctx, id)) }},
+		{"FlagsetRepo.ListForRelayProxy", func() error { return errOf(flagsets.ListForRelayProxy(ctx, id)) }},
+		{"FlagsetRepo.FlagsForRelayProxy", func() error { return errOf(flagsets.FlagsForRelayProxy(ctx, id, id)) }},
+		{"FlagsetRepo.GetNotifiers", func() error { return errOf(flagsets.GetNotifiers(ctx, id)) }},
+		{"FlagsetRepo.UpdateNotifiers", func() error { return flagsets.UpdateNotifiers(ctx, id, []model.Notifier{}) }},
+		{"FlagRepo.GetByID", func() error { return errOf(flags.GetByID(ctx, id)) }},
+		{"FlagRepo.ListByFlagset", func() error { return errOf2(flags.ListByFlagset(ctx, id, model.FlagFilters{})) }},
+		{"FlagRepo.ListByTeam", func() error { return errOf2(flags.ListByTeam(ctx, id, model.TeamFlagFilters{})) }},
+		{"FlagRepo.ListTeamOwners", func() error { return errOf(flags.ListTeamOwners(ctx, id)) }},
+		{"FlagRepo.ListTeamTags", func() error { return errOf(flags.ListTeamTags(ctx, id)) }},
+		{"FlagRepo.SoftDelete", func() error { return flags.SoftDelete(ctx, nil, id) }},
+		{"FlagRepo.SetDisabled", func() error { return flags.SetDisabled(ctx, nil, id, true, nil) }},
+		{"FlagRepo.TeamID", func() error { return errOf(flags.TeamID(ctx, id)) }},
+		{"FlagVersionRepo.GetByFlagAndNumber", func() error { return errOf(versions.GetByFlagAndNumber(ctx, id, 1)) }},
+		{"FlagVersionRepo.ListByFlag", func() error { return errOf2(versions.ListByFlag(ctx, id, 10, 0)) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.ErrorIs(t, tt.call(), context.Canceled)
 		})
 	}
 }
