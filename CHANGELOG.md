@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.0-beta.3](https://github.com/go-feature-flag/studio/compare/v0.1.0-beta.2...v0.1.0-beta.3) (2026-11-29)
+
+
+### 🐛 Bug Fixes
+
+* **release:** use a personal token for Docker Hub README sync ([#132](https://github.com/go-feature-flag/studio/issues/132)) ([ef2c752](https://github.com/go-feature-flag/studio/commit/ef2c752ca22a9d7d7294227404ad0b22135181c8))
+
 ## [0.1.0-beta.2](https://github.com/go-feature-flag/studio/compare/v0.1.0-beta.1...v0.1.0-beta.2) (2026-11-29)
 
 
