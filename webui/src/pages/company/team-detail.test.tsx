@@ -68,17 +68,11 @@ describe("TeamDetailPage", () => {
     });
   }
 
-  const titles = [
-    { name: "shows the team name", team: { name: "Platform" }, want: "Platform" },
-    { name: "falls back to a generic title while loading", team: undefined, want: "team.detail.title" },
-  ];
-  for (const tt of titles) {
-    it(tt.name, () => {
-      h.team = tt.team;
-      renderPage();
-      expect(screen.getByRole("heading", { name: tt.want })).toBeInTheDocument();
-    });
-  }
+  it("falls back to a generic title while loading", () => {
+    h.team = undefined;
+    renderPage();
+    expect(screen.getByRole("heading", { name: "team.detail.title" })).toBeInTheDocument();
+  });
 
   const sections = [
     { name: "details section shows only the details card", path: "/company/teams/t1", editable: true, want: "details:t1:true", hidden: "members:t1:true" },
@@ -113,9 +107,10 @@ describe("TeamDetailPage", () => {
     { name: "team member sees no company crumbs", admin: false },
   ];
   for (const tt of access) {
-    it(tt.name, () => {
+    it(`${tt.name} under the team name`, () => {
       h.companyAdmin = tt.admin;
       renderPage();
+      expect(screen.getByRole("heading", { name: "Platform" })).toBeInTheDocument();
       expect(screen.queryByRole("link", { name: "nav.company" }) !== null).toBe(tt.admin);
       expect(screen.queryByRole("link", { name: "nav.teams" }) !== null).toBe(tt.admin);
     });
