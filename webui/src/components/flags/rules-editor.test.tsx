@@ -53,32 +53,6 @@ function Harness({
   );
 }
 
-describe("RulesEditor keyword chips", () => {
-  it("labels the first rule IF, subsequent rules ELSE IF, and the default OTHERWISE/Fallback", () => {
-    const { getByText, queryAllByText } = render(
-      <RulesEditor
-        t={t}
-        variationNames={["on", "off"]}
-        rules={[makeRule("Rule 1"), makeRule("Rule 2")]}
-        setRules={() => {}}
-        defaultOutcome={newOutcome("off")}
-        setDefaultOutcome={() => {}}
-      />,
-    );
-
-    // First rule -> IF, second rule -> ELSE IF (only one of each).
-    expect(getByText("flag.wizard.if")).toBeTruthy();
-    expect(getByText("flag.wizard.elseIf")).toBeTruthy();
-
-    // Rules start collapsed, so no THEN chip is rendered yet.
-    expect(queryAllByText("flag.wizard.then")).toHaveLength(0);
-
-    // Default section -> OTHERWISE keyword + Fallback badge.
-    expect(getByText("flag.wizard.otherwise")).toBeTruthy();
-    expect(getByText("flag.wizard.fallbackBadge")).toBeTruthy();
-  });
-});
-
 describe("RulesEditor tips", () => {
   beforeEach(() => localStorage.clear());
   const editor = (showTips?: boolean) => (
@@ -97,19 +71,14 @@ describe("RulesEditor tips", () => {
     screen.queryAllByText("flag.detail.defaultRuleTips").length,
   ];
 
-  const tests = [
-    { name: "shows a tip in each card", showTips: true, want: [1, 1] },
-    { name: "hides the tips by default", showTips: undefined, want: [0, 0] },
-  ];
-  for (const tt of tests) {
-    it(tt.name, () => {
-      render(editor(tt.showTips));
-      expect(tips()).toEqual(tt.want);
-    });
-  }
+  it("hides the tips by default", () => {
+    render(editor());
+    expect(tips()).toEqual([0, 0]);
+  });
 
-  it("removes a tip on its own and keeps it hidden after a reload", () => {
+  it("shows a tip in each card, removes one on its own and keeps it hidden after a reload", () => {
     const { unmount } = render(editor(true));
+    expect(tips()).toEqual([1, 1]);
     fireEvent.click(screen.getAllByRole("button", { name: "common.hideTip" })[0]);
     // It fades out first and is removed once the animation ends.
     expect(tips()).toEqual([1, 1]);
@@ -134,6 +103,8 @@ describe("RulesEditor rule switch", () => {
     fireEvent.click(sw("beta"));
     expect(sw("beta")).not.toBeChecked();
     expect(sw("eu")).toBeChecked();
+    // Toggling a collapsed rule doesn't open it.
+    expect(nameInputs()).toHaveLength(0);
     expect(within(sw("beta").closest("label")!).getByText("flag.wizard.ruleOff")).toBeInTheDocument();
     const dimmed = () =>
       ["beta", "eu"].map((n) => edit(n).classList.contains("opacity-50"));
@@ -143,9 +114,10 @@ describe("RulesEditor rule switch", () => {
     expect(dimmed()).toEqual([false, false]);
   });
 
-  it("shows a rule loaded as off", () => {
-    render(<Harness initial={[makeRule("beta", { disable: true })]} />);
+  it("shows a rule loaded as off and labels a rule without a name by its position", () => {
+    render(<Harness initial={[makeRule("beta", { disable: true }), makeRule("")]} />);
     expect(sw("beta")).not.toBeChecked();
+    expect(sw("2")).toBeChecked();
   });
 
   it("can still be toggled when the flag is turned off", () => {
@@ -153,11 +125,6 @@ describe("RulesEditor rule switch", () => {
     expect(sw("beta")).toBeEnabled();
     fireEvent.click(sw("beta"));
     expect(sw("beta")).not.toBeChecked();
-  });
-
-  it("labels a rule without a name by its position", () => {
-    render(<Harness initial={[makeRule("beta"), makeRule("")]} />);
-    expect(sw("2")).toBeChecked();
   });
 
   for (const disable of [undefined, false]) {
@@ -278,7 +245,7 @@ describe("RulesEditor compact rows", () => {
     });
   }
 
-  it("starts collapsed with a one-line summary", () => {
+  it("starts collapsed with a one-line summary and IF / ELSE IF / OTHERWISE keyword chips", () => {
     render(
       <Harness
         initial={[
@@ -293,6 +260,15 @@ describe("RulesEditor compact rows", () => {
     expect(within(edit("beta")).getByTitle(/email ends with/)).toBeInTheDocument();
     expect(within(edit("empty")).getByText("flag.wizard.ruleNoCondition")).toBeInTheDocument();
     expect(within(edit("beta")).getByText("on")).toBeInTheDocument();
+
+    // First rule -> IF, second rule -> ELSE IF (only one of each); collapsed
+    // rules render no THEN chip yet.
+    expect(screen.getByText("flag.wizard.if")).toBeTruthy();
+    expect(screen.getByText("flag.wizard.elseIf")).toBeTruthy();
+    expect(screen.queryAllByText("flag.wizard.then")).toHaveLength(0);
+    // Default section -> OTHERWISE keyword + Fallback badge.
+    expect(screen.getByText("flag.wizard.otherwise")).toBeTruthy();
+    expect(screen.getByText("flag.wizard.fallbackBadge")).toBeTruthy();
   });
 
   it("opens one rule at a time and collapses it again", () => {
@@ -333,22 +309,17 @@ describe("RulesEditor compact rows", () => {
     expect(edit("beta")).toBeInTheDocument();
   });
 
-  it("forgets the open rule when it is removed", () => {
-    let rules: Rule[] = [];
-    render(<Harness initial={[makeRule("beta")]} onRules={(r) => (rules = r)} />);
-    fireEvent.click(edit("beta"));
-    fireEvent.click(screen.getByRole("button", { name: "common.remove" }));
-    expect(rules).toHaveLength(0);
-    expect(screen.queryByRole("button", { name: "flag.wizard.ruleDone" })).toBeNull();
-  });
-
-  it("keeps the open rule open when another rule is removed", () => {
+  it("keeps the open rule open when another is removed, and forgets it once it is removed", () => {
     let rules: Rule[] = [];
     render(<Harness initial={[makeRule("beta"), makeRule("eu")]} onRules={(r) => (rules = r)} />);
     fireEvent.click(edit("beta"));
     fireEvent.click(screen.getAllByRole("button", { name: "common.remove" })[1]);
     expect(rules.map((r) => r.name)).toEqual(["beta"]);
     expect(screen.getByDisplayValue("beta")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "common.remove" }));
+    expect(rules).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "flag.wizard.ruleDone" })).toBeNull();
   });
 
   it("edits an open rule's name and outcome", () => {
@@ -360,12 +331,6 @@ describe("RulesEditor compact rows", () => {
     const rule = screen.getByDisplayValue("gamma").closest<HTMLElement>("[data-slot=collapsible]")!;
     fireEvent.click(within(rule).getByText("flag.wizard.percentage"));
     expect(rules[0].outcome.mode).toBe("percentage");
-  });
-
-  it("toggles a collapsed rule without opening it", () => {
-    render(<Harness initial={[makeRule("beta")]} />);
-    fireEvent.click(screen.getByRole("switch", { name: "flag.wizard.ruleSwitch:beta" }));
-    expect(nameInputs()).toHaveLength(0);
   });
 
   const invalidCases: { name: string; rule: Partial<Rule>; want: string | null }[] = [
@@ -396,13 +361,12 @@ describe("RulesEditor compact rows", () => {
       expect(row.closest("[data-slot=collapsible]")!.classList.contains("border-destructive")).toBe(
         tt.want !== null,
       );
+      if (fix) {
+        // The warning's Fix action opens the rule, which hides the warning.
+        fireEvent.click(fix);
+        expect(nameInputs().length).toBeGreaterThan(0);
+        expect(screen.queryByRole("button", { name: /flag.wizard.ruleFix/ })).toBeNull();
+      }
     });
   }
-
-  it("opens the rule from the warning's Fix action", () => {
-    render(<Harness initial={[makeRule("beta", { query: { ...EMPTY_QUERY } })]} />);
-    fireEvent.click(screen.getByRole("button", { name: /flag.wizard.ruleFix/ }));
-    expect(screen.getByDisplayValue("beta")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /flag.wizard.ruleFix/ })).toBeNull();
-  });
 });

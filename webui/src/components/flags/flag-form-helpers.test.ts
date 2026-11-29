@@ -93,6 +93,22 @@ describe("ruleIssues", () => {
       want: [],
     },
     {
+      name: "nested incomplete ranges reported once alongside other missing values",
+      rule: {
+        query: {
+          combinator: "and",
+          rules: [
+            { field: "age", operator: "between", value: "10," },
+            { combinator: "or", rules: [
+              { field: "age", operator: "notBetween", value: ",20" },
+              { field: "email", operator: "=", value: undefined },
+            ] },
+          ],
+        },
+      },
+      want: ["range", "value"],
+    },
+    {
       name: "everything missing, in display order",
       rule: { name: "", query: { ...EMPTY_QUERY }, outcome: newOutcome("gone") },
       want: ["name", "condition", "outcome"],
@@ -136,20 +152,4 @@ describe("ruleIssues", () => {
       });
     }
   }
-
-  it("reports nested incomplete ranges once alongside other missing values", () => {
-    expect(ruleIssues({
-      ...base,
-      query: {
-        combinator: "and",
-        rules: [
-          { field: "age", operator: "between", value: "10," },
-          { combinator: "or", rules: [
-            { field: "age", operator: "notBetween", value: ",20" },
-            { field: "email", operator: "=", value: undefined },
-          ] },
-        ],
-      },
-    }, ["on", "off"])).toEqual(["range", "value"]);
-  });
 });

@@ -2,15 +2,12 @@ import { describe, expect, it } from "vitest";
 import { jsonDiff } from "./json-diff";
 
 describe("jsonDiff", () => {
-  it("marks every line as add when before is null (create)", () => {
-    const lines = jsonDiff(null, { name: "x" });
-    expect(lines.every((l) => l.kind === "add")).toBe(true);
-    expect(lines.some((l) => l.text.includes('"name"'))).toBe(true);
-  });
+  it("marks every line as add on create (before null) and del on delete (after null)", () => {
+    const created = jsonDiff(null, { name: "x" });
+    expect(created.every((l) => l.kind === "add")).toBe(true);
+    expect(created.some((l) => l.text.includes('"name"'))).toBe(true);
 
-  it("marks every line as del when after is null (delete)", () => {
-    const lines = jsonDiff({ name: "x" }, null);
-    expect(lines.every((l) => l.kind === "del")).toBe(true);
+    expect(jsonDiff({ name: "x" }, null).every((l) => l.kind === "del")).toBe(true);
   });
 
   it("keeps unchanged lines as context and flags the changed value", () => {

@@ -21,33 +21,38 @@ function renderControlled(initial: string[] = [], suggestions: string[] = []) {
 }
 
 describe("TagInput", () => {
-  it("adds a tag on Enter", () => {
-    const { onChange, input } = renderControlled([]);
-    fireEvent.change(input(), { target: { value: "beta" } });
-    fireEvent.keyDown(input(), { key: "Enter" });
-    expect(onChange).toHaveBeenCalledWith(["beta"]);
-  });
+  const commitTests: {
+    name: string;
+    initial: string[];
+    draft: string;
+    key: string;
+    want: string[] | null;
+    wantDraft?: string;
+  }[] = [
+    { name: "adds a trimmed tag on Enter", initial: [], draft: "  beta  ", key: "Enter", want: ["beta"] },
+    { name: "adds a tag on comma", initial: ["beta"], draft: "prod", key: ",", want: ["beta", "prod"] },
+    { name: "does not add a duplicate", initial: ["beta"], draft: "beta", key: "Enter", want: null },
+    {
+      name: "clears the draft without adding when a duplicate is committed with comma",
+      initial: ["beta"],
+      draft: "beta",
+      key: ",",
+      want: null,
+      wantDraft: "",
+    },
+    { name: "ignores a comma on a blank draft", initial: [], draft: "   ", key: ",", want: null },
+  ];
 
-  it("adds a tag on comma", () => {
-    const { onChange, input } = renderControlled(["beta"]);
-    fireEvent.change(input(), { target: { value: "prod" } });
-    fireEvent.keyDown(input(), { key: "," });
-    expect(onChange).toHaveBeenCalledWith(["beta", "prod"]);
-  });
-
-  it("does not add a duplicate", () => {
-    const { onChange, input } = renderControlled(["beta"]);
-    fireEvent.change(input(), { target: { value: "beta" } });
-    fireEvent.keyDown(input(), { key: "Enter" });
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it("trims whitespace before adding", () => {
-    const { onChange, input } = renderControlled([]);
-    fireEvent.change(input(), { target: { value: "  beta  " } });
-    fireEvent.keyDown(input(), { key: "Enter" });
-    expect(onChange).toHaveBeenCalledWith(["beta"]);
-  });
+  for (const tt of commitTests) {
+    it(tt.name, () => {
+      const { onChange, input } = renderControlled(tt.initial);
+      fireEvent.change(input(), { target: { value: tt.draft } });
+      fireEvent.keyDown(input(), { key: tt.key });
+      if (tt.want) expect(onChange).toHaveBeenCalledWith(tt.want);
+      else expect(onChange).not.toHaveBeenCalled();
+      if (tt.wantDraft !== undefined) expect(input().value).toBe(tt.wantDraft);
+    });
+  }
 
   it("removes the last tag on Backspace when the input is empty", () => {
     const { onChange, input } = renderControlled(["beta", "prod"]);
@@ -100,13 +105,6 @@ describe("TagInput", () => {
     });
   }
 
-  it("ignores a comma on a blank draft", () => {
-    const { onChange, input } = renderControlled([]);
-    fireEvent.change(input(), { target: { value: "   " } });
-    fireEvent.keyDown(input(), { key: "," });
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
   it("focuses the input when the tag area is clicked", () => {
     renderControlled(["beta"]);
     fireEvent.click(screen.getByText("beta"));
@@ -116,14 +114,6 @@ describe("TagInput", () => {
 
 describe("TagInput draft and dropdown lifecycle", () => {
   afterEach(() => vi.useRealTimers());
-
-  it("clears the draft without adding when a duplicate is committed with comma", () => {
-    const { onChange, input } = renderControlled(["beta"]);
-    fireEvent.change(input(), { target: { value: "beta" } });
-    fireEvent.keyDown(input(), { key: "," });
-    expect(onChange).not.toHaveBeenCalled();
-    expect(input().value).toBe("");
-  });
 
   const tests: {
     name: string;

@@ -55,68 +55,49 @@ const names = new Map<string, string>([
 ]);
 
 describe("selectRecentlyEditedFlags", () => {
-  it("keeps only flag edits (create/update/rollback)", () => {
-    const entries = [
-      entry("create", "f1"),
-      entry("update", "f2"),
-      entry("rollback", "f3"),
-      entry("update", "f6"),
-      entry("delete", "f4"),
-      // A flagset event carrying a flagId is not a flag edit.
-      entry("update", "f5", 0, "flagset"),
-    ];
-    expect(selectRecentlyEditedFlags(entries, names)).toEqual([
-      { id: "f1", name: "flag-one" },
-      { id: "f2", name: "flag-two" },
-      { id: "f3", name: "flag-three" },
-      { id: "f6", name: "flag-six" },
-    ]);
-  });
-
-  it("dedupes by flag keeping the first (newest) occurrence and preserves order", () => {
-    const entries = [
-      entry("update", "f2"),
-      entry("update", "f1"),
-      entry("update", "f2"), // older duplicate of f2, ignored
-      entry("create", "f1"), // older duplicate of f1, ignored
-    ];
-    expect(selectRecentlyEditedFlags(entries, names)).toEqual([
-      { id: "f2", name: "flag-two" },
-      { id: "f1", name: "flag-one" },
-    ]);
-  });
-
-  it("drops entries without a flagId and flags missing from the name map", () => {
-    const entries = [
-      entry("update", null),
-      entry("update", "unknown"),
-      entry("create", "f1"),
-    ];
-    expect(selectRecentlyEditedFlags(entries, names)).toEqual([
-      { id: "f1", name: "flag-one" },
-    ]);
-  });
-
-  it("caps the result at the limit", () => {
-    const entries = [
-      entry("update", "f1"),
-      entry("update", "f2"),
-      entry("update", "f3"),
-      entry("update", "f4"),
-      entry("update", "f5"),
-      entry("update", "f6"),
-    ];
-    const result = selectRecentlyEditedFlags(entries, names);
-    expect(result).toHaveLength(5);
-    expect(result.map((f) => f.id)).toEqual(["f1", "f2", "f3", "f4", "f5"]);
-  });
-
-  it("returns an empty array when there is no matching activity", () => {
-    expect(selectRecentlyEditedFlags([], names)).toEqual([]);
-    expect(
-      selectRecentlyEditedFlags([entry("delete", "f1")], names),
-    ).toEqual([]);
-  });
+  const tests: { name: string; entries: AuditEntry[]; want: string[] }[] = [
+    {
+      name: "keeps only flag edits (create/update/rollback)",
+      entries: [
+        entry("create", "f1"),
+        entry("update", "f2"),
+        entry("rollback", "f3"),
+        entry("update", "f6"),
+        entry("delete", "f4"),
+        // A flagset event carrying a flagId is not a flag edit.
+        entry("update", "f5", 0, "flagset"),
+      ],
+      want: ["f1", "f2", "f3", "f6"],
+    },
+    {
+      name: "dedupes by flag keeping the first (newest) occurrence and preserves order",
+      entries: [
+        entry("update", "f2"),
+        entry("update", "f1"),
+        entry("update", "f2"), // older duplicate of f2, ignored
+        entry("create", "f1"), // older duplicate of f1, ignored
+      ],
+      want: ["f2", "f1"],
+    },
+    {
+      name: "drops entries without a flagId and flags missing from the name map",
+      entries: [entry("update", null), entry("update", "unknown"), entry("create", "f1")],
+      want: ["f1"],
+    },
+    {
+      name: "caps the result at the limit",
+      entries: ["f1", "f2", "f3", "f4", "f5", "f6"].map((id) => entry("update", id)),
+      want: ["f1", "f2", "f3", "f4", "f5"],
+    },
+    { name: "returns an empty array without activity", entries: [], want: [] },
+  ];
+  for (const tt of tests) {
+    it(tt.name, () => {
+      expect(selectRecentlyEditedFlags(tt.entries, names)).toEqual(
+        tt.want.map((id) => ({ id, name: names.get(id) })),
+      );
+    });
+  }
 });
 
 describe("useInvalidateRecentlyEditedFlags", () => {

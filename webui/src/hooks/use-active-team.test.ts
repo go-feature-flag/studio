@@ -73,7 +73,7 @@ describe("useActiveTeam", () => {
     });
   }
 
-  it("setActiveTeamId persists, re-renders and invalidates access queries", () => {
+  it("setActiveTeamId persists, re-renders and invalidates access queries; another tab's pick syncs in", () => {
     state.membership = [team("t1"), team("t2")];
     const { result, invalidate } = setup();
 
@@ -85,16 +85,12 @@ describe("useActiveTeam", () => {
     act(() => result.current.setActiveTeamId(null));
     expect(localStorage.getItem("activeTeamId")).toBeNull();
     expect(result.current.activeTeamId).toBe("t1");
-  });
 
-  it("picks up changes made in another tab via the storage event", () => {
-    state.membership = [team("t1"), team("other-tab")];
-    const { result } = setup();
-    localStorage.setItem("activeTeamId", "other-tab");
+    localStorage.setItem("activeTeamId", "t2");
     act(() => {
       window.dispatchEvent(new Event("storage"));
     });
-    expect(result.current.activeTeamId).toBe("other-tab");
+    expect(result.current.activeTeamId).toBe("t2");
   });
 
   it("throws outside the provider", () => {

@@ -107,50 +107,19 @@ describe("Sidebar - Admin visibility", () => {
   // hiddenNames set in sidebar.tsx); super-admin actions are surfaced in the
   // user menu as "Manage companies" instead. So it stays hidden even for a
   // super admin.
-  it("hides Admin group from the sidebar nav even for super admin", () => {
-    mockUser.mockReturnValue({ isSuperAdmin: true });
-    mockCompany.mockReturnValue(null);
-    renderSidebar();
-    expect(screen.queryByText("Admin")).not.toBeInTheDocument();
-  });
-
-  it("hides Admin group for non-super admin", () => {
-    mockUser.mockReturnValue({ isSuperAdmin: false });
-    mockCompany.mockReturnValue({ role: "admin" });
-    renderSidebar();
-    expect(screen.queryByText("Admin")).not.toBeInTheDocument();
-  });
-
-  it("hides everything when no user is cached", () => {
-    mockUser.mockReturnValue(null);
-    mockCompany.mockReturnValue(null);
-    renderSidebar();
-    expect(screen.queryByText("Admin")).not.toBeInTheDocument();
-  });
-});
-
-describe("Sidebar - branding", () => {
-  beforeEach(() => {
-    mockUseMenu.mockReturnValue({ menuItems: [], selectedKey: undefined });
-    mockActive.mockReturnValue({
-      activeCompanyId: null,
-      setActiveCompanyId: vi.fn(),
-      isSuperAdmin: false,
-      source: "none",
+  const tests = [
+    { name: "even for super admin", user: { isSuperAdmin: true }, company: null },
+    { name: "for non-super admin", user: { isSuperAdmin: false }, company: { role: "admin" } },
+    { name: "when no user is cached", user: null, company: null },
+  ];
+  for (const tt of tests) {
+    it(`hides Admin group from the sidebar nav ${tt.name}`, () => {
+      mockUser.mockReturnValue(tt.user);
+      mockCompany.mockReturnValue(tt.company);
+      renderSidebar();
+      expect(screen.queryByText("Admin")).not.toBeInTheDocument();
     });
-    mockUser.mockReturnValue(null);
-    mockCompany.mockReturnValue(null);
-  });
-
-  it("shows the GO Feature Flag logo with its name on top", () => {
-    renderSidebar();
-    expect(screen.getByText("GO Feature Flag")).toBeInTheDocument();
-  });
-
-  it("links the logo to the home page", () => {
-    renderSidebar();
-    expect(screen.getByRole("link", { name: "GO Feature Flag" })).toHaveAttribute("href", "/");
-  });
+  }
 });
 
 describe("Sidebar - Create", () => {
@@ -207,6 +176,9 @@ describe("Sidebar - Home", () => {
       const link = screen.getByRole("link", { name: "Home" });
       expect(link).toHaveAttribute("href", "/");
       expect(link.querySelector(".font-semibold") !== null).toBe(tt.selected);
+      // The GO Feature Flag logo, with its name, links home too.
+      expect(screen.getByRole("link", { name: "GO Feature Flag" })).toHaveAttribute("href", "/");
+      expect(screen.getByText("GO Feature Flag")).toBeInTheDocument();
     });
   }
 });

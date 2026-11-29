@@ -98,14 +98,6 @@ describe("TeamMembersCard add member", () => {
     expect(h.mutate).not.toHaveBeenCalled();
   });
 
-  it("only offers company members not already in the team", async () => {
-    const user = userEvent.setup();
-    render(<TeamMembersCard teamId="t1" editable />);
-    await user.click(screen.getAllByRole("combobox")[0]);
-    expect(await screen.findByRole("option", { name: /bob@acme\.com/ })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /jane@acme\.com/ })).toBeNull();
-  });
-
   const tests = [
     { name: "success toasts and refetches", outcome: "success" as const, pick: "admin", wantRole: "admin" },
     { name: "error toasts the failure", outcome: "error" as const, pick: "admin", wantRole: "admin" },
@@ -118,6 +110,8 @@ describe("TeamMembersCard add member", () => {
       render(<TeamMembersCard teamId="t1" editable />);
       const picker = screen.getAllByRole("combobox")[0];
       await user.click(picker);
+      // Only company members not already in the team are offered.
+      expect(screen.queryByRole("option", { name: /jane@acme\.com/ })).toBeNull();
       await user.click(await screen.findByRole("option", { name: /bob@acme\.com/ }));
       if (tt.pick) {
         // Second combobox is the add form's role select.
@@ -154,6 +148,11 @@ describe("TeamMembersCard change role", () => {
       const user = userEvent.setup();
       render(<TeamMembersCard teamId="t1" editable />);
       // Comboboxes: member picker, add-form role, then Jane's row role.
+      // Picking the current role sends nothing.
+      await user.click(screen.getAllByRole("combobox")[2]);
+      await user.click(screen.getByRole("option", { name: "viewer" }));
+      expect(h.mutate).not.toHaveBeenCalled();
+
       await user.click(screen.getAllByRole("combobox")[2]);
       await user.click(screen.getByRole("option", { name: "admin" }));
 
@@ -170,27 +169,24 @@ describe("TeamMembersCard change role", () => {
       }
     });
   }
-
-  it("picking the current role sends nothing", async () => {
-    const user = userEvent.setup();
-    render(<TeamMembersCard teamId="t1" editable />);
-    await user.click(screen.getAllByRole("combobox")[2]);
-    await user.click(screen.getByRole("option", { name: "viewer" }));
-    expect(h.mutate).not.toHaveBeenCalled();
-  });
 });
 
 describe("TeamMembersCard remove member", () => {
   const tests = [
-    { name: "success toasts and refetches", outcome: "success" as const, pick: "admin", wantRole: "admin" },
-    { name: "error toasts the failure", outcome: "error" as const, pick: "admin", wantRole: "admin" },
-    { name: "submits the default editor role", outcome: "success" as const, pick: undefined, wantRole: "editor" },
+    { name: "success toasts and refetches", outcome: "success" as const },
+    { name: "error toasts the failure", outcome: "error" as const },
   ];
   for (const tt of tests) {
     it(tt.name, async () => {
       h.outcome = tt.outcome;
       const user = userEvent.setup();
       render(<TeamMembersCard teamId="t1" editable />);
+      // Cancel closes the dialog without calling the API.
+      await user.click(screen.getByRole("button", { name: "team.detail.removeAria" }));
+      await user.click(screen.getByRole("button", { name: "common.cancel" }));
+      expect(screen.queryByText("team.detail.removeTitle")).toBeNull();
+      expect(h.mutate).not.toHaveBeenCalled();
+
       await user.click(screen.getByRole("button", { name: "team.detail.removeAria" }));
       expect(screen.getByText("team.detail.removeTitle")).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "common.remove" }));
@@ -217,14 +213,5 @@ describe("TeamMembersCard remove member", () => {
     await user.click(screen.getByRole("button", { name: "common.remove" }));
     await user.click(screen.getByRole("button", { name: "team.detail.removeAria" }));
     expect(screen.getByRole("button", { name: "common.removing" })).toBeDisabled();
-  });
-
-  it("cancel closes the dialog without calling the API", async () => {
-    const user = userEvent.setup();
-    render(<TeamMembersCard teamId="t1" editable />);
-    await user.click(screen.getByRole("button", { name: "team.detail.removeAria" }));
-    await user.click(screen.getByRole("button", { name: "common.cancel" }));
-    expect(screen.queryByText("team.detail.removeTitle")).toBeNull();
-    expect(h.mutate).not.toHaveBeenCalled();
   });
 });

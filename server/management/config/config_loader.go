@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/pflag"
 )
 
-const EnvPrefix = "GOFF_MGMT_"
+const EnvPrefix = "GOFF_STUDIO_"
 
 func Load(flags *pflag.FlagSet) (*Config, error) {
 	k := koanf.New(".")
@@ -58,7 +58,7 @@ func Load(flags *pflag.FlagSet) (*Config, error) {
 	}
 
 	// koanf's default hooks plus string->slice, so comma-separated env values
-	// (GOFF_MGMT_AUTH_ADMINEMAILS=a@x,b@x) become lists instead of one element.
+	// (GOFF_STUDIO_AUTH_ADMINEMAILS=a@x,b@x) become lists instead of one element.
 	var out Config
 	if err := k.UnmarshalWithConf("", &out, koanf.UnmarshalConf{
 		Tag: "koanf",

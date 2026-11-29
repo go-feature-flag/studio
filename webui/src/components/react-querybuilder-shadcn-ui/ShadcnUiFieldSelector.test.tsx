@@ -39,7 +39,7 @@ beforeEach(() => localStorage.clear());
 
 describe("ShadcnUiFieldSelector trigger label", () => {
   const tests = [
-    { name: "known option label", over: { value: "email" }, want: "Email" },
+    { name: "known option label, disabled", over: { value: "email", disabled: true }, want: "Email" },
     { name: "unknown value verbatim", over: { value: "plan" }, want: "plan" },
     { name: "title when empty", over: { title: "Field" }, want: "Field" },
     { name: "default placeholder", over: {}, want: "Select attribute" },
@@ -48,13 +48,9 @@ describe("ShadcnUiFieldSelector trigger label", () => {
     it(tt.name, () => {
       setup(tt.over);
       expect(screen.getByRole("combobox")).toHaveTextContent(tt.want);
+      expect((screen.getByRole("combobox") as HTMLButtonElement).disabled).toBe("disabled" in tt.over);
     });
   }
-
-  it("honours disabled", () => {
-    setup({ disabled: true });
-    expect(screen.getByRole("combobox")).toBeDisabled();
-  });
 });
 
 describe("ShadcnUiFieldSelector menu", () => {
@@ -107,9 +103,11 @@ describe("ShadcnUiFieldSelector menu", () => {
     expect(getRememberedAttributes()).toEqual(["plan"]);
   });
 
-  it("refreshes remembered attributes on open", async () => {
+  it("shows the empty state with no options at all, then refreshes remembered attributes on open", async () => {
     setup({ options: [] });
-    expect(screen.getByRole("combobox")).toHaveTextContent("Select attribute");
+    await open();
+    expect(screen.getByText("No attribute found.")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
     localStorage.setItem(STORAGE_KEY, JSON.stringify(["country"]));
     await open();
     expect(screen.getByRole("option", { name: "country" })).toBeInTheDocument();
@@ -122,11 +120,5 @@ describe("ShadcnUiFieldSelector menu", () => {
     expect(screen.queryByRole("option")).toBeNull();
     expect(screen.getByRole("combobox")).toHaveAttribute("aria-expanded", "false");
     expect(handleOnChange).not.toHaveBeenCalled();
-  });
-
-  it("shows the empty state with no options at all", async () => {
-    setup({ options: [] });
-    await open();
-    expect(screen.getByText("No attribute found.")).toBeInTheDocument();
   });
 });

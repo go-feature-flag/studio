@@ -32,7 +32,7 @@ type ServerConfig struct {
 	// install holds a single company that every user joins on login.
 	MultiCompany bool `koanf:"multiCompany"`
 	// TrustedProxies lists the CIDR ranges of the reverse proxies in front of
-	// the server (GOFF_MGMT_SERVER_TRUSTEDPROXIES=10.0.0.0/8,172.16.0.0/12).
+	// the server (GOFF_STUDIO_SERVER_TRUSTEDPROXIES=10.0.0.0/8,172.16.0.0/12).
 	// When set, the client IP (rate limits, logs) is the nearest
 	// X-Forwarded-For hop outside these ranges; when empty, it is the socket
 	// address, which behind a proxy is the proxy's for every client.

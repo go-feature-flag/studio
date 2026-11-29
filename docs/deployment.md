@@ -23,12 +23,12 @@ Tags are the release version (`0.1.0-beta.1`) and `latest` for the last non-prer
 
 ```sh
 docker run -p 8080:8080 \
-  -e GOFF_MGMT_DB_URL='postgres://user:pass@db:5432/goff?sslmode=require' \
-  -e GOFF_MGMT_OIDC_ISSUER=https://idp.example.com/realms/goff \
-  -e GOFF_MGMT_OIDC_CLIENTID=goff-studio \
-  -e GOFF_MGMT_OIDC_CLIENTSECRET=... \
-  -e GOFF_MGMT_OIDC_REDIRECTURL=https://studio.example.com/auth/callback \
-  -e GOFF_MGMT_AUTH_JWTSECRET=... \
+  -e GOFF_STUDIO_DB_URL='postgres://user:pass@db:5432/goff?sslmode=require' \
+  -e GOFF_STUDIO_OIDC_ISSUER=https://idp.example.com/realms/goff \
+  -e GOFF_STUDIO_OIDC_CLIENTID=goff-studio \
+  -e GOFF_STUDIO_OIDC_CLIENTSECRET=... \
+  -e GOFF_STUDIO_OIDC_REDIRECTURL=https://studio.example.com/auth/callback \
+  -e GOFF_STUDIO_AUTH_JWTSECRET=... \
   ghcr.io/go-feature-flag/studio:latest
 ```
 
@@ -61,8 +61,8 @@ Settings are read from, in increasing priority:
 
 1. built-in defaults,
 2. a YAML file passed with `--config` (keys as in the table below, e.g. `auth.cookieSecure`),
-3. environment variables: `GOFF_MGMT_` + the key in upper case with `.` replaced by `_`
-   (`auth.cookieSecure` → `GOFF_MGMT_AUTH_COOKIESECURE`),
+3. environment variables: `GOFF_STUDIO_` + the key in upper case with `.` replaced by `_`
+   (`auth.cookieSecure` → `GOFF_STUDIO_AUTH_COOKIESECURE`),
 4. command-line flags (`--ui`, `--api`, `--server.port`, `--server.multicompany`, `--db.url`,
    `--log.level`).
 
@@ -109,7 +109,7 @@ environment variables from your secret store.
 
 ## Running the UI and the API separately
 
-By default one process serves both. `--ui` and `--api` (`GOFF_MGMT_UI`, `GOFF_MGMT_API`)
+By default one process serves both. `--ui` and `--api` (`GOFF_STUDIO_UI`, `GOFF_STUDIO_API`)
 split them, for example to scale the API on its own:
 
 | Flags | Serves |
@@ -135,7 +135,7 @@ To run migrations yourself (for example from a release job), set `db.migrate=fal
 `server/management/db/migrations` with the [goose](https://github.com/pressly/goose) CLI:
 
 ```sh
-goose -dir server/management/db/migrations postgres "$GOFF_MGMT_DB_URL" up
+goose -dir server/management/db/migrations postgres "$GOFF_STUDIO_DB_URL" up
 ```
 
 ## Behind a reverse proxy

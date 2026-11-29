@@ -28,6 +28,7 @@ describe("useFlagForm setVariations", () => {
     wantNames: string[];
     wantDefaultPct: Record<string, number>;
     wantRuleSingle: string;
+    wantValid: boolean;
   }[] = [
     {
       name: "updater fn that only edits a value leaves outcomes untouched",
@@ -36,6 +37,7 @@ describe("useFlagForm setVariations", () => {
       wantNames: ["on", "off"],
       wantDefaultPct: { on: 30, off: 70 },
       wantRuleSingle: "on",
+      wantValid: true,
     },
     {
       name: "rename migrates default weights and rule refs",
@@ -45,6 +47,7 @@ describe("useFlagForm setVariations", () => {
       wantNames: ["enabled", "off"],
       wantDefaultPct: { enabled: 30, off: 70 },
       wantRuleSingle: "enabled",
+      wantValid: true,
     },
     {
       name: "removal drops weights and clears rule refs",
@@ -53,6 +56,16 @@ describe("useFlagForm setVariations", () => {
       wantNames: ["off"],
       wantDefaultPct: { off: 70 },
       wantRuleSingle: "",
+      wantValid: false,
+    },
+    {
+      name: "a duplicate name is rejected",
+      update: (prev) => [...prev, { id: 999, name: "off", value: "false" }],
+      useUpdater: true,
+      wantNames: ["on", "off", "off"],
+      wantDefaultPct: { on: 30, off: 70 },
+      wantRuleSingle: "on",
+      wantValid: false,
     },
   ];
 
@@ -69,19 +82,9 @@ describe("useFlagForm setVariations", () => {
         tt.wantDefaultPct,
       );
       expect(result.current.rules[0].outcome.single).toBe(tt.wantRuleSingle);
+      expect(result.current.valid).toBe(tt.wantValid);
     });
   }
-
-  it("rejects duplicate or blank variation names", () => {
-    const { result } = renderForm();
-    act(() =>
-      result.current.setVariations((prev) => [
-        ...prev,
-        { id: 999, name: "off", value: "false" },
-      ]),
-    );
-    expect(result.current.valid).toBe(false);
-  });
 });
 
 describe("useFlagForm setRules", () => {
@@ -196,18 +199,14 @@ describe("useFlagForm keeps fields it does not edit", () => {
   };
   const stored = { ...payload, ...unmanaged } as FlagPayload;
 
-  it("saves them unchanged after an unrelated edit", () => {
+  it("is not dirty before any edit and saves them unchanged after an unrelated edit", () => {
     const { result } = renderForm(stored);
+    expect(result.current.isDirty).toBe(false);
     act(() => result.current.setDescription("new description"));
     expect(result.current.buildPayload()).toMatchObject({
       ...unmanaged,
       metadata: { description: "new description" },
     });
-  });
-
-  it("is not dirty before any edit", () => {
-    const { result } = renderForm(stored);
-    expect(result.current.isDirty).toBe(false);
   });
 
   it("never sends disable, which the server rejects in the payload", () => {

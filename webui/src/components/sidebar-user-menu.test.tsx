@@ -165,7 +165,7 @@ describe("SidebarUserMenu", () => {
     },
   ];
   for (const tt of menuTests) {
-    it(`menu for a ${tt.name}`, async () => {
+    it(`menu for a ${tt.name}, logging out from it`, async () => {
       Object.assign(state, {
         user: tt.user,
         company: tt.company ?? null,
@@ -182,15 +182,10 @@ describe("SidebarUserMenu", () => {
       for (const item of tt.absent) {
         expect(screen.queryByRole("menuitem", { name: item })).toBeNull();
       }
+      await userEvent.click(screen.getByRole("menuitem", { name: "header.logout" }));
+      expect(state.logout).toHaveBeenCalledOnce();
     });
   }
-
-  it("logs out from the menu", async () => {
-    renderMenu();
-    await userEvent.click(screen.getByRole("button"));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "header.logout" }));
-    expect(state.logout).toHaveBeenCalledOnce();
-  });
 
   it("shows the logging-out state", async () => {
     state.isLoggingOut = true;

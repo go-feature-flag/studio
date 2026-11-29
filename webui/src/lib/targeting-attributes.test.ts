@@ -22,23 +22,15 @@ afterEach(() => {
 });
 
 describe("targeting-attributes", () => {
-  it("returns [] when nothing is stored", () => {
+  it("returns [] when nothing is stored, and skips predefined attributes and empty values", () => {
     expect(getRememberedAttributes()).toEqual([]);
-  });
-
-  it("remembers a typed attribute (trimmed)", () => {
-    rememberAttribute("  plan  ");
-    expect(getRememberedAttributes()).toEqual(["plan"]);
-  });
-
-  it("skips predefined attributes and empty values", () => {
     rememberAttribute(PREDEFINED_ATTRIBUTES[0]);
     rememberAttribute("   ");
     expect(getRememberedAttributes()).toEqual([]);
   });
 
-  it("dedupes and orders most-recent-first", () => {
-    rememberAttribute("plan");
+  it("remembers typed attributes trimmed, deduped and most-recent-first", () => {
+    rememberAttribute("  plan  ");
     rememberAttribute("region");
     rememberAttribute("plan");
     expect(getRememberedAttributes()).toEqual(["plan", "region"]);

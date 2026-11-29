@@ -22,20 +22,8 @@ const percentageOutcome = (): Outcome => ({
   mode: "percentage",
 });
 
+// Edit mode showing the callout is covered by the percent sum cases below.
 describe("OutcomeEditor percentage Tips callout", () => {
-  it("shows the Tips callout in edit mode (default)", () => {
-    const { queryByText } = render(
-      <OutcomeEditor
-        t={t}
-        variationNames={variationNames}
-        outcome={percentageOutcome()}
-        onChange={() => {}}
-      />,
-    );
-
-    expect(queryByText("flag.wizard.percentTips")).not.toBeNull();
-  });
-
   it("hides the Tips callout in creation mode", () => {
     const { queryByText } = render(
       <OutcomeEditor
@@ -60,62 +48,46 @@ const progressiveOutcome = (prog: Partial<Outcome["prog"]> = {}): Outcome => ({
 });
 
 describe("OutcomeEditor progressive variation error state", () => {
-  it("marks an unselected variation select as aria-invalid", () => {
-    const { getAllByRole } = render(
-      <OutcomeEditor
-        t={t}
-        variationNames={variationNames}
-        outcome={progressiveOutcome()}
-        onChange={() => {}}
-      />,
-    );
+  const tests: {
+    name: string;
+    prog: Partial<Outcome["prog"]>;
+    wantInvalid: [string, string];
+  }[] = [
+    { name: "unselected variations", prog: {}, wantInvalid: ["true", "true"] },
+    {
+      name: "selected variations",
+      prog: { initialVariation: "on", endVariation: "off" },
+      wantInvalid: ["false", "false"],
+    },
+    // A stale ref (a variation that was renamed/deleted and is no longer in
+    // variationNames) is non-empty but invalid: outcomeValid gates saving on
+    // names.includes(...), so the error state must match that predicate, not a
+    // bare empty-string check.
+    {
+      name: "a stale variation ref",
+      prog: { initialVariation: "deleted", endVariation: "off" },
+      wantInvalid: ["true", "false"],
+    },
+  ];
 
-    // Progressive mode renders the initial and end variation triggers as the
-    // first two comboboxes, in DOM order: [0] initial, [1] end.
-    const [initial, end] = getAllByRole("combobox");
-    expect(initial).toHaveAttribute("aria-invalid", "true");
-    expect(end).toHaveAttribute("aria-invalid", "true");
-  });
+  for (const tt of tests) {
+    it(`aria-invalid for ${tt.name}`, () => {
+      const { getAllByRole } = render(
+        <OutcomeEditor
+          t={t}
+          variationNames={variationNames}
+          outcome={progressiveOutcome(tt.prog)}
+          onChange={() => {}}
+        />,
+      );
 
-  it("does not mark a selected variation select as aria-invalid", () => {
-    const { getAllByRole } = render(
-      <OutcomeEditor
-        t={t}
-        variationNames={variationNames}
-        outcome={progressiveOutcome({
-          initialVariation: "on",
-          endVariation: "off",
-        })}
-        onChange={() => {}}
-      />,
-    );
-
-    const [initial, end] = getAllByRole("combobox");
-    expect(initial).toHaveAttribute("aria-invalid", "false");
-    expect(end).toHaveAttribute("aria-invalid", "false");
-  });
-
-  // A stale ref (a variation that was renamed/deleted and is no longer in
-  // variationNames) is non-empty but invalid: outcomeValid gates saving on
-  // names.includes(...), so the error state must match that predicate, not a
-  // bare empty-string check.
-  it("marks a stale variation ref as aria-invalid", () => {
-    const { getAllByRole } = render(
-      <OutcomeEditor
-        t={t}
-        variationNames={variationNames}
-        outcome={progressiveOutcome({
-          initialVariation: "deleted",
-          endVariation: "off",
-        })}
-        onChange={() => {}}
-      />,
-    );
-
-    const [initial, end] = getAllByRole("combobox");
-    expect(initial).toHaveAttribute("aria-invalid", "true");
-    expect(end).toHaveAttribute("aria-invalid", "false");
-  });
+      // Progressive mode renders the initial and end variation triggers as the
+      // first two comboboxes, in DOM order: [0] initial, [1] end.
+      const [initial, end] = getAllByRole("combobox");
+      expect(initial).toHaveAttribute("aria-invalid", tt.wantInvalid[0]);
+      expect(end).toHaveAttribute("aria-invalid", tt.wantInvalid[1]);
+    });
+  }
 });
 
 describe("OutcomeEditor interactions", () => {
@@ -231,6 +203,8 @@ describe("OutcomeEditor interactions", () => {
       expect(
         screen.getByText("flag.wizard.percentSum").classList.contains("text-destructive"),
       ).toBe(tt.wantError);
+      // Edit mode (the default) shows the Tips callout.
+      expect(screen.queryByText("flag.wizard.percentTips")).not.toBeNull();
     });
   }
 });

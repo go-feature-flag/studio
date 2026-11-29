@@ -59,22 +59,14 @@ describe("copyToClipboard", () => {
     expect(execCommand).toHaveBeenCalledWith("copy");
   });
 
-  it("returns false when every strategy fails", async () => {
+  it("returns false when every strategy fails or the legacy copy throws", async () => {
     setClipboard(undefined);
-    const execCommand = vi.fn().mockReturnValue(false);
-    document.execCommand = execCommand as typeof document.execCommand;
+    document.execCommand = vi.fn().mockReturnValue(false) as typeof document.execCommand;
+    expect(await copyToClipboard("key")).toBe(false);
 
-    const ok = await copyToClipboard("key");
-
-    expect(ok).toBe(false);
-  });
-
-  it("returns false when the legacy copy throws", async () => {
-    setClipboard(undefined);
     document.execCommand = vi.fn(() => {
       throw new Error("blocked");
     }) as typeof document.execCommand;
-
     expect(await copyToClipboard("key")).toBe(false);
   });
 });

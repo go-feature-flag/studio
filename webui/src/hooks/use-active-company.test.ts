@@ -69,7 +69,7 @@ describe("useActiveCompany", () => {
     });
   }
 
-  it("setActiveCompanyId persists, re-renders and invalidates access queries", () => {
+  it("setActiveCompanyId persists, re-renders and invalidates access queries; another tab's pick syncs in", () => {
     state.isSuperAdmin = true;
     const { result, invalidate } = setup();
 
@@ -81,11 +81,7 @@ describe("useActiveCompany", () => {
     act(() => result.current.setActiveCompanyId(null));
     expect(localStorage.getItem("activeCompanyId")).toBeNull();
     expect(result.current.activeCompanyId).toBeNull();
-  });
 
-  it("picks up changes made in another tab via the storage event", () => {
-    state.isSuperAdmin = true;
-    const { result } = setup();
     localStorage.setItem("activeCompanyId", "other-tab");
     act(() => {
       window.dispatchEvent(new Event("storage"));

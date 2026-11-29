@@ -88,7 +88,7 @@ describe("CompanyRelayProxyCard", () => {
     expect(h.toastSuccess).toHaveBeenCalledWith("company.relayProxy.generated");
   });
 
-  it("rotates only after confirming, and keeps the dialog open until the request ends", async () => {
+  it("rotates only after confirming, keeps the dialog open until the request ends, and honours the grace period", async () => {
     render(<CompanyRelayProxyCard companyId={companyId} />);
     await userEvent.click(screen.getByRole("button", { name: "company.relayProxy.rotate" }));
     expect(h.mutate).not.toHaveBeenCalled();
@@ -107,13 +107,19 @@ describe("CompanyRelayProxyCard", () => {
     callbacks.onError(new Error("boom"));
     expect(h.toastError).toHaveBeenCalledWith("company.relayProxy.generateError", { description: "boom" });
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(h.refetch).not.toHaveBeenCalled();
+
+    // A rotation conflict means the secret state is stale: refresh it.
+    act(() => callbacks.onError(new HttpError("previous secret still valid", 409)));
+    expect(h.toastError).toHaveBeenCalledWith("company.relayProxy.generateError", {
+      description: "previous secret still valid",
+    });
+    expect(h.refetch).toHaveBeenCalledOnce();
 
     callbacks.onSuccess();
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-  });
 
-  it("rotates with the chosen grace period", async () => {
-    render(<CompanyRelayProxyCard companyId={companyId} />);
+    // A second rotation with a chosen grace period.
     await userEvent.click(screen.getByRole("button", { name: "company.relayProxy.rotate" }));
     await userEvent.click(screen.getByRole("combobox", { name: "company.relayProxy.keepPrevious" }));
     await userEvent.click(await screen.findByRole("option", { name: "company.relayProxy.keepOptions.week" }));
@@ -182,18 +188,6 @@ describe("CompanyRelayProxyCard", () => {
     expect(screen.getByRole("alertdialog")).toHaveTextContent("company.relayProxy.rotationBlocked");
     await userEvent.click(confirmButton("company.relayProxy.rotate"));
     expect(h.mutate).not.toHaveBeenCalled();
-  });
-
-  it("refreshes stale secret state after a rotation conflict", async () => {
-    render(<CompanyRelayProxyCard companyId={companyId} />);
-    await userEvent.click(screen.getByRole("button", { name: "company.relayProxy.rotate" }));
-    await userEvent.click(confirmButton("company.relayProxy.rotate"));
-    const [, callbacks] = lastMutate();
-    act(() => callbacks.onError(new HttpError("previous secret still valid", 409)));
-    expect(h.toastError).toHaveBeenCalledWith("company.relayProxy.generateError", {
-      description: "previous secret still valid",
-    });
-    expect(h.refetch).toHaveBeenCalledOnce();
   });
 
   it("does not mention an already expired previous secret", () => {
