@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -30,6 +31,8 @@ type Handlers struct {
 	Config     *handler.ConfigHandler
 	// WebUI is the built web UI; without an index.html the server is API-only.
 	WebUI fs.FS
+	// Ready reports whether the server can serve traffic (the database answers).
+	Ready func(context.Context) error
 }
 
 type Services struct {
@@ -99,9 +102,7 @@ func New(cfg config.Config, log *slog.Logger, h Handlers, s Services) *echo.Echo
 	e.Use(emw.BodyLimit(256 * 1024))
 	e.Use(emw.ContextTimeout(30 * time.Second))
 
-	e.GET("/health", func(c *echo.Context) error {
-		return c.JSON(200, model.APIResponse{Data: map[string]string{"status": "ok"}})
-	})
+	registerProbes(e, h.Ready)
 
 	if cfg.API {
 		registerAPIRoutes(e, cfg, h, s)
@@ -129,7 +130,7 @@ func apiHeaders(next echo.HandlerFunc) echo.HandlerFunc {
 }
 
 // registerAPIRoutes wires login, the session-authenticated API the web UI
-// calls and the relay proxy routes: everything but the UI and /health.
+// calls and the relay proxy routes: everything but the UI and the probes.
 func registerAPIRoutes(e *echo.Echo, cfg config.Config, h Handlers, s Services) {
 	// Login is the public surface and each callback costs an OAuth exchange.
 	// Keyed by RealIP: behind a reverse proxy, set server.trustedProxies or
@@ -216,4 +217,21 @@ func webuiOrigin(redirect string) string {
 		host = strings.TrimSuffix(host, ":443")
 	}
 	return u.Scheme + "://" + host
+}
+
+func registerProbes(e *echo.Echo, ready func(context.Context) error) {
+	e.GET("/health", func(c *echo.Context) error {
+		return c.JSON(200, model.APIResponse{Data: map[string]string{"status": "ok"}})
+	})
+	// Unlike /health (liveness), /ready fails while the database is down so the
+	// orchestrator stops routing traffic here instead of restarting the process.
+	e.GET("/ready", func(c *echo.Context) error {
+		ctx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Second)
+		defer cancel()
+		if err := ready(ctx); err != nil {
+			c.Logger().Warn("readiness check failed", "error", err)
+			return c.JSON(http.StatusServiceUnavailable, model.APIResponse{Message: "not ready"})
+		}
+		return c.JSON(http.StatusOK, model.APIResponse{Data: map[string]string{"status": "ok"}})
+	})
 }

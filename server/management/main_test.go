@@ -187,7 +187,7 @@ func setWebUI(t *testing.T, ui fs.FS) {
 	t.Cleanup(func() { webuiFS = prev })
 }
 
-// serveUntilHealthy runs the server on dbURL until /health answers, then
+// serveUntilHealthy runs the server on dbURL until /ready answers, then
 // stops it and checks it shut down cleanly.
 func serveUntilHealthy(t *testing.T, dbURL string) {
 	t.Helper()
@@ -197,7 +197,7 @@ func serveUntilHealthy(t *testing.T, dbURL string) {
 	go func() { done <- run(ctx, []string{"--db.url", dbURL, "--server.port", fmt.Sprint(port)}) }()
 
 	assert.EventuallyWithT(t, func(c *assert.CollectT) {
-		resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/health", port))
+		resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/ready", port))
 		if assert.NoError(c, err) {
 			_ = resp.Body.Close()
 			assert.Equal(c, http.StatusOK, resp.StatusCode)

@@ -99,7 +99,7 @@ func run(ctx context.Context, args []string) error {
 	srv := &http.Server{
 		Addr: addr,
 		Handler: otelhttp.NewHandler(e, "http.server",
-			otelhttp.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/health" })),
+			otelhttp.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/health" && r.URL.Path != "/ready" })),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -134,7 +134,9 @@ func newServer(ctx context.Context, cfg *config.Config, log *slog.Logger) (e *ec
 		if _, err := fs.Stat(webuiFS, "index.html"); err != nil {
 			return nil, nil, errors.New("ui: this binary has no embedded web UI (build it with make snapshot)")
 		}
-		return api.New(*cfg, log, api.Handlers{WebUI: webuiFS}, api.Services{}), func() {}, nil
+		// No database to wait for: once the UI is served, the server is ready.
+		ready := func(context.Context) error { return nil }
+		return api.New(*cfg, log, api.Handlers{WebUI: webuiFS, Ready: ready}, api.Services{}), func() {}, nil
 	}
 	db, err := repository.NewDB(ctx, cfg.DB)
 	if err != nil {
@@ -191,6 +193,7 @@ func newRouter(ctx context.Context, cfg *config.Config, log *slog.Logger, db *re
 			service.NewOnboardingService(companyRepo, userRepo, auditRepo, mono)),
 		Config: handler.NewConfigHandler(*cfg),
 		WebUI:  webuiFS,
+		Ready:  db.Pool.Ping,
 	}
 	services := api.Services{Auth: authSvc, Companies: companySvc, Teams: teamSvc, Flagsets: flagsetSvc, Flags: flagSvc}
 	return api.New(*cfg, log, handlers, services), nil
