@@ -1,0 +1,85 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# The only way to build Studio's binaries and images:
+#   make snapshot          local build, nothing published
+#   goreleaser release     from a tag workflow, publishes everything
+#
+# Publishing expects the workflow to log in first: ghcr.io with GITHUB_TOKEN
+# (also used to create the GitHub release), Docker Hub with the
+# DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets.
+version: 2
+
+project_name: goff-studio
+
+env:
+  - COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+
+before:
+  hooks:
+    # Needs Node 22. corepack runs the pnpm pinned in webui/package.json (packageManager).
+    - corepack enable
+    - sh -c 'cd webui && pnpm install --frozen-lockfile && pnpm build'
+    # go:embed can't reach outside the Go module: copy the UI next to the embed directive.
+    - sh -c 'find server/management/webui/dist -mindepth 1 ! -name .gitkeep -delete && cp -R webui/dist/. server/management/webui/dist/'
+
+builds:
+  - id: goff-studio
+    dir: server/management
+    binary: goff-studio
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^(docs|test|chore|ci)(\\(.+\\))?:"
+  groups:
+    - title: Features
+      regexp: "^feat(\\(.+\\))?!?:"
+      order: 0
+    - title: Bug fixes
+      regexp: "^fix(\\(.+\\))?!?:"
+      order: 1
+    - title: Others
+      order: 999
+
+dockers_v2:
+  - ids: [goff-studio]
+    images:
+      - ghcr.io/go-feature-flag/studio
+      - gofeatureflag/studio
+    tags:
+      - "{{ .Version }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    labels:
+      org.opencontainers.image.title: GO Feature Flag Studio
+      org.opencontainers.image.source: https://github.com/go-feature-flag/studio
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.created: "{{ .Date }}"
+      org.opencontainers.image.licenses: MIT
+
+release:
+  github:
+    owner: go-feature-flag
+    name: studio
+  prerelease: auto

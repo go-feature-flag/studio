@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -31,10 +32,14 @@ import (
 	"github.com/gofeatureflag/flag-management-system/server/management/repository"
 	"github.com/gofeatureflag/flag-management-system/server/management/service"
 	"github.com/gofeatureflag/flag-management-system/server/management/telemetry"
+	"github.com/gofeatureflag/flag-management-system/server/management/webui"
 	"github.com/labstack/echo/v5"
 	"github.com/spf13/pflag"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
+
+// webuiFS is the embedded web UI; a variable so tests can swap it.
+var webuiFS = webui.FS()
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -84,23 +89,11 @@ func run(ctx context.Context, args []string) error {
 		}
 	}()
 
-	db, err := repository.NewDB(ctx, cfg.DB)
+	e, closeDB, err := newServer(ctx, cfg, log)
 	if err != nil {
 		return err
 	}
-	defer db.Close()
-	if cfg.DB.Migrate {
-		n, err := migrations.Up(ctx, db.Pool)
-		if err != nil {
-			return fmt.Errorf("migrate: %w", err)
-		}
-		log.Info("database migrated", "applied", n)
-	}
-
-	e, err := newRouter(ctx, cfg, log, db)
-	if err != nil {
-		return err
-	}
+	defer closeDB()
 
 	addr := fmt.Sprintf(":%d", cfg.Server.Port)
 	srv := &http.Server{
@@ -131,6 +124,38 @@ func run(ctx context.Context, args []string) error {
 		}
 		return err
 	}
+}
+
+// newServer builds the router for cfg's mode. Only the API opens (and
+// migrates) the database; closeDB releases it.
+func newServer(ctx context.Context, cfg *config.Config, log *slog.Logger) (e *echo.Echo, closeDB func(), err error) {
+	if !cfg.API {
+		// Serving only /health would pass every probe while serving nothing.
+		if _, err := fs.Stat(webuiFS, "index.html"); err != nil {
+			return nil, nil, errors.New("ui: this binary has no embedded web UI (build it with make snapshot)")
+		}
+		return api.New(*cfg, log, api.Handlers{WebUI: webuiFS}, api.Services{}), func() {}, nil
+	}
+	db, err := repository.NewDB(ctx, cfg.DB)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() {
+		if err != nil {
+			db.Close()
+		}
+	}()
+	if cfg.DB.Migrate {
+		n, err := migrations.Up(ctx, db.Pool)
+		if err != nil {
+			return nil, nil, fmt.Errorf("migrate: %w", err)
+		}
+		log.Info("database migrated", "applied", n)
+	}
+	if e, err = newRouter(ctx, cfg, log, db); err != nil {
+		return nil, nil, err
+	}
+	return e, db.Close, nil
 }
 
 // newRouter wires every repository, service and handler on db into the API.
@@ -165,6 +190,7 @@ func newRouter(ctx context.Context, cfg *config.Config, log *slog.Logger, db *re
 		Onboarding: handler.NewOnboardingHandler(
 			service.NewOnboardingService(companyRepo, userRepo, auditRepo, mono)),
 		Config: handler.NewConfigHandler(*cfg),
+		WebUI:  webuiFS,
 	}
 	services := api.Services{Auth: authSvc, Companies: companySvc, Teams: teamSvc, Flagsets: flagsetSvc, Flags: flagSvc}
 	return api.New(*cfg, log, handlers, services), nil

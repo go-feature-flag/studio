@@ -399,6 +399,7 @@ func routesServer(t *testing.T) (*echo.Echo, *service.AuthService) {
 	issuer = idp.URL
 
 	cfg := config.Config{
+		API:    true,
 		Server: config.ServerConfig{MultiCompany: true},
 		OIDC:   config.OIDCConfig{Issuer: issuer, ClientID: "goff"},
 		Auth:   config.AuthConfig{JWTSecret: strings.Repeat("x", 32), SessionMaxAge: time.Hour, AdminEmails: []string{superAdmin + "@acme.test"}},

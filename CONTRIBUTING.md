@@ -21,7 +21,11 @@ make dev            # API stack + web UI (Ctrl-C stops both)
 make start-api-dev  # Postgres 18 + Keycloak, then the API on http://goff.local:8080
 make start-ui-dev   # web UI on http://goff.local:5173
 make stop-dev       # stop both and remove the containers (wipes the database)
+make dev-snapshot   # what ships: GoReleaser build with the UI embedded, on http://goff.local:8080
 ```
+
+`make dev-snapshot` rebuilds the UI and the binary on each start, with no hot reload; it needs
+[GoReleaser](https://goreleaser.com) v2 and Node 22. Stop it with `make stop-api-dev`.
 
 `make stop-api-dev` and `make stop-ui-dev` stop one side only.
 

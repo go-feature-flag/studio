@@ -44,21 +44,25 @@ func TestLoad(t *testing.T) {
 				"GOFF_MGMT_DB_URL":              "postgres://env/db",
 				"GOFF_MGMT_LOG_LEVEL":           "debug",
 				"GOFF_MGMT_SERVER_MULTICOMPANY": "true",
+				"GOFF_MGMT_UI":                  "false",
 			},
 			want: func(c *Config) {
 				c.Server.Port = 9090
 				c.DB.URL = "postgres://env/db"
 				c.Log.Level = "debug"
 				c.Server.MultiCompany = true
+				c.UI = false
 			},
 		},
 		{
 			name: "flags override defaults",
-			args: []string{"--server.port", "7000", "--db.url", "postgres://flag/db", "--server.multicompany"},
+			args: []string{"--server.port", "7000", "--db.url", "postgres://flag/db", "--server.multicompany",
+				"--ui=false", "--api=false"},
 			want: func(c *Config) {
 				c.Server.Port = 7000
 				c.DB.URL = "postgres://flag/db"
 				c.Server.MultiCompany = true
+				c.UI, c.API = false, false
 			},
 		},
 		{

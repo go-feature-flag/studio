@@ -25,6 +25,10 @@ _Nothing open._
 
 ## P3 — Nice to have or blocked
 
+- [ ] **[WebUI] Self-host the fonts.** `webui/index.html` loads Poppins and JetBrains Mono from Google Fonts, so every page view sends the user's IP to Google (a GDPR complaint in the EU) and an air-gapped install renders fallback fonts. The server's CSP (`api/webui.go`) allows `fonts.googleapis.com` and `fonts.gstatic.com` only for this. Bundle them with `@fontsource/poppins` and `@fontsource/jetbrains-mono`, then drop both hosts from the CSP.
+- [ ] **[WebUI] Remove Refine's leftover meta tags.** `webui/index.html` still has the `og:image`/`twitter:image` meta pointing at `refine.dev/img/refine_social.png` and the template comment mentioning `npm dev`/`yarn start`; link previews of a Studio URL show Refine's image. Replace them with a Studio image or delete them.
+- [ ] **[CI] Pin the actions in `webui.yml` by commit hash.** `actions/checkout@v7`, `pnpm/action-setup@v6`, `setup-node@v7` and `codecov-action@v7` use mutable tags, unlike `server.yml` and `ci.yml`. A retagged action would run in CI with the Codecov token. Pin them like the other workflows.
+
 - [ ] **[Server] Feed the parts of the home dashboard the API can't serve yet.** `webui/src/pages/home/` ships a frontend-only v1 that leaves out several things from the design:
   - **Summary endpoint.** Totals and stale counts come from the first 200 flags (`?pageSize=200`), so they are wrong for bigger teams. Each running rollout also costs one `GET /flags/:id` to read its dates. Add `GET /teams/:id/dashboard` returning counts, the rollout windows and the number of distinct actors over 7 days (the "by N people" line).
   - **Stale flags.** The 30-day rule needs a "distribution last changed" timestamp, because `updatedAt` also moves on enable/disable.

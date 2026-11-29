@@ -11,6 +11,8 @@ Work in progress; APIs and data model can change freely, no backward-compat shim
 
 ## Commands (run from repo root)
 - `make build` · `make vet` · `make test` (writes `<module>/coverage.out`) · `make lint` · `make tidy`
+- `make snapshot`: GoReleaser (`.goreleaser.yaml`) builds the binaries and images with the web UI embedded
+  (`server/management/webui/dist/`, gitignored except the placeholder). `make build` stays UI-free.
 - New Go module → add it to `ALL_GO_MOD_DIRS` in the `Makefile`.
 - CI (`.github/workflows/server.yml`) runs vet, build, test, lint; all must pass.
 

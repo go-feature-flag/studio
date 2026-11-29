@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/gofeatureflag/flag-management-system/server/management/config"
@@ -97,6 +99,8 @@ func TestRun(t *testing.T) {
 		{name: "unknown flag", args: []string{"--nope"}, wantErr: "unknown flag: --nope"},
 		{name: "missing config file", args: []string{"--config", "/does/not/exist.yaml"}, wantErr: "load config file"},
 		{name: "invalid config", issuer: issuer, wantErr: "db.url is required"},
+		{name: "nothing to serve", issuer: issuer, args: []string{"--ui=false", "--api=false"},
+			wantErr: "ui and api are both false"},
 		{name: "unreachable db", issuer: issuer, args: []string{"--db.url", "postgres://x:x@127.0.0.1:1/x"},
 			wantErr: "ping db"},
 		{name: "unreachable issuer", issuer: "http://127.0.0.1:1", args: []string{"--db.url", dbURL},
@@ -117,6 +121,19 @@ func TestRun(t *testing.T) {
 	t.Run("serves until cancelled", func(t *testing.T) {
 		t.Setenv("GOFF_MGMT_OIDC_ISSUER", issuer)
 		serveUntilHealthy(t, dbURL)
+	})
+
+	// No database or IdP is reachable: a UI-only process must not need them.
+	t.Run("UI only", func(t *testing.T) {
+		t.Setenv("GOFF_MGMT_OIDC_ISSUER", "http://127.0.0.1:1")
+		t.Setenv("GOFF_MGMT_API", "false")
+		const unreachableDB = "postgres://x:x@127.0.0.1:1/x"
+		setWebUI(t, fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}})
+		serveUntilHealthy(t, unreachableDB)
+
+		setWebUI(t, fstest.MapFS{})
+		err := run(t.Context(), []string{"--db.url", unreachableDB, "--server.port", fmt.Sprint(freePort(t))})
+		assert.EqualError(t, err, "ui: this binary has no embedded web UI (build it with make snapshot)")
 	})
 
 	t.Run("failed migration stops startup", func(t *testing.T) {
@@ -160,6 +177,14 @@ func TestRun(t *testing.T) {
 		err = run(t.Context(), []string{"--db.url", dbURL, "--server.port", fmt.Sprint(port)})
 		assert.ErrorContains(t, err, "address already in use")
 	})
+}
+
+// setWebUI swaps the embedded web UI for the rest of the test.
+func setWebUI(t *testing.T, ui fs.FS) {
+	t.Helper()
+	prev := webuiFS
+	webuiFS = ui
+	t.Cleanup(func() { webuiFS = prev })
 }
 
 // serveUntilHealthy runs the server on dbURL until /health answers, then

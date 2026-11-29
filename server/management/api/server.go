@@ -1,6 +1,7 @@
 package api
 
 import (
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -27,6 +28,8 @@ type Handlers struct {
 	Audit      *handler.AuditHandler
 	Onboarding *handler.OnboardingHandler
 	Config     *handler.ConfigHandler
+	// WebUI is the built web UI; without an index.html the server is API-only.
+	WebUI fs.FS
 }
 
 type Services struct {
@@ -100,19 +103,34 @@ func New(cfg config.Config, log *slog.Logger, h Handlers, s Services) *echo.Echo
 		return c.JSON(200, model.APIResponse{Data: map[string]string{"status": "ok"}})
 	})
 
-	// Authenticated and auth responses must not be cached: they carry API keys,
-	// session cookies, or (the callback URL) the one-time code. They are JSON
-	// or redirects, so a CSP that loads nothing costs nothing (kept off
-	// /swagger/*, which needs scripts).
-	apiHeaders := func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c *echo.Context) error {
-			h := c.Response().Header()
-			h.Set(echo.HeaderCacheControl, "no-store")
-			h.Set(echo.HeaderContentSecurityPolicy, "default-src 'none'; frame-ancestors 'none'")
-			return next(c)
-		}
+	if cfg.API {
+		registerAPIRoutes(e, cfg, h, s)
+	}
+	// A not-found route, not GET /*: other methods on unknown paths keep their
+	// 404 instead of a 405, and the groups' own 404s (e.g. /api/v1/*) win.
+	if ui := webuiHandler(h.WebUI); cfg.UI && ui != nil {
+		e.RouteNotFound("/*", ui)
 	}
 
+	return e
+}
+
+// Authenticated and auth responses must not be cached: they carry API keys,
+// session cookies, or (the callback URL) the one-time code. They are JSON
+// or redirects, so a CSP that loads nothing costs nothing (kept off
+// /swagger/*, which needs scripts).
+func apiHeaders(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		h := c.Response().Header()
+		h.Set(echo.HeaderCacheControl, "no-store")
+		h.Set(echo.HeaderContentSecurityPolicy, "default-src 'none'; frame-ancestors 'none'")
+		return next(c)
+	}
+}
+
+// registerAPIRoutes wires login, the session-authenticated API the web UI
+// calls and the relay proxy routes: everything but the UI and /health.
+func registerAPIRoutes(e *echo.Echo, cfg config.Config, h Handlers, s Services) {
 	// Login is the public surface and each callback costs an OAuth exchange.
 	// Keyed by RealIP: behind a reverse proxy, set server.trustedProxies or
 	// every client shares the proxy's IP and this becomes a global 5 req/s limit.
@@ -151,8 +169,6 @@ func New(cfg config.Config, log *slog.Logger, h Handlers, s Services) *echo.Echo
 	registerFlagRoutes(api, h, s)
 	registerVersionRoutes(api, h, s)
 	api.GET("/audit", h.Audit.List)
-
-	return e
 }
 
 // Both client IPs and generated retriever URLs must use the configured proxy

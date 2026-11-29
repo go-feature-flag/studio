@@ -98,6 +98,8 @@ func splitList(from, to reflect.Type, data any) (any, error) {
 // resolve non-deterministically.
 func structToMap(c Config) map[string]any {
 	return map[string]any{
+		"ui":                     c.UI,
+		"api":                    c.API,
 		"server.port":            c.Server.Port,
 		"server.shutdowntimeout": c.Server.ShutdownTimeout,
 		"server.enableswagger":   c.Server.EnableSwagger,
@@ -119,6 +121,8 @@ func RegisterFlags(fs *pflag.FlagSet) {
 	fs.String("config", "", "Path to YAML config file")
 	fs.Int("server.port", 0, "HTTP server port")
 	fs.Bool("server.multicompany", false, "Enable multi-company mode (default: mono company)")
+	fs.Bool("ui", true, "Serve the web UI")
+	fs.Bool("api", true, "Serve the API (needs the database and the OIDC settings)")
 	fs.String("db.url", "", "PostgreSQL DSN")
 	fs.String("log.level", "", "Log level (debug|info|warn|error)")
 }

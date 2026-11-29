@@ -11,6 +11,12 @@ import (
 // unit (30s, 5m, 1h): a bare number would be nanoseconds, which Validate
 // rejects.
 type Config struct {
+	// UI serves the embedded web UI. Without API, a reverse proxy must route
+	// /api and /auth on the same origin to a process that serves them.
+	UI bool `koanf:"ui"`
+	// API serves login, the API and the relay proxy routes. Only an API
+	// process needs the database and the OIDC and session settings.
+	API    bool         `koanf:"api"`
 	Server ServerConfig `koanf:"server"`
 	DB     DBConfig     `koanf:"db"`
 	OIDC   OIDCConfig   `koanf:"oidc"`
@@ -93,6 +99,8 @@ type LogConfig struct {
 
 func Default() Config {
 	return Config{
+		UI:  true,
+		API: true,
 		Server: ServerConfig{
 			Port:            8080,
 			ShutdownTimeout: 15 * time.Second,

@@ -9,12 +9,15 @@ WHITE  := $(shell tput -Txterm setaf 7)
 CYAN   := $(shell tput -Txterm setaf 6)
 RESET  := $(shell tput -Txterm sgr0)
 
-.PHONY: all build clean tidy vet test lint help dev dev-hosts start-api-dev start-ui-dev stop-dev stop-api-dev stop-ui-dev
+.PHONY: all build snapshot clean tidy vet test lint help dev dev-snapshot dev-hosts start-api-dev start-ui-dev stop-dev stop-api-dev stop-ui-dev
 
 all: help
 ## Build:
 build: ## Build all the modules of the project
 	@$(foreach module, $(ALL_GO_MOD_DIRS), (echo "→ Building $(module)"; cd $(module) && CGO_ENABLED=0 $(GOCMD) build ./...) &&) true
+
+snapshot: ## Build the binaries and images with the web UI (GoReleaser, nothing published)
+	goreleaser release --snapshot --clean
 
 clean: ## Remove build related files
 	-rm -fr ./bin
@@ -40,6 +43,13 @@ lint: ## Use golangci-lint on all the modules of the project
 ## Dev:
 dev: ## Start the API stack and the UI (Ctrl-C stops both)
 	@$(MAKE) -j2 start-api-dev start-ui-dev
+
+# Built before dev.sh starts the containers, so a failed build leaves none running.
+# The UI is on the API's origin: login must land back on it, not on Vite's :5173.
+dev-snapshot: dev-hosts ## Build with GoReleaser (UI embedded) and run it with Postgres + Keycloak on goff.local:8080
+	mkdir -p server/management/out
+	goreleaser build --snapshot --clean --single-target --output server/management/out/goff-studio
+	GOFF_MGMT_AUTH_POSTLOGINREDIRECT=/ ./server/management/scripts/dev.sh --binary=out/goff-studio
 
 start-api-dev: dev-hosts ## Start Postgres + Keycloak and the API (no seed data)
 	./server/management/scripts/dev.sh

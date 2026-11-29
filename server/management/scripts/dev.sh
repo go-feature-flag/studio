@@ -12,6 +12,7 @@
 #   --no-migrate      start without applying migrations (GOFF_MGMT_DB_MIGRATE=false)
 #   --rebuild-infra   docker compose down -v before bringing infra up
 #   --build           build a binary to ./out/management instead of `go run`
+#   --binary=PATH     run an already built binary instead (make dev-snapshot)
 #
 # Requires: docker, curl, go.
 set -euo pipefail
@@ -25,14 +26,16 @@ RUN_INFRA=1
 RUN_MIGRATE=1
 REBUILD_INFRA=0
 BUILD_ONLY=0
+BINARY=""
 for arg in "$@"; do
   case "$arg" in
     --no-infra)      RUN_INFRA=0 ;;
     --no-migrate)    RUN_MIGRATE=0 ;;
     --rebuild-infra) REBUILD_INFRA=1 ;;
     --build)         BUILD_ONLY=1 ;;
+    --binary=*)      BINARY="${arg#*=}" ;;
     -h|--help)
-      sed -n '2,16s/^# \{0,1\}//p' "${SCRIPT_DIR}/dev.sh"
+      sed -n '2,17s/^# \{0,1\}//p' "${SCRIPT_DIR}/dev.sh"
       exit 0
       ;;
     *) echo "Unknown flag: $arg" >&2; exit 2 ;;
@@ -108,6 +111,9 @@ echo "    Swagger:  http://goff.local:${GOFF_MGMT_SERVER_PORT:-8080}/swagger/ind
 echo "    Login:    http://goff.local:${GOFF_MGMT_SERVER_PORT:-8080}/auth/login"
 echo
 
+if [ -n "$BINARY" ]; then
+  exec "$BINARY"
+fi
 if [ "$BUILD_ONLY" = "1" ]; then
   mkdir -p out
   go build -o out/management .

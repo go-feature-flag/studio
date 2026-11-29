@@ -1,7 +1,7 @@
 # Deploying the management API
 
 GO Feature Flag Studio is a work in progress: this guide covers the management API
-(`server/management`) as it is today. There is no release image yet.
+(`server/management`) and the web UI it serves, as they are today.
 
 ## Requirements
 
@@ -12,13 +12,42 @@ GO Feature Flag Studio is a work in progress: this guide covers the management A
 - **HTTPS in front of the server** (a reverse proxy or load balancer). Session cookies are
   `Secure` by default.
 
+## Run the image
+
+The image holds one binary that serves both the API and the web UI. It is published to:
+
+- `ghcr.io/go-feature-flag/studio`
+- `gofeatureflag/studio` (Docker Hub)
+
+Tags are the release version (`0.1.0-beta.1`) and `latest` for the last non-prerelease.
+
+```sh
+docker run -p 8080:8080 \
+  -e GOFF_MGMT_DB_URL='postgres://user:pass@db:5432/goff?sslmode=require' \
+  -e GOFF_MGMT_OIDC_ISSUER=https://idp.example.com/realms/goff \
+  -e GOFF_MGMT_OIDC_CLIENTID=goff-studio \
+  -e GOFF_MGMT_OIDC_CLIENTSECRET=... \
+  -e GOFF_MGMT_OIDC_REDIRECTURL=https://studio.example.com/auth/callback \
+  -e GOFF_MGMT_AUTH_JWTSECRET=... \
+  ghcr.io/go-feature-flag/studio:latest
+```
+
+Every other setting from [Configuration](#configuration) works the same way. The UI is
+served on the same origin as the API, so keep `auth.postLoginRedirect` at its default `/`
+and leave `auth.cookieDomain` empty: no CORS to configure, and the session cookie gets the
+`__Host-` prefix.
+
 ## Build and run
 
 ```sh
 cd server/management
-go build -o goff-management .
-./goff-management --config /etc/goff/management.yaml
+go build -o goff-studio .
+./goff-studio --config /etc/goff/management.yaml
 ```
+
+A plain `go build` serves the API only: the web UI is embedded by the release build. For
+the full binaries and a local image, run `make snapshot` from the repository root (needs
+[GoReleaser](https://goreleaser.com) v2, Node 22 and Docker with Buildx); nothing is published.
 
 The server listens on `server.port` (8080 by default) and answers `GET /health` without a
 session, for liveness and readiness probes. It stops gracefully on `SIGTERM`, waiting up to
@@ -32,7 +61,8 @@ Settings are read from, in increasing priority:
 2. a YAML file passed with `--config` (keys as in the table below, e.g. `auth.cookieSecure`),
 3. environment variables: `GOFF_MGMT_` + the key in upper case with `.` replaced by `_`
    (`auth.cookieSecure` → `GOFF_MGMT_AUTH_COOKIESECURE`),
-4. command-line flags (`--server.port`, `--server.multicompany`, `--db.url`, `--log.level`).
+4. command-line flags (`--ui`, `--api`, `--server.port`, `--server.multicompany`, `--db.url`,
+   `--log.level`).
 
 A few rules apply to every source:
 
@@ -47,6 +77,8 @@ The server validates the whole configuration at startup and reports every proble
 
 | Key | Default | Notes |
 |---|---|---|
+| `ui` | `true` | Serves the web UI. See [Running the UI and the API separately](#running-the-ui-and-the-api-separately). |
+| `api` | `true` | Serves login, the API and the relay proxy routes. The `db.*`, `oidc.*` and `auth.*` settings are only needed when on. |
 | `server.port` | `8080` | |
 | `server.shutdownTimeout` | `15s` | |
 | `server.enableSwagger` | `false` | Serves `/swagger/index.html`; still requires a session. |
@@ -72,6 +104,24 @@ The server validates the whole configuration at startup and reports every proble
 
 Keep `db.url`, `oidc.clientSecret` and `auth.jwtSecret` out of the YAML file: pass them as
 environment variables from your secret store.
+
+## Running the UI and the API separately
+
+By default one process serves both. `--ui` and `--api` (`GOFF_MGMT_UI`, `GOFF_MGMT_API`)
+split them, for example to scale the API on its own:
+
+| Flags | Serves |
+|---|---|
+| `--ui=true --api=true` (default) | the web UI and the API |
+| `--ui=false --api=true` | the API only: login, `/api/v1/*` and the relay proxy routes |
+| `--ui=true --api=false` | the web UI only |
+| `--ui=false --api=false` | nothing: refused at startup |
+
+Every process answers `GET /health`. A UI-only process needs no database, OIDC or session
+settings, and refuses to start if the binary was built without the web UI (`go build`). The web
+UI calls the API on its own origin, so put both behind one host and route `/api/` and `/auth/`
+to the API processes and everything else to the UI processes. `auth.postLoginRedirect` then
+stays `/`.
 
 ## Database migrations
 

@@ -23,9 +23,11 @@ import (
 
 const platformWebui = "http://goff.local:5173"
 
-// platformServer builds the real router. Only the handlers these tests reach
-// are wired; the rest are bound as nil method values and never called.
+// platformServer builds the real router with the API. Only the handlers
+// these tests reach are wired; the rest are bound as nil method values and
+// never called.
 func platformServer(cfg config.Config) *echo.Echo {
+	cfg.API = true
 	h := api.Handlers{Auth: handler.NewAuthHandler(cfg, nil, nil, nil, nil), Config: handler.NewConfigHandler(cfg)}
 	return api.New(cfg, slog.New(slog.DiscardHandler), h, api.Services{})
 }
