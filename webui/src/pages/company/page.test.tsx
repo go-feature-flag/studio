@@ -67,11 +67,6 @@ describe("CompanyPage", () => {
     expect(screen.getByText("home")).toBeInTheDocument();
   });
 
-  it("titles the page with the company name", () => {
-    renderPage();
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Acme");
-  });
-
   it("shows a placeholder title while the company loads", () => {
     h.company = undefined;
     renderPage();
@@ -96,11 +91,19 @@ describe("CompanyPage", () => {
     { name: "default section shows details", section: undefined, want: "details:c1" },
     { name: "members section", section: "members" as const, want: "members:c1" },
     { name: "teams section", section: "teams" as const, want: "teams:c1" },
+    { name: "relay proxy section", section: "relayProxy" as const, want: "relay:c1" },
   ];
   for (const tt of sections) {
-    it(tt.name, () => {
+    it(`${tt.name}, titled with the company name and marked in the nav`, () => {
       renderPage(tt.section);
       expect(screen.getByText(tt.want)).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Acme");
+      const current = tt.section ?? "details";
+      for (const s of ["details", "members", "teams", "relayProxy"]) {
+        const button = screen.getByRole("button", { name: new RegExp(`^nav\\.${s}`) });
+        if (s === current) expect(button).toHaveAttribute("aria-current", "page");
+        else expect(button).not.toHaveAttribute("aria-current");
+      }
     });
   }
 
@@ -108,6 +111,7 @@ describe("CompanyPage", () => {
     { name: "members nav opens members", button: /^nav\.members/, want: /^\/company\/members$/ },
     { name: "teams nav opens teams", button: /^nav\.teams/, want: /^\/company\/teams$/ },
     { name: "details nav opens details", button: /^nav\.details/, want: /^\/company$/ },
+    { name: "relay proxy nav opens relay proxy", button: /^nav\.relayProxy/, want: /^\/company\/relay-proxy$/ },
   ];
   for (const tt of nav) {
     it(tt.name, async () => {
@@ -117,22 +121,4 @@ describe("CompanyPage", () => {
       expect(screen.getByRole("status")).toHaveTextContent(tt.want);
     });
   }
-
-  it("marks the current section in the nav", () => {
-    renderPage("teams");
-    expect(screen.getByRole("button", { name: /^nav\.teams/ })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("button", { name: /^nav\.details/ })).not.toHaveAttribute("aria-current");
-  });
-
-  it("relay proxy section shows the relay proxy card", () => {
-    renderPage("relayProxy");
-    expect(screen.getByText("relay:c1")).toBeInTheDocument();
-  });
-
-  it("relay proxy nav opens the relay proxy section", async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await user.click(screen.getByRole("button", { name: "nav.relayProxy" }));
-    expect(screen.getByRole("status")).toHaveTextContent("/company/relay-proxy");
-  });
 });
