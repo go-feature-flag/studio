@@ -15,9 +15,11 @@ Relay proxies (v1.59.0 or later) load their flagsets straight from Studio.
 
 ## Tags
 
-- `<version>` (e.g. `0.1.0-beta.1`): a release, see the
+<!-- x-release-please-start-version -->
+- `0.1.0-beta.3`: pin a specific version, see all old versions in
   [releases](https://github.com/go-feature-flag/studio/releases).
 - `latest`: the last stable (non-prerelease) release.
+<!-- x-release-please-end -->
 
 Images are built for `linux/amd64` and `linux/arm64` on `gcr.io/distroless/static-debian12:nonroot`.
 The same images are published to `ghcr.io/go-feature-flag/studio`.
@@ -34,6 +36,7 @@ The same images are published to `ghcr.io/go-feature-flag/studio`.
 
 The image holds one binary that serves both the API and the web UI on port `8080`.
 
+<!-- x-release-please-start-version -->
 ```sh
 docker run -p 8080:8080 \
   -e GOFF_STUDIO_DB_URL='postgres://user:pass@db:5432/goff?sslmode=require' \
@@ -43,8 +46,9 @@ docker run -p 8080:8080 \
   -e GOFF_STUDIO_OIDC_REDIRECTURL=https://studio.example.com/auth/callback \
   -e GOFF_STUDIO_AUTH_JWTSECRET=... \
   -e GOFF_STUDIO_AUTH_ADMINEMAILS=you@example.com \
-  gofeatureflag/studio:0.1.0-beta.1
+  gofeatureflag/studio:0.1.0-beta.3
 ```
+<!-- x-release-please-end -->
 
 Log in with an email listed in `GOFF_STUDIO_AUTH_ADMINEMAILS` to become super admin and create your
 company.
