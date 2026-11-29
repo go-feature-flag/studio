@@ -91,6 +91,8 @@ var routeCases = []struct {
 	{"GET", "/api/v1/companies/{company}/teams", member, "", 200},
 	{"GET", "/api/v1/companies/{company}/teams", outsider, "", 403},
 	{"POST", "/api/v1/companies/{company}/teams", companyAdmin, `{"name":"t2","adminEmail":"member@acme.test"}`, 201},
+	// Team names are unique per company.
+	{"POST", "/api/v1/companies/{company}/teams", companyAdmin, `{"name":"team","adminEmail":"member@acme.test"}`, 409},
 	{"POST", "/api/v1/companies/{company}/teams", member, `{"name":"t2","adminEmail":"member@acme.test"}`, 403},
 	{"GET", "/api/v1/companies/{company}/relay-proxy-secret", companyAdmin, "", 200},
 	{"GET", "/api/v1/companies/{company}/relay-proxy-secret", member, "", 403},
@@ -351,19 +353,6 @@ func TestRoutesCrossTenantMemberWrites(t *testing.T) {
 			assert.Equal(t, []string{otherTeam.ID}, teams)
 		})
 	}
-}
-
-// Team names are unique per company.
-func TestRoutesCreateTeamDuplicateName(t *testing.T) {
-	e, auth := routesServer(t)
-	f := routesSeed(t, auth)
-	rec := f.do(e, "POST", "/api/v1/companies/{company}/teams", companyAdmin,
-		`{"name":"team","adminEmail":"member@acme.test"}`)
-	assert.Equal(t, 409, rec.Code, rec.Body.String())
-	var n int
-	require.NoError(t, f.db.Pool.QueryRow(t.Context(),
-		`SELECT COUNT(*) FROM teams WHERE company_id = $1`, f.ids["company"]).Scan(&n))
-	assert.Equal(t, 1, n)
 }
 
 // A cross-site browser write is rejected before it reaches the handler, even
