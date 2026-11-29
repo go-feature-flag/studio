@@ -28,6 +28,7 @@ describe("DropdownMenu keyboard", () => {
   const tests = [
     { name: "Tab closes the menu and moves past the trigger", key: "{Tab}", want: "After" },
     { name: "Shift+Tab closes the menu and moves before the trigger", key: "{Shift>}{Tab}{/Shift}", want: "Before" },
+    { name: "Escape still closes the menu and returns to the trigger", key: "{Escape}", want: "Account" },
   ];
   it.each(tests)("$name", async ({ key, want }) => {
     const user = userEvent.setup();
@@ -40,18 +41,5 @@ describe("DropdownMenu keyboard", () => {
 
     await waitFor(() => expect(screen.getByRole("button", { name: want })).toHaveFocus());
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-  });
-
-  it("still opens and closes with the keyboard", async () => {
-    const user = userEvent.setup();
-    renderMenu();
-    screen.getByRole("button", { name: "Account" }).focus();
-    await user.keyboard("{Enter}");
-    expect(await screen.findByRole("menu")).toBeInTheDocument();
-
-    await user.keyboard("{Escape}");
-
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Account" })).toHaveFocus();
   });
 });
