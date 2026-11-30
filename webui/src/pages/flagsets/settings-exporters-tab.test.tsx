@@ -131,6 +131,11 @@ describe("ExporterDialog add", () => {
     const u = user();
     const dialog = await add(u, "s3");
     expect(within(dialog).getByText(T("addTitle"))).toBeInTheDocument();
+    // The kind's logo sits next to the title.
+    expect(within(dialog).getByText(T("addTitle")).parentElement!.querySelector("img")).toHaveAttribute(
+      "src",
+      expect.stringContaining("s3"),
+    );
     expect(within(dialog).getByLabelText(T("name"))).toHaveValue("flagset.settings.exporters.s3.label 2");
     const addBtn = within(dialog).getByRole("button", { name: T("add") });
     expect(addBtn).toBeDisabled();
@@ -278,7 +283,10 @@ describe("ExporterDialog edit", () => {
     h.exporters = [lake, hook];
     const u = user();
     const dialog = await openEdit(u, 0);
-    expect(within(dialog).getByText(T("editTitle"))).toBeInTheDocument();
+    expect(within(dialog).getByText(T("editTitle")).parentElement!.querySelector("img")).toHaveAttribute(
+      "src",
+      expect.stringContaining("s3"),
+    );
     expect(within(dialog).getByLabelText(F("bucket"))).toHaveValue("evaluations");
     // The lake sets a format, so "More options" starts open.
     expect(within(dialog).getByRole("combobox", { name: optional("format") })).toHaveTextContent("parquet");

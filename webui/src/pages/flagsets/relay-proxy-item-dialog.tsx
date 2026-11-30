@@ -1,5 +1,5 @@
-// ItemDialog is the frame of the notifier and exporter dialogs: title, the
-// kind's hint, the form passed as children, then remove (after a
+// ItemDialog is the frame of the notifier and exporter dialogs: title (next to
+// the kind's logo, when given), the kind's hint, the form passed as children, then remove (after a
 // confirmation), cancel and save.
 
 import { useState } from "react";
@@ -29,6 +29,7 @@ import {
 export function ItemDialog({
   resource,
   kind,
+  logo,
   name,
   isNew,
   saving,
@@ -41,6 +42,8 @@ export function ItemDialog({
   // Names the translations (flagset.settings.<resource>).
   resource: "notifiers" | "exporters";
   kind: string;
+  // The kind's logo, shown next to the title.
+  logo?: ReactNode;
   // The saved name of the item, quoted in the remove confirmation.
   name: string;
   isNew: boolean;
@@ -55,12 +58,20 @@ export function ItemDialog({
   const t = (key: string, options?: Record<string, unknown>) =>
     translate(`flagset.settings.${resource}.${key}`, options);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const title = <DialogTitle>{t(isNew ? "addTitle" : "editTitle", { kind: t(`${kind}.label`) })}</DialogTitle>;
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{t(isNew ? "addTitle" : "editTitle", { kind: t(`${kind}.label`) })}</DialogTitle>
+          {logo ? (
+            <div className="flex items-center gap-3">
+              <span className="grid size-10 shrink-0 place-items-center rounded-md border bg-card">{logo}</span>
+              {title}
+            </div>
+          ) : (
+            title
+          )}
           <DialogDescription>{t(`${kind}.hint`)}</DialogDescription>
         </DialogHeader>
 

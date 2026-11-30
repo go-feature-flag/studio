@@ -72,6 +72,7 @@ export function ExporterDialog({ initial, isNew, saving, onSave, onRemove, onClo
     <ItemDialog
       resource="exporters"
       kind={initial.kind}
+      logo={<ExporterLogo kind={initial.kind} className="size-6" />}
       name={initial.name}
       isNew={isNew}
       saving={saving}
