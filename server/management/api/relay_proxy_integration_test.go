@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+	"golang.org/x/mod/semver"
 )
 
 // The relay proxy under test. latest on purpose, pulled on every run so a
@@ -207,4 +208,73 @@ studio:
 		assert.Equal(c, "DISABLED", evaluate()["reason"])
 	}, 30*time.Second, 500*time.Millisecond, "the relay proxy polls the flag change from Studio")
 
+	t.Run("revoked keys stop working", func(t *testing.T) {
+		health, err := http.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+"/health", nil)
+		require.NoError(t, err)
+		res, err := http.DefaultClient.Do(health)
+		require.NoError(t, err)
+		_ = res.Body.Close()
+		// Up to v1.59.1 a running relay proxy keeps a revoked key working in these cases (see
+		// TODOS.md, P0). A newer release, or a local build ("localdev"), must not.
+		version := "v" + strings.TrimPrefix(res.Header.Get("X-GOFEATUREFLAG-VERSION"), "v")
+		if semver.IsValid(version) && semver.Compare(version, "v1.59.1") <= 0 {
+			t.Skipf("relay proxy %s keeps revoked keys working until restart", version)
+		}
+
+		// status evaluates the flag with an API key and returns the relay proxy's status code.
+		status := func(key string) int {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint+"/ofrep/v1/evaluate/flags/flag",
+				bytes.NewBufferString(`{"context":{"targetingKey":"user-1"}}`))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+key)
+			res, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			_ = res.Body.Close()
+			return res.StatusCode
+		}
+		eventuallyStatus := func(key string, want int, msg string) {
+			t.Helper()
+			assert.EventuallyWithT(t, func(c *assert.CollectT) {
+				assert.Equal(c, want, status(key))
+			}, 30*time.Second, 500*time.Millisecond, msg)
+		}
+		createKey := func() (id, key string) {
+			rec := f.do(e, "POST", "/api/v1/flagsets/{flagset}/api-keys", teamAdmin, `{"label":"next"}`)
+			require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+			var created struct {
+				Data struct {
+					ID     string `json:"id"`
+					APIKey string `json:"apiKey"`
+				} `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+			return created.Data.ID, created.Data.APIKey
+		}
+
+		// The webhook exporters above have sent events, which used to make every reload look
+		// like a settings change and drop its key changes.
+		nextID, nextKey := createKey()
+		eventuallyStatus(nextKey, http.StatusOK, "a new key works without a restart")
+
+		// A key revoked while a settings change waits for a restart stops working anyway.
+		rec := f.do(e, "PATCH", "/api/v1/flagsets/{flagset}", teamAdmin, `{"pollingInterval":2000}`)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		rec = f.do(e, "DELETE", "/api/v1/flagsets/{flagset}/api-keys/{key}", teamAdmin, "")
+		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+		eventuallyStatus("goff_test", http.StatusUnauthorized, "a key revoked with a settings change pending stops working")
+		assert.Equal(t, http.StatusOK, status(nextKey))
+
+		// Revoking the last key leaves Studio with no flagset: the relay proxy stops evaluating.
+		rec = f.do(e, "DELETE", "/api/v1/flagsets/{flagset}/api-keys/"+nextID, teamAdmin, "")
+		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+		eventuallyStatus(nextKey, http.StatusUnauthorized, "the last key, once revoked, stops working")
+
+		// A new key brings the flagset back, and removing the last flagset stops it again.
+		_, lastKey := createKey()
+		eventuallyStatus(lastKey, http.StatusOK, "the relay proxy picks the flagset up again")
+		rec = f.do(e, "DELETE", "/api/v1/flagsets/{flagset}", teamAdmin, "")
+		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+		eventuallyStatus(lastKey, http.StatusUnauthorized, "the last flagset, once removed, stops evaluating")
+	})
 }
