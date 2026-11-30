@@ -138,6 +138,7 @@ describe("NotifiersTab roles", () => {
       render(<NotifiersTab flagsetId="fs-1" canManage={tt.canManage} />);
       expect(screen.queryAllByRole("button", { name: T("addKind") })).toHaveLength(tt.canManage ? 4 : 0);
       expect(screen.queryByRole("button", { name: T("edit") }) !== null).toBe(tt.canManage);
+      expect(screen.queryByRole("button", { name: T("remove") }) !== null).toBe(tt.canManage);
       expect(screen.getByRole("switch").hasAttribute("disabled")).toBe(!tt.canManage);
       expect(screen.queryByText(T("readOnly")) !== null).toBe(!tt.canManage);
     });
@@ -156,6 +157,28 @@ describe("NotifiersTab roles", () => {
 });
 
 describe("NotifiersTab saving", () => {
+  it("a row's remove button removes the notifier once confirmed", async () => {
+    h.notifiers = [slack, hook];
+    const u = user();
+    render(<NotifiersTab flagsetId="fs-1" canManage />);
+    const remove = () => screen.getAllByRole("button", { name: T("remove") })[0];
+    await u.click(remove());
+    const confirm = screen.getByRole("alertdialog");
+    expect(within(confirm).getByText(T("removeTitle"))).toBeInTheDocument();
+    await u.click(within(confirm).getByRole("button", { name: "common.cancel" }));
+    expect(h.mutate).not.toHaveBeenCalled();
+    await u.click(remove());
+    await u.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "common.remove" }));
+    expect(saved()).toEqual([hook]);
+  });
+
+  it("the remove buttons wait for a save in progress", () => {
+    h.notifiers = [slack];
+    h.isPending = true;
+    render(<NotifiersTab flagsetId="fs-1" canManage />);
+    expect(screen.getByRole("button", { name: T("remove") })).toBeDisabled();
+  });
+
   it("switching a notifier saves the list with it flipped", async () => {
     h.notifiers = [slack, hook];
     render(<NotifiersTab flagsetId="fs-1" canManage />);

@@ -102,18 +102,47 @@ export function ItemDialog({
         </DialogFooter>
       </DialogContent>
 
-      <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("removeTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("removeDesc", { name })}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{translate("common.cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={onRemove}>{translate("common.remove")}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <RemoveConfirm
+        resource={resource}
+        name={name}
+        open={confirmRemove}
+        onOpenChange={setConfirmRemove}
+        onConfirm={onRemove}
+      />
     </Dialog>
+  );
+}
+
+// RemoveConfirm asks before removing an item, from its dialog or its row:
+// removing saves the list at once.
+export function RemoveConfirm({
+  resource,
+  name,
+  open,
+  onOpenChange,
+  onConfirm,
+}: {
+  resource: "notifiers" | "exporters";
+  name: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: () => void;
+}) {
+  const translate = useTranslate();
+  const t = (key: string, options?: Record<string, unknown>) =>
+    translate(`flagset.settings.${resource}.${key}`, options);
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t("removeTitle")}</AlertDialogTitle>
+          <AlertDialogDescription>{t("removeDesc", { name })}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{translate("common.cancel")}</AlertDialogCancel>
+          <AlertDialogAction onClick={onConfirm}>{translate("common.remove")}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

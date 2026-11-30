@@ -8,7 +8,7 @@ import { useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import { useCustom, useCustomMutation, useTranslate } from "@refinedev/core";
 import { toast } from "sonner";
-import { InfoIcon, PencilIcon, PlusIcon, RotateCwIcon } from "lucide-react";
+import { InfoIcon, PencilIcon, PlusIcon, RotateCwIcon, Trash2Icon } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ import { Switch } from "@/components/ui/switch";
 import { API_URL } from "@/providers/constants";
 import { errMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { RemoveConfirm } from "./relay-proxy-item-dialog";
 
 interface Item<K extends string> {
   name: string;
@@ -103,6 +104,9 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
   const ready = !query.isLoading && !failed;
   const { mutate, mutation } = useCustomMutation();
   const [dialog, setDialog] = useState<DialogState<K>>(null);
+  // The row whose remove button was clicked; its name stays shown while the
+  // confirmation closes.
+  const [removing, setRemoving] = useState<{ index: number; name: string } | null>(null);
 
   const save = (next: T[]) =>
     mutate(
@@ -255,6 +259,18 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
                             <PencilIcon />
                           </Button>
                         )}
+                        {canManage && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-8 text-muted-foreground hover:text-destructive"
+                            aria-label={t("remove", { name: n.name })}
+                            disabled={mutation.isPending}
+                            onClick={() => setRemoving({ index: i, name: n.name })}
+                          >
+                            <Trash2Icon />
+                          </Button>
+                        )}
                       </li>
                     );
                   })}
@@ -264,6 +280,14 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
           </Card>
         );
       })}
+
+      <RemoveConfirm
+        resource={resource}
+        name={removing?.name ?? ""}
+        open={removing !== null}
+        onOpenChange={(open) => !open && setRemoving(null)}
+        onConfirm={() => removing && save(items.filter((_, j) => j !== removing.index))}
+      />
 
       {dialog && (
         <Dialog
