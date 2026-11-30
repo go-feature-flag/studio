@@ -1,6 +1,6 @@
 module github.com/gofeatureflag/flag-management-system/server/management
 
-go 1.26.9
+go 1.26.11
 
 require (
 	github.com/coreos/go-oidc/v3 v3.21.0
