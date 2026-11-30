@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -128,7 +129,8 @@ studio:
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		if t.Failed() {
-			logs, err := proxy.Logs(t.Context())
+			// Not t.Context(): it is canceled before the cleanups run, so the logs never showed.
+			logs, err := proxy.Logs(context.Background())
 			if err == nil {
 				b, _ := io.ReadAll(logs)
 				t.Logf("relay proxy logs:\n%s", b)
@@ -204,4 +206,5 @@ studio:
 	assert.EventuallyWithT(t, func(c *assert.CollectT) {
 		assert.Equal(c, "DISABLED", evaluate()["reason"])
 	}, 30*time.Second, 500*time.Millisecond, "the relay proxy polls the flag change from Studio")
+
 }
