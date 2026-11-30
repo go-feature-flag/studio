@@ -43,7 +43,7 @@ From the repository root:
 make build   # build every Go module
 make vet
 make test    # writes <module>/coverage.out
-make lint    # golangci-lint, with the formatters (gci, gofmt, goimports)
+make lint    # golangci-lint (with gci, gofmt, goimports) and ESLint on webui/; lint-go / lint-webui run one
 ```
 
 CI runs all four; a pull request needs them green. Database tests start a throwaway Postgres

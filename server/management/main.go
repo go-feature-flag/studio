@@ -84,7 +84,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer func() {
 		// ctx is already cancelled here; flush with a fresh deadline.
-		flushCtx, c := context.WithTimeout(context.Background(), 5*time.Second)
+		flushCtx, c := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer c()
 		if err := shutdownTelemetry(flushCtx); err != nil {
 			log.Warn("telemetry shutdown", "error", err)
@@ -117,7 +117,8 @@ func run(ctx context.Context, args []string) error {
 	select {
 	case <-ctx.Done():
 		log.Info("shutdown signal received")
-		shutdownCtx, c2 := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
+		// ctx is cancelled: keep its values but give Shutdown its own deadline.
+		shutdownCtx, c2 := context.WithTimeout(context.WithoutCancel(ctx), cfg.Server.ShutdownTimeout)
 		defer c2()
 		return srv.Shutdown(shutdownCtx)
 	case err := <-errCh:

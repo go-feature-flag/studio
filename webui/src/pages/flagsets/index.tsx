@@ -212,7 +212,7 @@ export function FlagsetsPage() {
                             <Input
                               {...field}
                               className="font-mono"
-                              placeholder="checkout-team"
+                              placeholder={t("flagset.namePlaceholder")}
                             />
                           </FormControl>
                           <FormDescription className="text-2xs">

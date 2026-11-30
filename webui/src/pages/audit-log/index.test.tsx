@@ -49,7 +49,7 @@ const entries: AuditEntry[] = [
   }),
   ev({ id: 5, actorEmail: "bob@acme.io", action: "update", targetType: "flag", targetId: "flag-1", after: { disabled: true } }),
   ev({ id: 4, occurredAt: yesterday.toISOString(), actorEmail: null, action: "create", targetType: "api_key", targetId: "key-1", after: { label: "=ci-key" } }),
-  ev({ id: 3, occurredAt: yesterday.toISOString(), action: "update", targetType: "team", targetId: "team-1" }),
+  ev({ id: 3, occurredAt: yesterday.toISOString(), actorEmail: "Carol@acme.io", action: "update", targetType: "team", targetId: "team-1" }),
   ev({ id: 2, occurredAt: "2025-01-15T12:00:00Z", actorEmail: "bob@acme.io", action: "create", targetType: "flagset", targetId: "fs-1" }),
   ev({ id: 1, occurredAt: "2025-01-15T11:00:00Z", actorEmail: "bob@acme.io", action: "ping", targetType: "webhook", targetId: '-wh"9' }),
 ];
@@ -280,9 +280,9 @@ describe("AuditLogPage filters", () => {
 
   const selects = [
     {
-      name: "actor filters client-side",
+      name: "actor (alphabetical options, any case) filters client-side",
       box: 0,
-      wantOptions: ["auditLog.allActors", "alice", "bob"],
+      wantOptions: ["auditLog.allActors", "alice", "bob", "Carol"],
       option: "bob",
       param: "actor",
       want: "bob@acme.io",
