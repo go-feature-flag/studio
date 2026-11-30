@@ -126,7 +126,7 @@ describe("ExportersTab", () => {
 });
 
 describe("ExporterDialog add", () => {
-  it("s3: can't be added before its bucket is filled, and saves only what was filled", async () => {
+  it("s3: can't be added before its bucket is filled, and saves only what was filled, renamed", async () => {
     h.exporters = [lake];
     const u = user();
     const dialog = await add(u, "s3");
@@ -143,8 +143,10 @@ describe("ExporterDialog add", () => {
     expect(within(dialog).queryByLabelText(optional("filename"))).toBeNull();
 
     await u.type(within(dialog).getByLabelText(F("bucket")), " evaluations ");
+    await u.clear(within(dialog).getByLabelText(T("name")));
+    await u.type(within(dialog).getByLabelText(T("name")), " Archive ");
     await u.click(addBtn);
-    expect(saved()).toEqual([lake, { name: "flagset.settings.exporters.s3.label 2", kind: "s3", enabled: true, bucket: "evaluations" }]);
+    expect(saved()).toEqual([lake, { name: "Archive", kind: "s3", enabled: true, bucket: "evaluations" }]);
   });
 
   it("file: the CSV line shows up once the format is CSV", async () => {
@@ -279,7 +281,7 @@ describe("ExporterDialog edit", () => {
     return screen.getByRole("dialog");
   };
 
-  it("prefills the exporter, with its options open, and saves it in place", async () => {
+  it("prefills the exporter, with its options open, and saves it in place, back to the default format", async () => {
     h.exporters = [lake, hook];
     const u = user();
     const dialog = await openEdit(u, 0);
@@ -292,8 +294,10 @@ describe("ExporterDialog edit", () => {
     expect(within(dialog).getByRole("combobox", { name: optional("format") })).toHaveTextContent("parquet");
     const path = within(dialog).getByLabelText(optional("path"));
     await u.clear(path);
+    await u.click(within(dialog).getByRole("combobox", { name: optional("format") }));
+    await u.click(screen.getByRole("option", { name: T("defaultOption") }));
     await u.click(within(dialog).getByRole("button", { name: T("save") }));
-    expect(saved()).toEqual([{ name: "Lake", kind: "s3", enabled: true, bucket: "evaluations", format: "parquet" }, hook]);
+    expect(saved()).toEqual([{ name: "Lake", kind: "s3", enabled: true, bucket: "evaluations" }, hook]);
   });
 
   it("editing a tracking exporter keeps it in the tracking block", async () => {

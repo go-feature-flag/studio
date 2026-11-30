@@ -86,6 +86,10 @@ func TestFlagsetHandler(t *testing.T) {
 		{name: "Update not found", call: h.Update, params: onMissing, body: `{"name":"x"}`, wantStatus: http.StatusNotFound},
 		{name: "Update bad body", call: h.Update, params: onMissing, body: `{`, wantStatus: http.StatusBadRequest},
 		{name: "Delete not found", call: h.Delete, params: onMissing, wantStatus: http.StatusNotFound},
+		{name: "ReplaceNotifiers without the list", call: h.ReplaceNotifiers, params: onMissing, body: `{}`,
+			wantStatus: http.StatusBadRequest, wantFields: []string{"notifiers"}},
+		{name: "ReplaceNotifiers with a null list", call: h.ReplaceNotifiers, params: onMissing, body: `{"notifiers":null}`,
+			wantStatus: http.StatusBadRequest, wantFields: []string{"notifiers"}},
 	})
 }
 

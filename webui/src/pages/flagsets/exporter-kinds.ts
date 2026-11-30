@@ -136,6 +136,7 @@ export type FieldValue = string | boolean | Row[];
 export type FieldValues = Partial<Record<FieldKey, FieldValue>>;
 
 const str = (v: FieldValue | undefined) => (typeof v === "string" ? v : "");
+export const rows = (v: FieldValue | undefined) => (Array.isArray(v) ? v : []);
 const lines = (v: FieldValue | undefined) =>
   str(v)
     .split("\n")
@@ -169,7 +170,7 @@ export function fromValues(
     if (!isShown(f, values)) continue;
     const v = values[f.key];
     let value: unknown;
-    if (f.type === "pairs") value = fromRows(Array.isArray(v) ? v : []);
+    if (f.type === "pairs") value = fromRows(rows(v));
     else if (f.type === "switch") value = v === true;
     else if (f.type === "list") value = lines(v);
     else if (f.type === "number") value = str(v).trim() === "" ? 0 : Number(str(v));

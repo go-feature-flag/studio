@@ -92,11 +92,12 @@ describe("exporter kinds", () => {
     });
   }
 
-  const targets: { kind: ExporterKind; want: string | undefined }[] = [
+  const targets: { kind: ExporterKind; e?: Exporter; want: string | undefined }[] = [
     { kind: "s3", want: "evaluations/goff" },
     { kind: "googleStorage", want: "evaluations" },
     { kind: "azureBlobStorage", want: "events" },
     { kind: "bigquery", want: "my-project.goff" },
+    { kind: "bigquery", e: { ...full.bigquery, datasetId: undefined }, want: undefined },
     { kind: "kafka", want: "evaluations" },
     { kind: "kinesis", want: "arn:aws:kinesis:eu-west-1:1:stream/s" },
     { kind: "sqs", want: "https://sqs.eu-west-1.amazonaws.com/1/q" },
@@ -107,7 +108,7 @@ describe("exporter kinds", () => {
     { kind: "log", want: undefined },
   ];
   for (const tt of targets) {
-    it(`${tt.kind}: target is ${tt.want}`, () => expect(EXPORTER_KINDS[tt.kind].target(full[tt.kind])).toBe(tt.want));
+    it(`${tt.kind}: target is ${tt.want}`, () => expect(EXPORTER_KINDS[tt.kind].target(tt.e ?? full[tt.kind])).toBe(tt.want));
   }
 });
 
@@ -153,7 +154,7 @@ describe("fromValues", () => {
       want: { name: "Logs", kind: "log", enabled: true },
     },
     {
-      name: "keeps named header and metadata rows only",
+      name: "keeps named header rows only, and no metadata when it has none",
       base: { name: "Hook", kind: "webhook", enabled: true },
       values: {
         endpointUrl: "https://x.example",
@@ -161,7 +162,6 @@ describe("fromValues", () => {
           { name: " X-Team ", value: "web" },
           { name: " ", value: "dropped" },
         ],
-        meta: [],
       },
       want: { name: "Hook", kind: "webhook", enabled: true, endpointUrl: "https://x.example", headers: { "X-Team": "web" } },
     },

@@ -22,7 +22,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import type { Exporter, ExporterKind } from "@/types/api";
-import { canSave, fieldProblem, fieldsOf, fromValues, isShown, toValues } from "./exporter-kinds";
+import { canSave, fieldProblem, fieldsOf, fromValues, isShown, rows, toValues } from "./exporter-kinds";
 import type { ExporterField, FieldKey, FieldValue, FieldValues } from "./exporter-kinds";
 import { KeyValueRows } from "./key-value-rows";
 import { ItemDialog } from "./relay-proxy-item-dialog";
@@ -128,7 +128,7 @@ function ExporterFieldInput({
       <KeyValueRows
         id={id}
         label={label}
-        rows={Array.isArray(value) ? value : []}
+        rows={rows(value)}
         onChange={onChange}
         labels={{ name: tf("name"), value: tf("value"), add: tf("add"), remove: tf("remove") }}
       />

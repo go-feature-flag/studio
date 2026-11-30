@@ -289,15 +289,17 @@ describe("FlagsetSettingsPage", () => {
     });
   }
 
-  it("asks to restart relay proxies after a notifier save, until dismissed", () => {
-    renderAt();
-    openTab("flagset.settings.notifiers.title");
-    expect(restartBanner()).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "notifiers saved" }));
-    expect(restartBanner()).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "common.dismiss" }));
-    expect(restartBanner()).toBeNull();
-  });
+  for (const tab of ["notifiers", "exporters"]) {
+    it(`asks to restart relay proxies after a save in the ${tab} tab, until dismissed`, () => {
+      renderAt();
+      openTab(`flagset.settings.${tab}.title`);
+      expect(restartBanner()).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: `${tab} saved` }));
+      expect(restartBanner()).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "common.dismiss" }));
+      expect(restartBanner()).toBeNull();
+    });
+  }
 
   it("caps the environment natively", () => {
     renderAt();

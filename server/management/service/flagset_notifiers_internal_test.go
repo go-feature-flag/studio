@@ -1,11 +1,15 @@
 package service
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/gofeatureflag/flag-management-system/server/management/internal/testutil"
 	"github.com/gofeatureflag/flag-management-system/server/management/model"
+	"github.com/gofeatureflag/flag-management-system/server/management/repository"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -92,6 +96,34 @@ func TestValidateNotifiers(t *testing.T) {
 				fields[i] = e.Field
 			}
 			assert.Equal(t, tt.wantFields, fields)
+		})
+	}
+}
+
+// The external service tests can't make the list read or write fail: a write
+// failing because the flagset went away in between must still answer 404.
+func TestReplaceFlagsetListErrors(t *testing.T) {
+	db := testutil.StartPostgres(t)
+	s := NewFlagsetService(repository.NewFlagsetRepo(db), repository.NewAuditRepo(db))
+	co := testutil.SeedCompany(t, db, "Acme")
+	fs := testutil.SeedFlagset(t, db, testutil.SeedTeam(t, db, co.ID, "Platform").ID, "prod")
+	boom := errors.New("boom")
+	tests := []struct {
+		name      string
+		getErr    error
+		updateErr error
+		wantErr   error
+	}{
+		{name: "read fails", getErr: boom, wantErr: boom},
+		{name: "flagset deleted before the write", updateErr: repository.ErrConflictOrNotFound, wantErr: ErrNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			get := func(context.Context, string) ([]string, error) { return nil, tt.getErr }
+			update := func(context.Context, string, []string) error { return tt.updateErr }
+			noAudit := func([]string) map[string]any { return nil }
+			_, err := replaceFlagsetList(t.Context(), s, "actor", fs.ID, []string{"x"}, get, update, noAudit)
+			assert.ErrorIs(t, err, tt.wantErr)
 		})
 	}
 }
