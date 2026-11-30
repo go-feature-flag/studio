@@ -73,7 +73,7 @@ beforeEach(() => {
 });
 
 describe("ExportersTab", () => {
-  it("splits the exporters between the feature and the tracking blocks", () => {
+  it("splits the exporters between the feature and the tracking blocks, kinds sorted by name", () => {
     h.exporters = [lake, purchases, logs, { ...hook, eventType: "feature" }];
     render(<ExportersTab flagsetId="fs-1" canManage />);
     const names = (events: "feature" | "tracking") =>
@@ -86,6 +86,11 @@ describe("ExportersTab", () => {
     expect(kindCards("feature")).toHaveLength(12);
     expect(kindCards("tracking")).toHaveLength(11);
     expect(within(block("tracking")).queryByText(T("opentelemetry.label"))).toBeNull();
+    // Both blocks offer the kinds in the alphabetical order of their names.
+    for (const events of ["feature", "tracking"] as const) {
+      const labels = kindCards(events).map((c) => c.textContent);
+      expect(labels).toEqual([...labels].sort((a, b) => a!.localeCompare(b!)));
+    }
   });
 
   it("explains each block, and an empty one says what to add there", () => {
