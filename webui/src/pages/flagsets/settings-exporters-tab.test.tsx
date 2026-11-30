@@ -237,6 +237,19 @@ describe("ExporterDialog add", () => {
     ]);
   });
 
+  // Options are folded under "More options": file options and buffer settings.
+  // The kinds sending each event at once have neither, so nothing to fold.
+  const moreOptions = [
+    ...(["file", "s3", "googleStorage", "azureBlobStorage", "webhook", "bigquery"] as const).map((kind) => ({ kind, want: true })),
+    ...(["log", "kinesis", "sqs", "kafka", "pubsub", "opentelemetry"] as const).map((kind) => ({ kind, want: false })),
+  ];
+  for (const tt of moreOptions) {
+    it(`${tt.kind}: ${tt.want ? "folds its options" : "has no More options"}`, async () => {
+      const dialog = await add(user(), tt.kind);
+      expect(within(dialog).queryByRole("button", { name: T("moreOptions") }) !== null).toBe(tt.want);
+    });
+  }
+
   it("kafka: takes one broker per line", async () => {
     const u = user();
     const dialog = await add(u, "kafka");

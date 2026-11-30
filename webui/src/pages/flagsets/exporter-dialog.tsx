@@ -91,13 +91,16 @@ export function ExporterDialog({ initial, isNew, saving, onSave, onRemove, onClo
         </Setting>
         {fields.filter((f) => !f.advanced).map(field)}
 
-        <Collapsible open={more} onOpenChange={setMore} className="group flex flex-col gap-4">
-          <CollapsibleTrigger className="flex items-center gap-1.5 self-start text-sm font-medium text-muted-foreground hover:text-foreground">
-            <ChevronDownIcon className="size-4 transition-transform duration-200 group-data-[state=open]:rotate-180" />
-            {t(`${T}.moreOptions`)}
-          </CollapsibleTrigger>
-          <CollapsibleContent className="flex flex-col gap-4">{advanced.map(field)}</CollapsibleContent>
-        </Collapsible>
+        {/* The kinds sending each event at once have no buffer settings, and some no other option. */}
+        {advanced.length > 0 && (
+          <Collapsible open={more} onOpenChange={setMore} className="group flex flex-col gap-4">
+            <CollapsibleTrigger className="flex items-center gap-1.5 self-start text-sm font-medium text-muted-foreground hover:text-foreground">
+              <ChevronDownIcon className="size-4 transition-transform duration-200 group-data-[state=open]:rotate-180" />
+              {t(`${T}.moreOptions`)}
+            </CollapsibleTrigger>
+            <CollapsibleContent className="flex flex-col gap-4">{advanced.map(field)}</CollapsibleContent>
+          </Collapsible>
+        )}
       </div>
     </ItemDialog>
   );
