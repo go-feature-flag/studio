@@ -167,16 +167,23 @@ func TestFlagsetHandlerExporters(t *testing.T) {
 		body       string
 		wantStatus int
 		wantNames  []string
+		wantField  string
 	}{
 		{"replace", http.MethodPut, fs.ID,
 			`{"exporters":[{"name":"lake","kind":"s3","enabled":true,"bucket":"evaluations"}]}`,
-			http.StatusOK, []string{"lake"}},
-		{"list", http.MethodGet, fs.ID, "", http.StatusOK, []string{"lake"}},
+			http.StatusOK, []string{"lake"}, ""},
+		// None of these clears the list: the next case still lists "lake".
+		{"replace without the list", http.MethodPut, fs.ID, `{}`, http.StatusBadRequest, nil, "exporters"},
+		{"replace with a null list", http.MethodPut, fs.ID, `{"exporters":null}`, http.StatusBadRequest, nil, "exporters"},
+		{"replace with a misspelled key", http.MethodPut, fs.ID, `{"exporter":[]}`, http.StatusBadRequest, nil, "exporters"},
+		{"list", http.MethodGet, fs.ID, "", http.StatusOK, []string{"lake"}, ""},
+		{"replace with an empty list clears it", http.MethodPut, fs.ID, `{"exporters":[]}`, http.StatusOK, []string{}, ""},
+		{"list once cleared", http.MethodGet, fs.ID, "", http.StatusOK, []string{}, ""},
 		{"replace with an invalid exporter", http.MethodPut, fs.ID, `{"exporters":[{"name":"lake","kind":"s3"}]}`,
-			http.StatusBadRequest, nil},
-		{"replace with a bad body", http.MethodPut, fs.ID, `{`, http.StatusBadRequest, nil},
-		{"replace on an unknown flagset", http.MethodPut, missingUUID, `{"exporters":[]}`, http.StatusNotFound, nil},
-		{"list an unknown flagset", http.MethodGet, missingUUID, "", http.StatusNotFound, nil},
+			http.StatusBadRequest, nil, "exporters[0].bucket"},
+		{"replace with a bad body", http.MethodPut, fs.ID, `{`, http.StatusBadRequest, nil, ""},
+		{"replace on an unknown flagset", http.MethodPut, missingUUID, `{"exporters":[]}`, http.StatusNotFound, nil, ""},
+		{"list an unknown flagset", http.MethodGet, missingUUID, "", http.StatusNotFound, nil, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -191,6 +198,9 @@ func TestFlagsetHandlerExporters(t *testing.T) {
 			assert.Equal(t, tt.wantStatus, rec.Code)
 			if tt.wantNames != nil {
 				assert.Equal(t, tt.wantNames, ids(t, decodeResp(t, rec).Data, "name"))
+			}
+			if tt.wantField != "" {
+				assert.Contains(t, decodeResp(t, rec).Errors, tt.wantField)
 			}
 		})
 	}

@@ -214,7 +214,7 @@ func (h *FlagsetHandler) ListNotifiers(c *echo.Context) error {
 // @Param    id   path string                        true "flagset id"
 // @Param    body body model.ReplaceNotifiersRequest  true "the whole notifier list"
 // @Success  200 {object} model.APIResponse{data=[]model.Notifier}
-// @Failure  400 {object} model.APIResponse
+// @Failure  400 {object} model.APIResponse "invalid body or notifier, or notifiers missing"
 // @Failure  401 {object} model.APIResponse "no valid session"
 // @Failure  403 {object} model.APIResponse
 // @Failure  404 {object} model.APIResponse
@@ -225,6 +225,10 @@ func (h *FlagsetHandler) ReplaceNotifiers(c *echo.Context) error {
 	var req model.ReplaceNotifiersRequest
 	if err := c.Bind(&req); err != nil {
 		return bindError(c, err)
+	}
+	// A missing or null list would otherwise clear every notifier.
+	if req.Notifiers == nil {
+		return writeServiceError(c, model.ValidationErrors{{Field: "notifiers", Message: "notifiers is required"}}, "")
 	}
 	ns, err := h.svc.ReplaceNotifiers(c.Request().Context(), claims.UserID, c.Param("id"), req.Notifiers)
 	if err != nil {
@@ -259,7 +263,7 @@ func (h *FlagsetHandler) ListExporters(c *echo.Context) error {
 // @Param    id   path string                        true "flagset id"
 // @Param    body body model.ReplaceExportersRequest  true "the whole exporter list"
 // @Success  200 {object} model.APIResponse{data=[]model.Exporter}
-// @Failure  400 {object} model.APIResponse
+// @Failure  400 {object} model.APIResponse "invalid body or exporter, or exporters missing"
 // @Failure  401 {object} model.APIResponse "no valid session"
 // @Failure  403 {object} model.APIResponse
 // @Failure  404 {object} model.APIResponse
@@ -270,6 +274,10 @@ func (h *FlagsetHandler) ReplaceExporters(c *echo.Context) error {
 	var req model.ReplaceExportersRequest
 	if err := c.Bind(&req); err != nil {
 		return bindError(c, err)
+	}
+	// A missing or null list would otherwise clear every exporter.
+	if req.Exporters == nil {
+		return writeServiceError(c, model.ValidationErrors{{Field: "exporters", Message: "exporters is required"}}, "")
 	}
 	es, err := h.svc.ReplaceExporters(c.Request().Context(), claims.UserID, c.Param("id"), req.Exporters)
 	if err != nil {

@@ -922,6 +922,8 @@ definitions:
         items:
           $ref: '#/definitions/model.Exporter'
         type: array
+    required:
+    - exporters
     type: object
   model.ReplaceNotifiersRequest:
     properties:
@@ -929,6 +931,8 @@ definitions:
         items:
           $ref: '#/definitions/model.Notifier'
         type: array
+    required:
+    - notifiers
     type: object
   model.Role:
     enum:
@@ -2617,7 +2621,7 @@ paths:
                   type: array
               type: object
         "400":
-          description: Bad Request
+          description: invalid body or exporter, or exporters missing
           schema:
             $ref: '#/definitions/model.APIResponse'
         "401":
@@ -2707,7 +2711,7 @@ paths:
                   type: array
               type: object
         "400":
-          description: Bad Request
+          description: invalid body or notifier, or notifiers missing
           schema:
             $ref: '#/definitions/model.APIResponse'
         "401":

@@ -126,9 +126,10 @@ type Notifier struct {
 	Headers     map[string]string `json:"headers,omitempty"`
 }
 
-// ReplaceNotifiersRequest sets the whole notifier list of a flagset.
+// ReplaceNotifiersRequest sets the whole notifier list of a flagset; [] clears
+// it, a missing or null list is rejected.
 type ReplaceNotifiersRequest struct {
-	Notifiers []Notifier `json:"notifiers"`
+	Notifiers []Notifier `json:"notifiers" validate:"required"`
 }
 
 // ExporterKind values are the relay proxy's exporter kinds (ExporterKind in
@@ -215,7 +216,8 @@ type Exporter struct {
 	TracerName string `json:"tracerName,omitempty"`
 }
 
-// ReplaceExportersRequest sets the whole exporter list of a flagset.
+// ReplaceExportersRequest sets the whole exporter list of a flagset; [] clears
+// it, a missing or null list is rejected.
 type ReplaceExportersRequest struct {
-	Exporters []Exporter `json:"exporters"`
+	Exporters []Exporter `json:"exporters" validate:"required"`
 }

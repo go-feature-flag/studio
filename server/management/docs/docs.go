@@ -2371,7 +2371,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Bad Request",
+                        "description": "invalid body or exporter, or exporters missing",
                         "schema": {
                             "$ref": "#/definitions/model.APIResponse"
                         }
@@ -2515,7 +2515,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Bad Request",
+                        "description": "invalid body or notifier, or notifiers missing",
                         "schema": {
                             "$ref": "#/definitions/model.APIResponse"
                         }
@@ -4964,6 +4964,9 @@ const docTemplate = `{
         },
         "model.ReplaceExportersRequest": {
             "type": "object",
+            "required": [
+                "exporters"
+            ],
             "properties": {
                 "exporters": {
                     "type": "array",
@@ -4975,6 +4978,9 @@ const docTemplate = `{
         },
         "model.ReplaceNotifiersRequest": {
             "type": "object",
+            "required": [
+                "notifiers"
+            ],
             "properties": {
                 "notifiers": {
                     "type": "array",
