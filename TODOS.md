@@ -9,8 +9,12 @@ Known follow-ups, most important first. Each item is tagged with the area it tou
 
 ## P0 — Security holes and deploy blockers
 
-- [ ] **[Relay proxy] Accept empty remote flagset configurations upstream before relying on final-key revocation.** Studio returns `{"flagSets":[]}` when the last keyed flagset is removed or its last key is revoked. GO Feature Flag v1.59.0 and the reviewed latest image reject that document and retain the previous flagset and API keys, allowing cached flag evaluations with a revoked key. Add upstream support for empty Studio mode that clears running clients/key mappings, then cover last-key and last-flagset removal in Studio's real relay-proxy integration test and require the fixed relay version.
-- [ ] **[Relay proxy] Apply API-key revocations independently of pending settings changes upstream.** After a settings/notifier edit, the relay proxy rejects updates to that flagset's API keys as part of the unsupported settings change, so revoked keys remain usable until restart. Fix upstream reconciliation to update key routing while retaining startup settings; add an integration regression and require the fixed version. Studio's notices now document the limitation; restart affected relay proxies before relying on revocation.
+- [ ] **[Relay proxy] Require the relay proxy release that fixes key revocation.** Up to v1.59.1, a running relay proxy keeps a revoked API key working in three cases:
+  - Studio sends `{"flagSets":[]}` (last keyed flagset removed or last key revoked), and the relay proxy rejects it and keeps the previous flagsets and keys.
+  - A settings, notifier or exporter change is pending (applied only on restart), and the API-key changes of that flagset are rejected with it.
+  - A webhook exporter has sent events: it writes into the configuration's `meta` and `headers` maps, so every later reload of that flagset looks like a settings change and its key changes are rejected.
+
+  Fixed upstream on go-feature-flag branch `fix/relayproxy-studio-reload` (one commit each), not yet released. The "revoked keys stop working" subtest of `api/relay_proxy_integration_test.go` covers all three; it skips on v1.59.1 and older and passes against a relay proxy built from that branch, so it runs by itself once a fixed release is `latest` (and fails if that release lacks the fixes). Once released: require the fixed version in `docs/deployment.md` and drop the limitation notes there. Until then, restart affected relay proxies before relying on a revocation.
 
 ## P1 — Correctness bugs
 

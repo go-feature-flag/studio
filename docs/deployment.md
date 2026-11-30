@@ -209,7 +209,8 @@ also applies new or removed flagsets and API keys, with two current relay-proxy 
 
 - A change to a flagset's settings, notifiers or exporters only applies after restart. While such a
   change is pending, API-key updates for that flagset are also ignored, including revocations.
-  Restart affected relay proxies before relying on those key changes.
+  The same happens to a flagset with a webhook exporter once it has sent events. Restart affected
+  relay proxies before relying on those key changes.
 - An empty flagset list is rejected. Removing the company's final keyed flagset, or revoking
   its final API key, leaves running proxies using their previous configuration and keys.
   Stop those proxies to prevent further evaluations; they cannot start from Studio again
