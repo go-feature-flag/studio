@@ -597,7 +597,7 @@
         "webhookUrlHint": "Create an incoming webhook in {{kind}} and paste its URL.",
         "endpointUrl": "Endpoint URL",
         "endpointUrlHint": "The relay proxy sends a POST with the flag diff as JSON.",
-        "urlInvalid": "Enter a full URL starting with https://",
+        "urlInvalid": "Enter a full URL starting with http:// or https://",
         "secret": "Signing secret",
         "secretPlaceholder": "Leave empty to send unsigned",
         "secretHint": "Each request carries an X-Hub-Signature-256 header computed with this secret.",
@@ -655,7 +655,7 @@
         "moreOptions": "More options",
         "defaultOption": "Default ({{value}})",
         "invalid": {
-          "url": "Enter a full URL starting with https://",
+          "url": "Enter a full URL starting with http:// or https://",
           "number": "Enter a whole number, 0 or more",
           "serviceAccountKey": "Paste the JSON key of a service account: its \"type\" must be \"service_account\", and it can't name a token_uri or universe_domain other than Google's."
         },
