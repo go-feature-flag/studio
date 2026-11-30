@@ -106,6 +106,60 @@ export interface Notifier {
   headers?: Record<string, string>;
 }
 
+export type ExporterKind =
+  | "file"
+  | "s3"
+  | "googleStorage"
+  | "azureBlobStorage"
+  | "webhook"
+  | "log"
+  | "kinesis"
+  | "sqs"
+  | "kafka"
+  | "pubsub"
+  | "bigquery"
+  | "opentelemetry";
+
+// A relay proxy exporter of a flagset. Each kind uses a few of the optional
+// fields (see pages/flagsets/exporter-kinds.ts); the server drops the others.
+export interface Exporter {
+  name: string;
+  kind: ExporterKind;
+  enabled: boolean;
+  // Unset keeps the relay proxy's default. eventType "tracking" sends the
+  // events the application tracks instead of flag evaluations; the buffer
+  // settings are for the bulk kinds only (see exporter-kinds.ts).
+  eventType?: "feature" | "tracking";
+  flushInterval?: number;
+  maxEventInMemory?: number;
+  format?: string;
+  filename?: string;
+  csvTemplate?: string;
+  parquetCompressionCodec?: string;
+  outputDir?: string;
+  bucket?: string;
+  path?: string;
+  container?: string;
+  accountName?: string;
+  accountKey?: string;
+  endpointUrl?: string;
+  secret?: string;
+  headers?: Record<string, string>;
+  meta?: Record<string, string>;
+  queueUrl?: string;
+  logFormat?: string;
+  streamArn?: string;
+  streamName?: string;
+  topic?: string;
+  addresses?: string[];
+  projectId?: string;
+  datasetId?: string;
+  tableName?: string;
+  googleCredentials?: string;
+  autoMigrate?: boolean;
+  tracerName?: string;
+}
+
 export interface CreateAPIKeyRequest {
   label: string;
 }

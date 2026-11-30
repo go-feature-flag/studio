@@ -7,6 +7,7 @@ import type {
   FlagInstance,
   FlagOwner,
   FlagsetAPIKey,
+  Exporter,
   Notifier,
   FlagVersion,
   MeResponse,
@@ -307,6 +308,27 @@ export const NOTIFIERS: Notifier[] = [
     headers: { Authorization: "Bearer token" },
   },
   { name: "Release room", kind: "microsoftteams", enabled: false, webhookUrl: "https://acme.webhook.office.com/x" },
+];
+
+export const EXPORTERS: Exporter[] = [
+  { name: "Data lake", kind: "s3", enabled: true, bucket: "acme-flag-evaluations", path: "web", format: "parquet" },
+  {
+    name: "Experiment pipeline",
+    kind: "kafka",
+    enabled: true,
+    topic: "goff.evaluations",
+    addresses: ["kafka-1.internal:9092", "kafka-2.internal:9092"],
+    eventType: "tracking",
+  },
+  {
+    name: "Collector",
+    kind: "webhook",
+    enabled: false,
+    endpointUrl: "https://collector.internal.example.com/goff",
+    secret: "shh",
+    headers: { Authorization: "Bearer token" },
+  },
+  { name: "Relay proxy logs", kind: "log", enabled: true },
 ];
 
 export const API_KEYS: FlagsetAPIKey[] = [

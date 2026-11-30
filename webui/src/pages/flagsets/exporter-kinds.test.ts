@@ -1,0 +1,198 @@
+import { describe, it, expect } from "vitest";
+import type { Exporter, ExporterKind } from "@/types/api";
+import {
+  EXPORTER_KINDS,
+  EXPORTER_KIND_ORDER,
+  canSave,
+  fieldProblem,
+  fieldsOf,
+  fromValues,
+  toValues,
+} from "./exporter-kinds";
+import type { ExporterField, FieldValues } from "./exporter-kinds";
+
+// One exporter per kind with every field the kind takes.
+const full: Record<ExporterKind, Exporter> = {
+  s3: { name: "Lake", kind: "s3", enabled: true, bucket: "evaluations", path: "goff", format: "parquet", parquetCompressionCodec: "GZIP" },
+  googleStorage: { name: "GCS", kind: "googleStorage", enabled: true, bucket: "evaluations", filename: "f.{{ .Format}}" },
+  azureBlobStorage: {
+    name: "Azure",
+    kind: "azureBlobStorage",
+    enabled: false,
+    container: "events",
+    accountName: "acct",
+    accountKey: " k3y== ",
+    format: "csv",
+    csvTemplate: "{{ .Key}};{{ .Value}}\n",
+  },
+  bigquery: {
+    name: "Warehouse",
+    kind: "bigquery",
+    enabled: true,
+    projectId: "my-project",
+    datasetId: "goff",
+    tableName: "evals",
+    googleCredentials: '{"type":"service_account"}',
+    autoMigrate: true,
+  },
+  kafka: { name: "Kafka", kind: "kafka", enabled: true, topic: "evaluations", addresses: ["kafka-1:9092", "kafka-2:9092"] },
+  kinesis: { name: "Stream", kind: "kinesis", enabled: true, streamArn: "arn:aws:kinesis:eu-west-1:1:stream/s" },
+  sqs: { name: "Queue", kind: "sqs", enabled: true, queueUrl: "https://sqs.eu-west-1.amazonaws.com/1/q" },
+  pubsub: { name: "PubSub", kind: "pubsub", enabled: true, projectId: "my-project", topic: "evaluations" },
+  webhook: {
+    name: "Collector",
+    kind: "webhook",
+    enabled: true,
+    endpointUrl: "https://collector.example/goff",
+    secret: "s3cret",
+    headers: { Authorization: "Bearer t" },
+    meta: { env: "prod" },
+  },
+  opentelemetry: { name: "Traces", kind: "opentelemetry", enabled: true, tracerName: "studio" },
+  file: {
+    name: "Disk",
+    kind: "file",
+    enabled: true,
+    outputDir: "/data",
+    eventType: "tracking",
+    flushInterval: 1000,
+    maxEventInMemory: 5,
+  },
+  log: { name: "Logs", kind: "log", enabled: true, logFormat: "{{ .Key}}" },
+};
+
+describe("exporter kinds", () => {
+  it("offers the 12 relay proxy kinds", () => {
+    expect(EXPORTER_KIND_ORDER).toHaveLength(12);
+    expect([...EXPORTER_KIND_ORDER].sort()).toEqual(Object.keys(full).sort());
+  });
+
+  const bulk: ExporterKind[] = ["file", "s3", "googleStorage", "azureBlobStorage", "webhook", "bigquery"];
+  for (const kind of EXPORTER_KIND_ORDER) {
+    it(`${kind}: buffer settings ${bulk.includes(kind) ? "offered" : "left out, it sends each event at once"}`, () => {
+      const keys = fieldsOf(kind).map((f) => f.key);
+      // The event type comes from the block the exporter is added from.
+      expect(keys).not.toContain("eventType");
+      expect(keys.includes("flushInterval")).toBe(bulk.includes(kind));
+      expect(keys.includes("maxEventInMemory")).toBe(bulk.includes(kind));
+    });
+
+    it(`${kind}: the form gives back the exporter it was filled from`, () => {
+      const e = full[kind];
+      const values = toValues(e);
+      expect(canSave(kind, e.name, values)).toBe(true);
+      expect(fromValues(e, values)).toEqual(e);
+    });
+
+    it(`${kind}: a blank form saves only when the kind requires nothing`, () => {
+      const blank = toValues({ name: "x", kind, enabled: true });
+      const needsNothing = !EXPORTER_KINDS[kind].anyOf && fieldsOf(kind).every((f) => !f.required);
+      expect(canSave(kind, "x", blank)).toBe(needsNothing);
+      expect(canSave(kind, " ", toValues(full[kind]))).toBe(false);
+    });
+  }
+
+  const targets: { kind: ExporterKind; want: string | undefined }[] = [
+    { kind: "s3", want: "evaluations/goff" },
+    { kind: "googleStorage", want: "evaluations" },
+    { kind: "azureBlobStorage", want: "events" },
+    { kind: "bigquery", want: "my-project.goff" },
+    { kind: "kafka", want: "evaluations" },
+    { kind: "kinesis", want: "arn:aws:kinesis:eu-west-1:1:stream/s" },
+    { kind: "sqs", want: "https://sqs.eu-west-1.amazonaws.com/1/q" },
+    { kind: "pubsub", want: "evaluations" },
+    { kind: "webhook", want: "https://collector.example/goff" },
+    { kind: "opentelemetry", want: "studio" },
+    { kind: "file", want: "/data" },
+    { kind: "log", want: undefined },
+  ];
+  for (const tt of targets) {
+    it(`${tt.kind}: target is ${tt.want}`, () => expect(EXPORTER_KINDS[tt.kind].target(full[tt.kind])).toBe(tt.want));
+  }
+});
+
+describe("fromValues", () => {
+  const tests: { name: string; base: Exporter; values: FieldValues; want: Exporter }[] = [
+    {
+      name: "trims text, keeps a secret and a template as typed, drops what is empty",
+      base: { name: " Azure ", kind: "azureBlobStorage", enabled: true },
+      values: { container: " events ", accountName: "acct", accountKey: " k ", path: " ", format: "csv", csvTemplate: "{{ .Key}}\n" },
+      want: {
+        name: "Azure",
+        kind: "azureBlobStorage",
+        enabled: true,
+        container: "events",
+        accountName: "acct",
+        accountKey: " k ",
+        format: "csv",
+        csvTemplate: "{{ .Key}}\n",
+      },
+    },
+    {
+      name: "leaves out the options of another format",
+      base: { name: "Lake", kind: "s3", enabled: true },
+      values: { bucket: "b", format: "json", csvTemplate: "{{ .Key}}\n", parquetCompressionCodec: "GZIP" },
+      want: { name: "Lake", kind: "s3", enabled: true, bucket: "b", format: "json" },
+    },
+    {
+      name: "splits brokers per line, and a kind sending each event at once has no buffer settings",
+      base: { name: "Kafka", kind: "kafka", enabled: false },
+      values: { topic: "t", addresses: " kafka-1:9092 \n\nkafka-2:9092\n", flushInterval: "500", maxEventInMemory: "250" },
+      want: { name: "Kafka", kind: "kafka", enabled: false, topic: "t", addresses: ["kafka-1:9092", "kafka-2:9092"] },
+    },
+    {
+      name: "a bulk kind keeps its buffer settings, a zero meaning the default",
+      base: { name: "Lake", kind: "s3", enabled: true },
+      values: { bucket: "b", flushInterval: "0", maxEventInMemory: "250" },
+      want: { name: "Lake", kind: "s3", enabled: true, bucket: "b", maxEventInMemory: 250 },
+    },
+    {
+      name: "ignores values of fields the kind does not have",
+      base: { name: "Logs", kind: "log", enabled: true },
+      values: { bucket: "leftover", headers: [{ name: "X", value: "y" }] },
+      want: { name: "Logs", kind: "log", enabled: true },
+    },
+    {
+      name: "keeps named header and metadata rows only",
+      base: { name: "Hook", kind: "webhook", enabled: true },
+      values: {
+        endpointUrl: "https://x.example",
+        headers: [
+          { name: " X-Team ", value: "web" },
+          { name: " ", value: "dropped" },
+        ],
+        meta: [],
+      },
+      want: { name: "Hook", kind: "webhook", enabled: true, endpointUrl: "https://x.example", headers: { "X-Team": "web" } },
+    },
+  ];
+  for (const tt of tests) {
+    it(tt.name, () => expect(fromValues(tt.base, tt.values)).toEqual(tt.want));
+  }
+});
+
+describe("fieldProblem", () => {
+  const field = (kind: ExporterKind, key: string) => fieldsOf(kind).find((f) => f.key === key) as ExporterField;
+  const tests: { name: string; kind: ExporterKind; key: string; values: FieldValues; want: "required" | "invalid" | undefined }[] = [
+    { name: "required text left blank", kind: "s3", key: "bucket", values: { bucket: " " }, want: "required" },
+    { name: "optional text left blank", kind: "s3", key: "path", values: { path: "" }, want: undefined },
+    { name: "relative URL", kind: "sqs", key: "queueUrl", values: { queueUrl: "queue" }, want: "invalid" },
+    { name: "http URL", kind: "webhook", key: "endpointUrl", values: { endpointUrl: "http://x.example" }, want: undefined },
+    { name: "negative number", kind: "file", key: "flushInterval", values: { flushInterval: "-1" }, want: "invalid" },
+    { name: "decimal number", kind: "file", key: "maxEventInMemory", values: { maxEventInMemory: "1.5" }, want: "invalid" },
+    { name: "whole number", kind: "file", key: "flushInterval", values: { flushInterval: "500" }, want: undefined },
+    { name: "broken JSON", kind: "bigquery", key: "googleCredentials", values: { googleCredentials: "{" }, want: "invalid" },
+    { name: "JSON document", kind: "bigquery", key: "googleCredentials", values: { googleCredentials: '{"a":1}' }, want: undefined },
+    { name: "only blank broker lines", kind: "kafka", key: "addresses", values: { addresses: " \n " }, want: "required" },
+    { name: "a hidden field is never a problem", kind: "s3", key: "csvTemplate", values: { format: "json" }, want: undefined },
+  ];
+  for (const tt of tests) {
+    it(tt.name, () => expect(fieldProblem(field(tt.kind, tt.key), tt.values)).toBe(tt.want));
+  }
+
+  it("kinesis needs its stream name or its ARN", () => {
+    expect(canSave("kinesis", "s", { streamName: "", streamArn: " " })).toBe(false);
+    expect(canSave("kinesis", "s", { streamName: "events" })).toBe(true);
+    expect(canSave("kinesis", "s", { streamArn: "arn:aws:kinesis:eu-west-1:1:stream/s" })).toBe(true);
+  });
+});

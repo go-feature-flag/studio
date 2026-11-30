@@ -16,6 +16,7 @@ import {
   RotateCwIcon,
   SettingsIcon,
   Undo2Icon,
+  UploadIcon,
   XIcon,
   ZapIcon,
 } from "lucide-react";
@@ -31,6 +32,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiKeysTab } from "./settings-api-keys-tab";
 import { ContextTab } from "./settings-context-tab";
+import { ExportersTab } from "./settings-exporters-tab";
 import { NotifiersTab } from "./settings-notifiers-tab";
 import { SettingsTab } from "./settings-testing-context-tab";
 import { Setting } from "./setting";
@@ -44,7 +46,7 @@ import type { Flagset } from "@/types/api";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageBreadcrumb } from "@/components/ui/page-header";
 
-type TabKey = "settings" | "keys" | "context" | "notifiers";
+type TabKey = "settings" | "keys" | "context" | "notifiers" | "exporters";
 
 type Draft = {
   name: string;
@@ -140,11 +142,11 @@ export function FlagsetSettingsPage() {
   // All flagset edits (general, context enrichment, API keys, delete) are
   // admin-only.
   const canManage = !!teamId && canEditTeam(teamId); // admin / super-admin
-  // API keys and notifiers are secrets: listing them needs editor+, so viewers
-  // don't get those tabs.
+  // API keys, notifiers and exporters hold secrets: listing them needs
+  // editor+, so viewers don't get those tabs.
   const canReadSecrets =
     !!teamId && (canEditTeam(teamId) || effectiveTeamRole(teamId) === "editor");
-  const secretTabs: TabKey[] = ["keys", "notifiers"];
+  const secretTabs: TabKey[] = ["keys", "notifiers", "exporters"];
   const shownTab = secretTabs.includes(tab) && !canReadSecrets ? "settings" : tab;
 
   const allTabs: { key: TabKey; label: string; icon: ReactNode }[] =
@@ -152,6 +154,7 @@ export function FlagsetSettingsPage() {
       { key: "settings", label: t("flagset.settings.settings"), icon: <SettingsIcon className="h-4 w-4" /> },
       { key: "keys", label: t("flagset.settings.apiKeys"), icon: <KeyRoundIcon className="h-4 w-4" /> },
       { key: "context", label: t("flagset.settings.context"), icon: <ZapIcon className="h-4 w-4" /> },
+      { key: "exporters", label: t("flagset.settings.exporters.title"), icon: <UploadIcon className="h-4 w-4" /> },
       { key: "notifiers", label: t("flagset.settings.notifiers.title"), icon: <BellIcon className="h-4 w-4" /> },
     ];
   const tabs = allTabs.filter((tb) => !secretTabs.includes(tb.key) || canReadSecrets);
@@ -308,9 +311,12 @@ export function FlagsetSettingsPage() {
             ) : (
               <>
                 {shownTab === "keys" && <ApiKeysTab flagsetId={id} canManage={canManage} />}
-                {/* Notifiers save on their own (PUT of the whole list), outside the save bar. */}
+                {/* Notifiers and exporters save on their own (PUT of the whole list), outside the save bar. */}
                 {shownTab === "notifiers" && (
                   <NotifiersTab flagsetId={id} canManage={canManage} onSaved={() => setRestartNeeded(true)} />
+                )}
+                {shownTab === "exporters" && (
+                  <ExportersTab flagsetId={id} canManage={canManage} onSaved={() => setRestartNeeded(true)} />
                 )}
                 {/* Kept mounted while hidden so in-progress enrichment rows
                     (incl. invalid ones the draft can't hold) survive tab switches. */}

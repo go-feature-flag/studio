@@ -34,6 +34,7 @@ import {
   FLAG_VERSIONS,
   FLAGSETS,
   LOADING,
+  EXPORTERS,
   NOTIFIERS,
   paginated,
   TAGS,
@@ -70,6 +71,7 @@ const ROUTES: DataRoutes = {
   "/flagsets/fs-web": FLAGSETS[0],
   "/flagsets/fs-web/api-keys": API_KEYS,
   "/flagsets/fs-web/notifiers": NOTIFIERS,
+  "/flagsets/fs-web/exporters": EXPORTERS,
   "/flags/f-checkout": FLAG,
   "/flags/f-checkout/versions": paginated(FLAG_VERSIONS),
 };
