@@ -1,0 +1,271 @@
+// RelayProxyListTab is the body of the Notifiers and Exporters tabs: one card
+// per block (all notifiers; feature and tracking exporters), each with a
+// button per kind to add an item, then its items, switched on and off in place
+// and edited or removed through a dialog. Every change saves the whole list
+// (PUT /flagsets/:id/<resource>), whichever block it comes from.
+
+import { useState } from "react";
+import type { ComponentType, ReactNode } from "react";
+import { useCustom, useCustomMutation, useTranslate } from "@refinedev/core";
+import { toast } from "sonner";
+import { InfoIcon, PencilIcon, PlusIcon } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { CodeChip } from "@/components/ui/code-chip";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { API_URL } from "@/providers/constants";
+import { errMessage } from "@/lib/errors";
+import { cn } from "@/lib/utils";
+
+interface Item<K extends string> {
+  name: string;
+  kind: K;
+  enabled: boolean;
+}
+
+export interface ItemDialogProps<T> {
+  // The item to edit, or the blank one to add when isNew.
+  initial: T;
+  isNew: boolean;
+  saving: boolean;
+  onSave: (item: T) => void;
+  onRemove: () => void;
+  onClose: () => void;
+}
+
+export interface ListBlock<T, K> {
+  // Prefixes the block's translations (flagset.settings.<resource>.<key>.title,
+  // ...); "" for a tab with a single block.
+  key: string;
+  kinds: K[];
+  // The items of the list shown in this block.
+  includes: (item: T) => boolean;
+  // Set on an item added from this block.
+  defaults?: Partial<T>;
+}
+
+// dialog: null when closed; index null when adding an item of `kind` from the
+// block at `block`.
+type DialogState<K> = { index: number; kind?: never; block?: never } | { index: null; kind: K; block: number } | null;
+
+export function RelayProxyListTab<T extends Item<K>, K extends string>({
+  flagsetId,
+  canManage,
+  resource,
+  blocks,
+  icon,
+  Logo,
+  Dialog,
+  target,
+  missingTarget,
+  onSaved,
+}: {
+  flagsetId: string;
+  canManage: boolean;
+  // Names the API path, the request body key and the translations
+  // (flagset.settings.<resource>).
+  resource: "notifiers" | "exporters";
+  blocks: ListBlock<T, K>[];
+  // Shown in the empty states.
+  icon: ReactNode;
+  Logo: ComponentType<{ kind: K; className?: string }>;
+  Dialog: ComponentType<ItemDialogProps<T>>;
+  // Where the item sends to, shown under its name.
+  target: (item: T) => string | undefined;
+  // Warning shown instead when an item must have a target and has none.
+  missingTarget?: string;
+  // Changes reach relay proxies only on restart; the page says so.
+  onSaved?: () => void;
+}) {
+  const translate = useTranslate();
+  const t = (key: string, options?: Record<string, unknown>) =>
+    translate(`flagset.settings.${resource}.${key}`, options);
+  const url = `${API_URL}/flagsets/${flagsetId}/${resource}`;
+  const { query } = useCustom<T[]>({
+    url,
+    method: "get",
+    queryOptions: { queryKey: [`flagset-${resource}`, flagsetId] },
+  });
+  const items = Array.isArray(query.data?.data) ? query.data!.data : [];
+  const { mutate, mutation } = useCustomMutation();
+  const [dialog, setDialog] = useState<DialogState<K>>(null);
+
+  const save = (next: T[]) =>
+    mutate(
+      { url, method: "put", values: { [resource]: next }, successNotification: false, errorNotification: false },
+      {
+        onSuccess: () => {
+          toast.success(t("saved"));
+          onSaved?.();
+          setDialog(null);
+          query.refetch();
+        },
+        onError: (err) => toast.error(t("saveError"), { description: errMessage(err) }),
+      },
+    );
+
+  const label = (k: K) => t(`${k}.label`);
+  const defaultName = (kind: K) => {
+    const same = items.filter((n) => n.kind === kind).length;
+    return same ? `${label(kind)} ${same + 1}` : label(kind);
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      {blocks.map((block, b) => {
+        const bt = (key: string, options?: Record<string, unknown>) => t(block.key ? `${block.key}.${key}` : key, options);
+        const kindsId = [resource, block.key, "kinds"].filter(Boolean).join("-");
+        // Global indexes: the dialog and the saves work on the whole list.
+        const shown = items.flatMap((n, i) => (block.includes(n) ? [{ n, i }] : []));
+        const on = shown.filter(({ n }) => n.enabled).length;
+        return (
+          <Card key={block.key}>
+            <CardHeader>
+              <CardTitle>{bt("title")}</CardTitle>
+              <CardDescription>{bt("subtitle")}</CardDescription>
+              {shown.length > 0 && (
+                <p className="text-xs font-medium text-muted-foreground">
+                  {bt("summary", { count: shown.length, on, off: shown.length - on })}
+                </p>
+              )}
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              {!canManage && b === 0 && (
+                <Alert variant="warning">
+                  <InfoIcon className="h-4 w-4" />
+                  <AlertDescription>{t("readOnly")}</AlertDescription>
+                </Alert>
+              )}
+
+              {canManage && (
+                <section aria-labelledby={kindsId} className="flex flex-col gap-2">
+                  <h3 id={kindsId} className="text-xs font-medium text-muted-foreground">
+                    {bt("addHeading")}
+                  </h3>
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-2">
+                    {block.kinds.map((k) => (
+                      <Button
+                        key={k}
+                        variant="outline"
+                        className="h-14 justify-start gap-3 px-3.5"
+                        aria-label={bt("addKind", { kind: label(k) })}
+                        onClick={() => setDialog({ index: null, kind: k, block: b })}
+                      >
+                        <Logo kind={k} className="size-6" />
+                        <span className="min-w-0 flex-1 truncate text-left">{label(k)}</span>
+                        <PlusIcon className="text-muted-foreground" />
+                      </Button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {query.isLoading ? (
+                <div
+                  className="flex flex-col gap-2"
+                  role="status"
+                  aria-busy="true"
+                  aria-label={translate("common.loading")}
+                >
+                  <Skeleton className="h-16 w-full" />
+                  <Skeleton className="h-16 w-full" />
+                </div>
+              ) : shown.length === 0 ? (
+                <EmptyState variant="inline" className="flex flex-col items-center gap-3 py-10 text-sm">
+                  {icon}
+                  <div className="flex flex-col gap-1">
+                    <span className="font-medium text-foreground">{bt("emptyTitle")}</span>
+                    <span>{canManage ? bt("emptyDesc") : bt("emptyReadOnly")}</span>
+                  </div>
+                </EmptyState>
+              ) : (
+                <ul className="divide-y overflow-hidden rounded-lg border bg-background">
+                  {shown.map(({ n, i }) => {
+                    const sendsTo = target(n);
+                    return (
+                      <li key={i} className="flex items-center gap-3 py-3 pr-3 pl-4">
+                        <span
+                          className={cn(
+                            "grid size-9 shrink-0 place-items-center rounded-md border bg-card",
+                            !n.enabled && "opacity-55 grayscale",
+                          )}
+                        >
+                          <Logo kind={n.kind} className="size-5" />
+                        </span>
+                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="truncate text-sm font-medium">{n.name}</span>
+                            <Badge variant="secondary">{label(n.kind)}</Badge>
+                          </div>
+                          {sendsTo ? (
+                            <CodeChip size="sm" className="max-w-full self-start truncate text-muted-foreground">
+                              {sendsTo}
+                            </CodeChip>
+                          ) : (
+                            missingTarget && <span className="text-xs text-warning">{missingTarget}</span>
+                          )}
+                        </div>
+                        <span className="text-xs font-medium text-muted-foreground">
+                          {n.enabled ? t("on") : t("off")}
+                        </span>
+                        <Switch
+                          checked={n.enabled}
+                          disabled={!canManage || mutation.isPending}
+                          aria-label={t("toggle", { name: n.name })}
+                          onCheckedChange={(enabled) => save(items.map((x, j) => (j === i ? { ...x, enabled } : x)))}
+                        />
+                        {canManage && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-8 text-muted-foreground"
+                            aria-label={t("edit", { name: n.name })}
+                            onClick={() => setDialog({ index: i })}
+                          >
+                            <PencilIcon />
+                          </Button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        );
+      })}
+
+      {dialog && (
+        <Dialog
+          isNew={dialog.index === null}
+          initial={
+            dialog.index === null
+              ? ({
+                  name: defaultName(dialog.kind),
+                  kind: dialog.kind,
+                  enabled: true,
+                  ...blocks[dialog.block].defaults,
+                } as T)
+              : items[dialog.index]
+          }
+          saving={mutation.isPending}
+          onClose={() => setDialog(null)}
+          onRemove={() => save(items.filter((_, j) => j !== dialog.index))}
+          onSave={(n) =>
+            save(dialog.index === null ? [...items, n] : items.map((x, j) => (j === dialog.index ? n : x)))
+          }
+        />
+      )}
+    </div>
+  );
+}

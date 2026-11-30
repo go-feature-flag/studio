@@ -3,33 +3,17 @@
 
 import { useState } from "react";
 import { useTranslate } from "@refinedev/core";
-import { PlusIcon, Trash2Icon, WebhookIcon, XIcon } from "lucide-react";
+import { WebhookIcon } from "lucide-react";
 import slackLogo from "@/assets/notifiers/slack.svg";
 import discordLogo from "@/assets/notifiers/discord.svg";
 import teamsLogo from "@/assets/notifiers/microsoftteams.svg";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import type { Notifier, NotifierKind } from "@/types/api";
+import { KeyValueRows, fromRows, toRows } from "./key-value-rows";
+import type { Row } from "./key-value-rows";
+import { ItemDialog } from "./relay-proxy-item-dialog";
+import type { ItemDialogProps } from "./relay-proxy-list-tab";
 import { Setting } from "./setting";
 
 const LOGOS: Partial<Record<NotifierKind, string>> = {
@@ -54,8 +38,7 @@ export function isHttpUrl(v: string | undefined): boolean {
   }
 }
 
-type HeaderRow = { name: string; value: string };
-type Draft = { name: string; kind: NotifierKind; enabled: boolean; url: string; secret: string; headers: HeaderRow[] };
+type Draft = { name: string; kind: NotifierKind; enabled: boolean; url: string; secret: string; headers: Row[] };
 
 const toDraft = (n: Notifier): Draft => ({
   name: n.name,
@@ -63,15 +46,13 @@ const toDraft = (n: Notifier): Draft => ({
   enabled: n.enabled,
   url: (n.kind === "webhook" ? n.endpointUrl : n.webhookUrl) ?? "",
   secret: n.secret ?? "",
-  headers: Object.entries(n.headers ?? {}).map(([name, value]) => ({ name, value })),
+  headers: toRows(n.headers),
 });
 
 function fromDraft(d: Draft): Notifier {
   const base = { name: d.name.trim(), kind: d.kind, enabled: d.enabled };
   if (d.kind !== "webhook") return { ...base, webhookUrl: d.url.trim() };
-  const headers = Object.fromEntries(
-    d.headers.filter((h) => h.name.trim()).map((h) => [h.name.trim(), h.value]),
-  );
+  const headers = fromRows(d.headers);
   return {
     ...base,
     endpointUrl: d.url.trim(),
@@ -80,83 +61,26 @@ function fromDraft(d: Draft): Notifier {
   };
 }
 
-export function NotifierDialog({
-  initial,
-  isNew,
-  saving,
-  onSave,
-  onRemove,
-  onClose,
-}: {
-  // The notifier to edit, or the blank one to add when isNew.
-  initial: Notifier;
-  isNew: boolean;
-  saving: boolean;
-  onSave: (n: Notifier) => void;
-  onRemove: () => void;
-  onClose: () => void;
-}) {
-  const t = useTranslate();
+export function NotifierDialog({ initial, isNew, saving, onSave, onRemove, onClose }: ItemDialogProps<Notifier>) {
   const [draft, setDraft] = useState<Draft>(() => toDraft(initial));
-  const [confirmRemove, setConfirmRemove] = useState(false);
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
-  const kindLabel = t(`flagset.settings.notifiers.${draft.kind}.label`);
 
   const urlBad = draft.url.trim() !== "" && !isHttpUrl(draft.url);
-  const canSave = draft.name.trim() !== "" && isHttpUrl(draft.url) && !saving;
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>
-            {t(`flagset.settings.notifiers.${isNew ? "addTitle" : "editTitle"}`, { kind: kindLabel })}
-          </DialogTitle>
-          <DialogDescription>{t(`flagset.settings.notifiers.${draft.kind}.hint`)}</DialogDescription>
-        </DialogHeader>
-
-        <NotifierForm draft={draft} set={set} urlBad={urlBad} />
-
-        <DialogFooter className="items-center sm:justify-between">
-          {!isNew ? (
-            <Button
-              variant="ghost"
-              className="text-destructive hover:bg-destructive/10 hover:text-destructive sm:-ml-3"
-              onClick={() => setConfirmRemove(true)}
-              disabled={saving}
-            >
-              <Trash2Icon />
-              {t("common.remove")}
-            </Button>
-          ) : (
-            <span />
-          )}
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={onClose}>
-              {t("common.cancel")}
-            </Button>
-            <Button onClick={() => onSave(fromDraft(draft))} disabled={!canSave}>
-              {isNew ? t("flagset.settings.notifiers.add") : t("flagset.settings.notifiers.save")}
-            </Button>
-          </div>
-        </DialogFooter>
-      </DialogContent>
-
-      <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("flagset.settings.notifiers.removeTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("flagset.settings.notifiers.removeDesc", { name: initial.name })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={onRemove}>{t("common.remove")}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </Dialog>
+    <ItemDialog
+      resource="notifiers"
+      kind={draft.kind}
+      name={initial.name}
+      isNew={isNew}
+      saving={saving}
+      canSave={draft.name.trim() !== "" && isHttpUrl(draft.url)}
+      onSave={() => onSave(fromDraft(draft))}
+      onRemove={onRemove}
+      onClose={onClose}
+    >
+      <NotifierForm draft={draft} set={set} urlBad={urlBad} />
+    </ItemDialog>
   );
 }
 
@@ -172,8 +96,6 @@ function NotifierForm({
   const t = useTranslate();
   const webhook = draft.kind === "webhook";
   const optional = (label: string) => `${label} · ${t("common.optional")}`;
-  const setHeader = (i: number, patch: Partial<HeaderRow>) =>
-    set({ headers: draft.headers.map((h, j) => (j === i ? { ...h, ...patch } : h)) });
 
   let urlHint = t("flagset.settings.notifiers.webhookUrlHint", {
     kind: t(`flagset.settings.notifiers.${draft.kind}.label`),
@@ -226,42 +148,18 @@ function NotifierForm({
             />
           </Setting>
 
-          <div role="group" aria-labelledby="notifier-headers" className="flex flex-col gap-2">
-            <Label id="notifier-headers">{optional(t("flagset.settings.notifiers.headers"))}</Label>
-            {draft.headers.map((h, i) => (
-              <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] items-center gap-2">
-                <Input
-                  className="font-mono"
-                  aria-label={t("flagset.settings.notifiers.headerName")}
-                  value={h.name}
-                  onChange={(e) => setHeader(i, { name: e.target.value })}
-                />
-                <Input
-                  className="font-mono"
-                  aria-label={t("flagset.settings.notifiers.headerValue")}
-                  value={h.value}
-                  onChange={(e) => setHeader(i, { value: e.target.value })}
-                />
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t("flagset.settings.notifiers.removeHeader")}
-                  onClick={() => set({ headers: draft.headers.filter((_, j) => j !== i) })}
-                >
-                  <XIcon />
-                </Button>
-              </div>
-            ))}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="-ml-3 self-start"
-              onClick={() => set({ headers: [...draft.headers, { name: "", value: "" }] })}
-            >
-              <PlusIcon />
-              {t("flagset.settings.notifiers.addHeader")}
-            </Button>
-          </div>
+          <KeyValueRows
+            id="notifier-headers"
+            label={optional(t("flagset.settings.notifiers.headers"))}
+            rows={draft.headers}
+            onChange={(headers) => set({ headers })}
+            labels={{
+              name: t("flagset.settings.notifiers.headerName"),
+              value: t("flagset.settings.notifiers.headerValue"),
+              add: t("flagset.settings.notifiers.addHeader"),
+              remove: t("flagset.settings.notifiers.removeHeader"),
+            }}
+          />
         </>
       )}
     </div>
