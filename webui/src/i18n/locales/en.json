@@ -622,7 +622,7 @@
         "add": "Add exporter",
         "feature": {
           "title": "Feature events",
-          "subtitle": "The relay proxy records one feature event each time a flag of this flagset is evaluated: which flag, which variation, for which user, and why. Export them to see how your flags are used, to debug an unexpected variation, and as the exposure side of an experiment (who saw which variation). Flags record them unless their evaluations are not tracked. The exporters reach the relay proxy through the goff-proxy.yaml on the company's Relay proxy page.",
+          "subtitle": "The relay proxy records one feature event each time a flag of this flagset is evaluated: which flag, which variation, for which user, and why. Export them to see how your flags are used, to debug an unexpected variation, and as the exposure side of an experiment (who saw which variation). Flags record them unless their evaluations are not tracked. Relay proxies load the exporters from Studio when they start.",
           "summary_one": "{{count}} exporter · {{on}} on · {{off}} off",
           "summary_other": "{{count}} exporters · {{on}} on · {{off}} off",
           "addHeading": "Add an exporter for feature events",
@@ -659,7 +659,7 @@
         },
         "save": "Save changes",
         "removeTitle": "Remove exporter?",
-        "removeDesc": "Remove \"{{name}}\"? A relay proxy keeps exporting to it until its goff-proxy.yaml is regenerated from the company's Relay proxy page.",
+        "removeDesc": "Remove \"{{name}}\"? Relay proxies keep exporting to it until they restart.",
         "saved": "Exporters saved",
         "saveError": "Failed to save exporters",
         "s3": { "label": "Amazon S3", "hint": "Write event files to an S3 bucket. The relay proxy signs in with the AWS credentials of its environment." },
