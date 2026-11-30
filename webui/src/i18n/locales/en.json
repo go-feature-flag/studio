@@ -31,7 +31,8 @@
     "copied": "Copied to clipboard",
     "copyError": "Couldn't copy to clipboard",
     "close": "Close",
-    "more": "More"
+    "more": "More",
+    "retry": "Retry"
   },
   "nav": {
     "company": "Company",
@@ -612,7 +613,8 @@
         "slack": { "label": "Slack", "hint": "Post to a channel through an incoming webhook" },
         "discord": { "label": "Discord", "hint": "Post to a channel through a webhook" },
         "microsoftteams": { "label": "Microsoft Teams", "hint": "Post to a channel through a workflow webhook" },
-        "webhook": { "label": "Webhook", "hint": "POST a signed JSON payload to your endpoint" }
+        "webhook": { "label": "Webhook", "hint": "POST a signed JSON payload to your endpoint" },
+        "loadError": "Couldn't load this flagset's notifiers. Retry before changing them."
       },
       "exporters": {
         "title": "Exporters",
@@ -701,7 +703,8 @@
           "tracerName": { "label": "Tracer name", "hint": "Name of the tracer the spans are created with." },
           "flushInterval": { "label": "Flush interval (ms)", "hint": "How long the relay proxy buffers events before sending them." },
           "maxEventInMemory": { "label": "Buffer size", "hint": "Send as soon as this many events are waiting, even before the interval." }
-        }
+        },
+        "loadError": "Couldn't load this flagset's exporters. Retry before changing them."
       }
     }
   },

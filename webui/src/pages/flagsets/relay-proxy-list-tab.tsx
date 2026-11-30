@@ -8,7 +8,7 @@ import { useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import { useCustom, useCustomMutation, useTranslate } from "@refinedev/core";
 import { toast } from "sonner";
-import { InfoIcon, PencilIcon, PlusIcon } from "lucide-react";
+import { InfoIcon, PencilIcon, PlusIcon, RotateCwIcon } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -97,6 +97,10 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
     queryOptions: { queryKey: [`flagset-${resource}`, flagsetId] },
   });
   const items = Array.isArray(query.data?.data) ? query.data!.data : [];
+  // Every save PUTs the whole list, so nothing is added until it has loaded:
+  // adding to an empty stand-in would wipe the stored items.
+  const failed = query.isError && !Array.isArray(query.data?.data);
+  const ready = !query.isLoading && !failed;
   const { mutate, mutation } = useCustomMutation();
   const [dialog, setDialog] = useState<DialogState<K>>(null);
 
@@ -119,6 +123,21 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
     const same = items.filter((n) => n.kind === kind).length;
     return same ? `${label(kind)} ${same + 1}` : label(kind);
   };
+
+  if (failed) {
+    return (
+      <Alert variant="destructive">
+        <InfoIcon className="h-4 w-4" />
+        <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+          <span>{t("loadError")}</span>
+          <Button variant="outline" size="sm" disabled={query.isFetching} onClick={() => query.refetch()}>
+            <RotateCwIcon />
+            {translate("common.retry")}
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -159,6 +178,7 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
                         variant="outline"
                         className="h-14 justify-start gap-3 px-3.5"
                         aria-label={bt("addKind", { kind: label(k) })}
+                        disabled={!ready}
                         onClick={() => setDialog({ index: null, kind: k, block: b })}
                       >
                         <Logo kind={k} className="size-6" />

@@ -6,6 +6,7 @@ import type { Notifier } from "@/types/api";
 const h = vi.hoisted(() => ({
   notifiers: [] as unknown,
   isLoading: false,
+  isError: false,
   isPending: false,
   url: "",
   refetch: vi.fn(),
@@ -18,7 +19,16 @@ vi.mock("@refinedev/core", () => ({
   useTranslate: () => (key: string) => key,
   useCustom: (args: { url: string }) => {
     h.url = args.url;
-    return { query: { data: { data: h.notifiers }, isLoading: h.isLoading, refetch: h.refetch } };
+    return {
+      query: {
+        // A failed first load has no data at all.
+        data: h.isError ? undefined : { data: h.notifiers },
+        isLoading: h.isLoading,
+        isError: h.isError,
+        isFetching: false,
+        refetch: h.refetch,
+      },
+    };
   },
   useCustomMutation: () => ({ mutate: h.mutate, mutation: { isPending: h.isPending } }),
 }));
@@ -49,6 +59,7 @@ const saved = (n = 0) => (h.mutate.mock.calls[n][0] as { values: { notifiers: No
 beforeEach(() => {
   h.notifiers = [];
   h.isLoading = false;
+  h.isError = false;
   h.isPending = false;
   h.refetch.mockReset();
   h.mutate.mockReset();
@@ -75,6 +86,31 @@ describe("NotifiersTab list", () => {
       expect(screen.queryByText(T("emptyTitle")) !== null).toBe(!tt.wantLoading);
     });
   }
+
+  // Every save PUTs the whole list: adding to a list that hasn't loaded would
+  // wipe the stored notifiers.
+  const unloaded = [
+    { name: "while loading, the kind cards are disabled", setup: () => (h.isLoading = true), wantCards: 4 },
+    { name: "a failed load shows an error instead of the kind cards", setup: () => (h.isError = true), wantCards: 0 },
+  ];
+  for (const tt of unloaded) {
+    it(tt.name, () => {
+      tt.setup();
+      render(<NotifiersTab flagsetId="fs-1" canManage />);
+      const cards = screen.queryAllByRole("button", { name: T("addKind") });
+      expect(cards).toHaveLength(tt.wantCards);
+      for (const c of cards) expect(c).toBeDisabled();
+      expect(screen.queryByText(T("emptyTitle"))).not.toBeInTheDocument();
+    });
+  }
+
+  it("a failed load can be retried", async () => {
+    h.isError = true;
+    render(<NotifiersTab flagsetId="fs-1" canManage />);
+    expect(screen.getByText(T("loadError"))).toBeInTheDocument();
+    await user().click(screen.getByRole("button", { name: "common.retry" }));
+    expect(h.refetch).toHaveBeenCalledOnce();
+  });
 
   it("renders each notifier with its kind, target and state", () => {
     h.notifiers = [slack, hook, { name: "Room", kind: "microsoftteams", enabled: true }];
