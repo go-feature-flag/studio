@@ -22,30 +22,16 @@ describe("CodeBlock", () => {
     expect(REGISTERED_LANGUAGES.length).toBe(12);
   });
 
-  it("renders the code under an explicit light theme", () => {
-    themeState.theme = "light";
-    const { container } = render(
-      <CodeBlock code="const x = 1;" language="typescript" />,
-    );
-    expect(container.textContent).toContain("const x = 1;");
+  it.each([
+    { theme: "light", code: "const x = 1;", language: "typescript" },
+    { theme: "dark", code: "let y = 2", language: "go" },
+  ] as const)("renders the code under an explicit $theme theme", ({ theme, code, language }) => {
+    themeState.theme = theme;
+    const { container } = render(<CodeBlock code={code} language={language} />);
+    expect(container.textContent).toContain(code);
   });
 
-  it("renders the code under an explicit dark theme", () => {
-    themeState.theme = "dark";
-    const { container } = render(
-      <CodeBlock code="let y = 2" language="go" />,
-    );
-    expect(container.textContent).toContain("let y = 2");
-  });
-
-  it("renders under the system theme without throwing (matchMedia)", () => {
-    themeState.theme = "system";
-    expect(() =>
-      render(<CodeBlock code="z := 3" language="go" />),
-    ).not.toThrow();
-  });
-
-  it("removes the matchMedia change listener on unmount (system theme)", () => {
+  it("renders under the system theme and removes the matchMedia change listener on unmount", () => {
     themeState.theme = "system";
     const remove = vi.fn();
     const mql = {
@@ -57,7 +43,8 @@ describe("CodeBlock", () => {
       .spyOn(window, "matchMedia")
       .mockReturnValue(mql as unknown as MediaQueryList);
 
-    const { unmount } = render(<CodeBlock code="x" language="go" />);
+    const { container, unmount } = render(<CodeBlock code="z := 3" language="go" />);
+    expect(container.textContent).toContain("z := 3");
     unmount();
 
     expect(remove).toHaveBeenCalled();

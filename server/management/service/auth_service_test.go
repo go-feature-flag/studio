@@ -111,7 +111,8 @@ func authExchangeService(t *testing.T, users *repository.UserRepo, idClaims stri
 			idClaims = string(b)
 		}
 	}
-	idToken := "e30." + base64.RawURLEncoding.EncodeToString([]byte(idClaims)) + ".sig"
+	// {"alg":"none","typ":"JWT"}: go-oidc rejects a header without an alg even when the signature check is skipped.
+	idToken := "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0." + base64.RawURLEncoding.EncodeToString([]byte(idClaims)) + ".sig"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.FormValue("code_verifier") != "verifier" {
 			http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
@@ -128,46 +129,6 @@ func authExchangeService(t *testing.T, users *repository.UserRepo, idClaims stri
 		verifier: oidc.NewVerifier("", nil, &oidc.Config{
 			SkipClientIDCheck: true, SkipExpiryCheck: true, SkipIssuerCheck: true, InsecureSkipSignatureCheck: true,
 		}),
-	}
-}
-
-func TestExchangeEmailVerified(t *testing.T) {
-	users := repository.NewUserRepo(testutil.StartPostgres(t))
-
-	// Some IdPs (AWS Cognito) send the claim as a string.
-	for _, v := range []string{`false`, `"false"`, `null`} {
-		t.Run("email_verified="+v+" is rejected", func(t *testing.T) {
-			s := authExchangeService(t, users, `{"sub":"s1","email":"unverified@acme.com","email_verified":`+v+`}`)
-			_, _, err := s.Exchange(t.Context(), "code", "verifier", testNonce)
-			require.ErrorContains(t, err, "email not verified")
-			_, err = users.GetByEmail(t.Context(), "unverified@acme.com")
-			assert.ErrorIs(t, err, repository.ErrNotFound, "no account is created")
-		})
-	}
-
-	t.Run("missing email_verified is rejected", func(t *testing.T) {
-		s := authExchangeService(t, users, `{"sub":"s2","email":"noclaim@acme.com"}`)
-		_, _, err := s.Exchange(t.Context(), "code", "verifier", testNonce)
-		require.ErrorContains(t, err, "email not verified")
-	})
-
-	t.Run("missing email_verified is accepted with AllowUnverifiedEmail", func(t *testing.T) {
-		s := authExchangeService(t, users, `{"sub":"s2","email":"noclaim@acme.com"}`)
-		s.cfg.Auth.AllowUnverifiedEmail = true
-		s.adminEmails = map[string]struct{}{"noclaim@acme.com": {}}
-		u, token, err := s.Exchange(t.Context(), "code", "verifier", testNonce)
-		require.NoError(t, err)
-		assert.Equal(t, "noclaim@acme.com", u.Email)
-		assert.NotEmpty(t, token)
-		assert.False(t, u.IsSuperAdmin, "an unverified email never grants super admin")
-	})
-
-	for _, v := range []string{`true`, `"true"`} {
-		t.Run("email_verified="+v+" is accepted", func(t *testing.T) {
-			s := authExchangeService(t, users, `{"sub":"s3","email":"verified@acme.com","email_verified":`+v+`}`)
-			_, _, err := s.Exchange(t.Context(), "code", "verifier", testNonce)
-			require.NoError(t, err)
-		})
 	}
 }
 
@@ -191,16 +152,43 @@ func withUserInfo(t *testing.T, s *AuthService, status int, body string) *int {
 	return &calls
 }
 
-func TestExchangeEmailVerifiedFromUserInfo(t *testing.T) {
+// TestExchangeEmailVerified: email_verified comes from the id_token, else from
+// userinfo (status 0 means the provider has none).
+func TestExchangeEmailVerified(t *testing.T) {
 	users := repository.NewUserRepo(testutil.StartPostgres(t))
 	tests := []struct {
-		name      string
-		idClaims  string
-		status    int
-		userInfo  string
-		wantErr   string
-		wantCalls int
+		name            string
+		idClaims        string
+		status          int
+		userInfo        string
+		allowUnverified bool
+		wantErr         string
+		wantCalls       int
 	}{
+		// Some IdPs (AWS Cognito) send the claim as a string.
+		{
+			name:     "string false in id_token is rejected",
+			idClaims: `{"sub":"s1","email":"unverified@acme.com","email_verified":"false"}`,
+			wantErr:  "email not verified",
+		},
+		{
+			name:     "null in id_token is rejected",
+			idClaims: `{"sub":"s1","email":"unverified@acme.com","email_verified":null}`,
+			wantErr:  "email not verified",
+		},
+		{
+			name:     "string true in id_token is accepted",
+			idClaims: `{"sub":"s3","email":"verified@acme.com","email_verified":"true"}`,
+		},
+		{
+			name:     "missing without userinfo is rejected",
+			idClaims: `{"sub":"s2","email":"noclaim@acme.com"}`,
+			wantErr:  "email not verified",
+		},
+		{
+			name:     "missing is accepted with AllowUnverifiedEmail",
+			idClaims: `{"sub":"s2","email":"noclaim@acme.com"}`, allowUnverified: true,
+		},
 		{
 			name:     "missing in id_token, verified in userinfo",
 			idClaims: `{"sub":"u1","email":"ui1@acme.com"}`,
@@ -259,21 +247,29 @@ func TestExchangeEmailVerifiedFromUserInfo(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := authExchangeService(t, users, tt.idClaims)
-			calls := withUserInfo(t, s, tt.status, tt.userInfo)
+			s.cfg.Auth.AllowUnverifiedEmail = tt.allowUnverified
+			calls := new(int)
+			if tt.status != 0 {
+				calls = withUserInfo(t, s, tt.status, tt.userInfo)
+			}
 			var claims struct {
 				Email string `json:"email"`
 			}
 			require.NoError(t, json.Unmarshal([]byte(tt.idClaims), &claims))
 			s.adminEmails = map[string]struct{}{claims.Email: {}}
 
-			u, _, err := s.Exchange(t.Context(), "code", "verifier", testNonce)
+			u, token, err := s.Exchange(t.Context(), "code", "verifier", testNonce)
 			assert.Equal(t, tt.wantCalls, *calls)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
+				_, err = users.GetByEmail(t.Context(), claims.Email)
+				assert.ErrorIs(t, err, repository.ErrNotFound, "no account is created")
 				return
 			}
 			require.NoError(t, err)
-			assert.True(t, u.IsSuperAdmin, "a verified admin email grants super admin")
+			assert.NotEmpty(t, token)
+			assert.Equal(t, !tt.allowUnverified, u.IsSuperAdmin,
+				"a verified admin email grants super admin, an unverified one never does")
 		})
 	}
 }
@@ -492,21 +488,28 @@ func TestRandomState(t *testing.T) {
 
 func TestExchangeErrors(t *testing.T) {
 	users := repository.NewUserRepo(testutil.StartPostgres(t))
+	// Bound to the IdP's previous sub, as after recreating the Keycloak container.
+	_, err := users.UpsertFromOIDC(t.Context(), repository.OIDCLogin{Email: "bound@acme.com", Sub: "old-sub"})
+	require.NoError(t, err)
 	tests := []struct {
 		name    string
 		claims  string
 		wantErr string
+		wantIs  error
 	}{
-		{"email claim missing", `{"sub":"s6","email_verified":true}`, "email claim missing"},
-		{"claims of the wrong type", `{"sub":"s8","email":42}`, "decode claims"},
-		{"sub missing", `{"email":"nosub@acme.com","email_verified":true}`, repository.ErrMissingIdentity.Error()},
+		{"email claim missing", `{"sub":"s6","email_verified":true}`, "email claim missing", ErrLoginRejected},
+		{"claims of the wrong type", `{"sub":"s8","email":42}`, "decode claims", ErrLoginRejected},
+		{"sub missing", `{"email":"nosub@acme.com","email_verified":true}`,
+			repository.ErrMissingIdentity.Error(), ErrLoginRejected},
+		{"email bound to another sub", `{"sub":"new-sub","email":"bound@acme.com","email_verified":true}`,
+			"account is linked to another identity", ErrForbidden},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := authExchangeService(t, users, tt.claims)
 			_, _, err := s.Exchange(t.Context(), "code", "verifier", testNonce)
 			assert.ErrorContains(t, err, tt.wantErr)
-			assert.ErrorIs(t, err, ErrLoginRejected, "an IdP-side problem, not a server failure")
+			assert.ErrorIs(t, err, tt.wantIs, "a client error, not a server failure")
 		})
 	}
 

@@ -2,147 +2,167 @@ package service
 
 import (
 	"context"
-	_ "embed"
-	"encoding/json"
-	"net"
-	"net/url"
-	"slices"
-	"strconv"
-	"strings"
-	"text/template"
-	"unicode"
+	"errors"
+	"fmt"
+	"time"
 
 	"github.com/gofeatureflag/flag-management-system/server/management/model"
+	"github.com/gofeatureflag/flag-management-system/server/management/repository"
 )
 
-//go:embed templates/goff-proxy.yaml.tmpl
-var relayProxyTemplateText string
-
-// The DB URI reuses Studio's host and database but never its credentials: the
-// relay proxy gets its own role that only needs SELECT on goff_flags. A flagset without a key
-// is commented out because the relay proxy rejects a flagset with no apiKeys,
-// and an empty flagSets list would make it fall back to top-level retrievers.
-var relayProxyTemplate = template.Must(template.New("goff-proxy.yaml").Funcs(template.FuncMap{
-	"quote":      strconv.Quote,
-	"comment":    yamlComment,
-	"enrichment": yamlEnrichment,
-	"options":    exporterOptions,
-}).Parse(relayProxyTemplateText))
-
-type yamlOption struct{ Key, Value string }
-
-// exporterOptions lists the options an exporter sets, under their relay proxy
-// names and ready to be written. Its kafka settings, headers and meta are
-// nested, so the template writes them.
-func exporterOptions(e model.Exporter) []yamlOption {
-	var opts []yamlOption
-	text := func(key, value string) {
-		if value != "" {
-			opts = append(opts, yamlOption{key, strconv.Quote(value)})
-		}
-	}
-	number := func(key string, value int64) {
-		if value != 0 {
-			opts = append(opts, yamlOption{key, strconv.FormatInt(value, 10)})
-		}
-	}
-	text("eventType", e.EventType)
-	number("flushInterval", e.FlushInterval)
-	number("maxEventInMemory", e.MaxEventInMemory)
-	text("outputDir", e.OutputDir)
-	text("bucket", e.Bucket)
-	text("container", e.Container)
-	text("accountName", e.AccountName)
-	text("accountKey", e.AccountKey)
-	text("path", e.Path)
-	text("format", e.Format)
-	text("filename", e.Filename)
-	text("csvTemplate", e.CsvTemplate)
-	text("parquetCompressionCodec", e.ParquetCompressionCodec)
-	text("endpointUrl", e.EndpointURL)
-	text("secret", e.Secret)
-	text("queueUrl", e.QueueURL)
-	text("logFormat", e.LogFormat)
-	text("streamArn", e.StreamArn)
-	text("streamName", e.StreamName)
-	text("projectID", e.ProjectID)
-	text("datasetID", e.DatasetID)
-	text("tableName", e.TableName)
-	text("googleCredentials", e.GoogleCredentials)
-	if e.AutoMigrate {
-		opts = append(opts, yamlOption{"autoMigrate", "true"})
-	}
-	text("tracerName", e.TracerName)
-	if e.Kind != model.ExporterKafka {
-		text("topic", e.Topic)
-	}
-	return opts
+// RelayProxySecret returns the company's relay proxy secret, or nil when none
+// was generated yet.
+func (s *CompanyService) RelayProxySecret(ctx context.Context, companyID string) (*model.RelayProxySecret, error) {
+	return s.companies.GetRelayProxySecret(ctx, companyID)
 }
 
-// yamlEnrichment renders the enrichment object as a one-line JSON (hence YAML
-// flow) mapping, or "" when unset, null or empty so the key is left out.
-// Re-marshaling compacts the jsonb text so it stays on its line.
-func yamlEnrichment(raw json.RawMessage) string {
-	var m map[string]any
-	if json.Unmarshal(raw, &m) != nil || len(m) == 0 {
-		return ""
+// RotateRelayProxySecret generates a new relay proxy secret for the company.
+// The replaced one stays valid for req.KeepPreviousSeconds, so relay proxies
+// can move to the new one. An active previous secret must expire or be
+// explicitly revoked before another rotation.
+func (s *CompanyService) RotateRelayProxySecret(
+	ctx context.Context, actorID, companyID string, req *model.RotateRelayProxySecretRequest,
+) (*model.RelayProxySecret, error) {
+	if req.KeepPreviousSeconds < 0 || req.KeepPreviousSeconds > model.MaxRelayProxyPreviousSecretSeconds {
+		msg := fmt.Sprintf("keepPreviousSeconds must be between 0 and %d", model.MaxRelayProxyPreviousSecretSeconds)
+		return nil, model.ValidationErrors{{Field: "keepPreviousSeconds", Message: msg}}
 	}
-	b, _ := json.Marshal(m) // decoded from JSON, so it always re-encodes
-	return string(b)
+	keep := time.Duration(req.KeepPreviousSeconds) * time.Second
+	rs, err := s.companies.SetRelayProxySecret(ctx, companyID, newSecret("goff_rp_"), keep)
+	if errors.Is(err, repository.ErrRelayProxyPreviousSecretActive) {
+		return nil, &publicError{kind: ErrConflict, cause: err,
+			msg: "previous relay proxy secret is still valid; wait for it to expire or revoke it before rotating again"}
+	}
+	if err != nil {
+		return nil, writeError(err)
+	}
+	// The secrets themselves are never logged, only when they changed.
+	_ = s.audit.Record(ctx, nil, repository.AuditInput{
+		ActorUserID: &actorID, CompanyID: &companyID,
+		Action: model.AuditActionUpdate, TargetType: model.AuditTargetCompany, TargetID: companyID,
+		After: map[string]any{
+			"relayProxySecretCreatedAt":         rs.CreatedAt,
+			"relayProxyPreviousSecretExpiresAt": rs.PreviousExpiresAt,
+		},
+	})
+	return rs, nil
 }
 
-// yamlComment keeps a free-form name on its comment line: YAML also breaks lines
-// on U+0085/U+2028/U+2029 and rejects control characters, so every
-// non-printable rune becomes a space (strings.Map turns invalid UTF-8 into U+FFFD).
-func yamlComment(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsPrint(r) {
-			return r
-		}
-		return ' '
-	}, s)
+// RevokePreviousRelayProxySecret stops accepting the secret the last rotation
+// replaced, before its expiry. Revoking when there is none is a no-op.
+func (s *CompanyService) RevokePreviousRelayProxySecret(ctx context.Context, actorID, companyID string) error {
+	if err := s.companies.RevokePreviousRelayProxySecret(ctx, companyID); err != nil {
+		return writeError(err)
+	}
+	_ = s.audit.Record(ctx, nil, repository.AuditInput{
+		ActorUserID: &actorID, CompanyID: &companyID,
+		Action: model.AuditActionUpdate, TargetType: model.AuditTargetCompany, TargetID: companyID,
+		After: map[string]any{"relayProxyPreviousSecretExpiresAt": nil},
+	})
+	return nil
 }
 
-// RelayProxyConfig renders the goff-proxy.yaml serving every live flagset of
-// the company.
-func (s *FlagsetService) RelayProxyConfig(ctx context.Context, companyID string) (string, error) {
+// CompanyIDByRelayProxySecret returns the company a relay proxy secret
+// belongs to, or ErrUnauthenticated.
+func (s *CompanyService) CompanyIDByRelayProxySecret(ctx context.Context, secret string) (string, error) {
+	id, err := s.companies.IDByRelayProxySecret(ctx, secret)
+	if errors.Is(err, repository.ErrNotFound) {
+		return "", ErrUnauthenticated
+	}
+	return id, err
+}
+
+// RelayProxyFlagSets returns the company's flagsets as the flagSets of a relay
+// proxy configuration. Each one reads its flags back from Studio with an http
+// retriever: flagsURL gives the URL of a flagset's flags, and authorization is
+// the header the relay proxy authenticated with, so Studio never re-reads the
+// secret.
+func (s *FlagsetService) RelayProxyFlagSets(
+	ctx context.Context, companyID string, flagsURL func(flagsetID string) string, authorization string,
+) (*model.RelayProxyFile, error) {
 	flagsets, err := s.repo.ListForRelayProxy(ctx, companyID)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return renderRelayProxyConfig(flagsets, relayProxyDBURI(s.repo.DBTarget()))
-}
-
-// relayProxyDBURI is the URI the relay proxy should use, as seen from Studio:
-// the host may differ from the relay proxy's network, hence the UI tip. A unix
-// socket host has no URL form, so it stays a placeholder.
-func relayProxyDBURI(host string, port uint16, database string) string {
-	if host == "" || strings.HasPrefix(host, "/") {
-		host = "<host>"
-	}
-	database = url.PathEscape(database)
-	if database == "" {
-		database = "<db>"
-	}
-	return "postgres://goff_relay:<password>@" + net.JoinHostPort(host, strconv.Itoa(int(port))) + "/" + database
-}
-
-func renderRelayProxyConfig(flagsets []model.RelayProxyFlagset, dbURI string) (string, error) {
-	served := false
-	for i, fs := range flagsets {
-		served = served || len(fs.APIKeys) > 0
-		flagsets[i].Notifiers = slices.DeleteFunc(slices.Clone(fs.Notifiers), func(n model.Notifier) bool {
-			return !n.Enabled
-		})
-		flagsets[i].Exporters = slices.DeleteFunc(slices.Clone(fs.Exporters), func(e model.Exporter) bool {
-			return !e.Enabled
+	file := &model.RelayProxyFile{FlagSets: []model.RelayProxyFlagSet{}}
+	for _, fs := range flagsets {
+		// The relay proxy rejects the whole document for one flagset without API keys.
+		if len(fs.APIKeys) == 0 {
+			continue
+		}
+		file.FlagSets = append(file.FlagSets, model.RelayProxyFlagSet{
+			Name:       fs.ID,
+			APIKeys:    fs.APIKeys,
+			FileFormat: "json",
+			Retrievers: []model.RelayProxyRetriever{{
+				Kind:    "http",
+				URL:     flagsURL(fs.ID),
+				Headers: map[string][]string{"Authorization": {authorization}},
+			}},
+			Notifiers:                   relayProxyNotifiers(fs.Notifiers),
+			Exporters:                   relayProxyExporters(fs.Exporters),
+			EvaluationContextEnrichment: fs.EvaluationContextEnrichment,
+			RelayProxySettings:          fs.RelayProxySettings,
 		})
 	}
-	var b strings.Builder
-	err := relayProxyTemplate.Execute(&b, struct {
-		Flagsets []model.RelayProxyFlagset
-		Served   bool
-		URI      string
-	}{flagsets, served, dbURI})
-	return b.String(), err
+	return file, nil
+}
+
+// RelayProxyFlags returns the flags of a flagset of the company as a GO
+// Feature Flag JSON flag file.
+func (s *FlagsetService) RelayProxyFlags(ctx context.Context, companyID, flagsetID string) ([]byte, error) {
+	return s.repo.FlagsForRelayProxy(ctx, companyID, flagsetID)
+}
+
+// relayProxyNotifiers keeps the enabled notifiers, in the relay proxy's shape.
+func relayProxyNotifiers(ns []model.Notifier) []model.RelayProxyNotifier {
+	var out []model.RelayProxyNotifier
+	for _, n := range ns {
+		if !n.Enabled {
+			continue
+		}
+		out = append(out, model.RelayProxyNotifier{Kind: n.Kind, WebhookURL: n.WebhookURL, EndpointURL: n.EndpointURL,
+			Secret: n.Secret, Headers: headerLists(n.Headers)})
+	}
+	return out
+}
+
+// relayProxyExporters keeps the enabled exporters, in the relay proxy's shape.
+func relayProxyExporters(es []model.Exporter) []model.RelayProxyExporter {
+	var out []model.RelayProxyExporter
+	for _, e := range es {
+		if !e.Enabled {
+			continue
+		}
+		re := model.RelayProxyExporter{
+			Kind: e.Kind, EventType: e.EventType, FlushInterval: e.FlushInterval, MaxEventInMemory: e.MaxEventInMemory,
+			OutputDir: e.OutputDir, Format: e.Format, Filename: e.Filename, CsvTemplate: e.CsvTemplate,
+			ParquetCompressionCodec: e.ParquetCompressionCodec, Bucket: e.Bucket, Path: e.Path, Container: e.Container,
+			AccountName: e.AccountName, AccountKey: e.AccountKey, EndpointURL: e.EndpointURL, Secret: e.Secret,
+			Headers: headerLists(e.Headers), Meta: e.Meta, QueueURL: e.QueueURL, LogFormat: e.LogFormat,
+			StreamArn: e.StreamArn, StreamName: e.StreamName,
+			Topic: e.Topic, ProjectID: e.ProjectID, DatasetID: e.DatasetID, TableName: e.TableName,
+			GoogleCredentials: e.GoogleCredentials, AutoMigrate: e.AutoMigrate, TracerName: e.TracerName,
+		}
+		// The relay proxy reads a kafka exporter's topic from its kafka block.
+		if e.Kind == model.ExporterKafka {
+			re.Topic = ""
+			re.Kafka = &model.RelayProxyKafkaConf{Topic: e.Topic, Addresses: e.Addresses}
+		}
+		out = append(out, re)
+	}
+	return out
+}
+
+// headerLists gives each header its one value as a list, as the relay proxy
+// expects; nil when there are none so the key is left out.
+func headerLists(h map[string]string) map[string][]string {
+	if len(h) == 0 {
+		return nil
+	}
+	out := make(map[string][]string, len(h))
+	for k, v := range h {
+		out[k] = []string{v}
+	}
+	return out
 }

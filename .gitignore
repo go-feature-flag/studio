@@ -105,3 +105,10 @@ tmp/
 # ============================================
 .context/
 .gstack/
+/.serena/
+
+# The web UI embedded by the server: GoReleaser copies webui/dist here, only
+# the placeholder is committed. (GoReleaser's own output is the root dist/.)
+!server/management/webui/dist/
+server/management/webui/dist/*
+!server/management/webui/dist/.gitkeep

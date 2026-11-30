@@ -42,22 +42,14 @@ const nameInput = () => screen.getByRole("textbox", { name: "common.displayName"
 const descInput = () => screen.getByRole("textbox", { name: "common.description" });
 
 describe("CompanyDetailsCard", () => {
-  it("edits the given company via refine", () => {
+  it("edits the given company via refine, with success and error notifications", () => {
     render(<CompanyDetailsCard companyId="c1" />);
     expect(h.refineCoreProps).toMatchObject({ resource: "companies", action: "edit", id: "c1", redirect: false });
     expect(h.refineCoreProps.successNotification().message).toBe("companies.edit.success");
+    // The error notification prefers the server message, else a generic one.
+    expect(h.refineCoreProps.errorNotification(new HttpError("name taken", 409)).message).toBe("name taken");
+    expect(h.refineCoreProps.errorNotification(undefined).message).toBe("companies.edit.error");
   });
-
-  const notifications = [
-    { name: "error notification prefers the server message", err: new HttpError("name taken", 409), want: "name taken" },
-    { name: "error notification falls back to a generic message", err: undefined, want: "companies.edit.error" },
-  ];
-  for (const tt of notifications) {
-    it(tt.name, () => {
-      render(<CompanyDetailsCard companyId="c1" />);
-      expect(h.refineCoreProps.errorNotification(tt.err).message).toBe(tt.want);
-    });
-  }
 
   it("saves the form and refreshes the identity", async () => {
     const user = userEvent.setup();
@@ -88,17 +80,29 @@ describe("CompanyDetailsCard", () => {
     });
   }
 
-  it("maps server field errors onto the form", async () => {
-    h.onFinish.mockRejectedValue(
-      new HttpError("validation failed", 400, { displayName: ["already used", "too similar"] }),
-    );
-    const user = userEvent.setup();
-    render(<CompanyDetailsCard companyId="c1" />);
-    await user.type(nameInput(), "Acme");
-    await user.click(screen.getByRole("button", { name: "common.save" }));
-    expect(await screen.findByText("already used, too similar")).toBeInTheDocument();
-    expect(h.refreshIdentity).not.toHaveBeenCalled();
-  });
+  // refine's errorNotification toasts the message; only field errors land on the form.
+  const failures = [
+    {
+      name: "maps server field errors onto the form",
+      err: new HttpError("validation failed", 400, { displayName: ["already used", "too similar"] }),
+      wantField: "already used, too similar",
+    },
+    { name: "an HttpError without field errors leaves the fields valid", err: new HttpError("down", 503) },
+    { name: "a network error leaves the fields valid", err: new TypeError("Failed to fetch") },
+  ];
+  for (const tt of failures) {
+    it(tt.name, async () => {
+      h.onFinish.mockRejectedValue(tt.err);
+      const user = userEvent.setup();
+      render(<CompanyDetailsCard companyId="c1" />);
+      await user.type(nameInput(), "Acme");
+      await user.click(screen.getByRole("button", { name: "common.save" }));
+      await waitFor(() => expect(h.onFinish).toHaveBeenCalled());
+      if (tt.wantField) expect(await screen.findByText(tt.wantField)).toBeInTheDocument();
+      else expect(nameInput()).toHaveAttribute("aria-invalid", "false");
+      expect(h.refreshIdentity).not.toHaveBeenCalled();
+    });
+  }
 
   it("disables the button while saving", () => {
     h.formLoading = true;

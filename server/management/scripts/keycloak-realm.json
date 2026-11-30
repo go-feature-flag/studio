@@ -70,15 +70,16 @@
   ],
   "clients": [
     {
-      "clientId": "goff-mgmt",
-      "secret": "goff-mgmt-secret",
+      "clientId": "goff-studio",
+      "secret": "goff-studio-secret",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "redirectUris": [
-        "http://goff.local:*"
+        "http://goff.local:*",
+        "http://localhost:*"
       ],
       "webOrigins": [
         "+"

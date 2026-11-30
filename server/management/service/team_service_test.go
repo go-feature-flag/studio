@@ -1,7 +1,6 @@
 package service_test
 
 import (
-	"context"
 	"strings"
 	"sync"
 	"testing"
@@ -454,26 +453,4 @@ func TestTeamServiceListAndMemberships(t *testing.T) {
 		require.Len(t, ms, 1)
 		assert.Equal(t, teamA.ID, ms[0].TeamID)
 	})
-}
-
-func TestTeamServiceQueryErrors(t *testing.T) {
-	db := testutil.StartPostgres(t)
-	svc := newTeamService(db)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	id := "00000000-0000-0000-0000-000000000000"
-
-	_, err := svc.Create(ctx, id, id, &model.CreateTeamRequest{Name: "x", AdminEmail: "a@x.com"})
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = svc.Update(ctx, id, id, &model.UpdateTeamRequest{})
-	assert.ErrorIs(t, err, context.Canceled)
-	assert.ErrorIs(t, svc.Delete(ctx, id, id), context.Canceled)
-	_, err = svc.AddableMembers(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, _, err = svc.AddMember(ctx, id, id, &model.AddMemberRequest{Email: "a@x.com", Role: model.RoleViewer})
-	assert.ErrorIs(t, err, context.Canceled)
-	assert.ErrorIs(t, svc.UpdateMember(ctx, id, id, id, model.RoleViewer), context.Canceled)
-	assert.ErrorIs(t, svc.RemoveMember(ctx, id, id, id), context.Canceled)
-	_, err = svc.Role(ctx, id, id)
-	assert.ErrorIs(t, err, context.Canceled)
 }

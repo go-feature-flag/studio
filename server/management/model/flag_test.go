@@ -416,29 +416,31 @@ func withRules(vars map[string]*any, def *flag.Rule, queries ...string) coredto.
 
 // InferFlagTypeCases is exported (test-only) so flag_type_db_test.go can run
 // them through the flag_versions.flag_type column, which mirrors InferFlagType.
+// OpenFeature is what OpenFeatureFlagType maps the inferred type to.
 var InferFlagTypeCases = []struct {
-	Name, Payload, Want string
+	Name, Payload, Want, OpenFeature string
 }{
-	{"boolean", `{"variations":{"on":true,"off":false}}`, "boolean"},
-	{"string", `{"variations":{"a":"x","b":"y"}}`, "string"},
-	{"int", `{"variations":{"a":1,"b":2}}`, "int"},
-	{"float", `{"variations":{"a":1.5,"b":2.5}}`, "float"},
-	{"mixed int/float is float", `{"variations":{"a":1,"b":2.5}}`, "float"},
-	{"mixed float/int is float", `{"variations":{"a":2.5,"b":1}}`, "float"},
-	{"mixed types are unknown", `{"variations":{"on":true,"off":"off"}}`, "unknown"},
-	{"json object", `{"variations":{"a":{"k":"v"},"b":{"k":"w"}}}`, "json"},
-	{"json array", `{"variations":{"a":[1,2],"b":[3]}}`, "json"},
+	{"boolean", `{"variations":{"on":true,"off":false}}`, "boolean", "boolean"},
+	{"string", `{"variations":{"a":"x","b":"y"}}`, "string", "string"},
+	{"int", `{"variations":{"a":1,"b":2}}`, "int", "integer"},
+	{"float", `{"variations":{"a":1.5,"b":2.5}}`, "float", "float"},
+	{"mixed int/float is float", `{"variations":{"a":1,"b":2.5}}`, "float", "float"},
+	{"mixed float/int is float", `{"variations":{"a":2.5,"b":1}}`, "float", "float"},
+	{"mixed types are unknown", `{"variations":{"on":true,"off":"off"}}`, "unknown", ""},
+	{"json object", `{"variations":{"a":{"k":"v"},"b":{"k":"w"}}}`, "json", "object"},
+	{"json array", `{"variations":{"a":[1,2],"b":[3]}}`, "json", "object"},
 	// Lax jsonpath once typed a one-string array as a string.
-	{"json array of one string", `{"variations":{"a":["a"],"b":["b"]}}`, "json"},
-	{"no variations", `{"defaultRule":{}}`, "unknown"},
-	{"empty payload", ``, "unknown"},
-	{"invalid json", `not-json`, "unknown"},
+	{"json array of one string", `{"variations":{"a":["a"],"b":["b"]}}`, "json", "object"},
+	{"no variations", `{"defaultRule":{}}`, "unknown", ""},
+	{"empty payload", ``, "unknown", ""},
+	{"invalid json", `not-json`, "unknown", ""},
 }
 
 func TestInferFlagType(t *testing.T) {
 	for _, tt := range InferFlagTypeCases {
 		t.Run(tt.Name, func(t *testing.T) {
 			assert.Equal(t, tt.Want, InferFlagType(json.RawMessage(tt.Payload)))
+			assert.Equal(t, tt.OpenFeature, OpenFeatureFlagType(json.RawMessage(tt.Payload)))
 		})
 	}
 }
@@ -575,27 +577,6 @@ func TestUsesJSONLogicReduce(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.want, usesJSONLogicReduce(tt.query))
-		})
-	}
-}
-
-func TestOpenFeatureFlagType(t *testing.T) {
-	tests := []struct {
-		name    string
-		payload string
-		want    string
-	}{
-		{"boolean", `{"variations":{"on":true,"off":false}}`, "boolean"},
-		{"string", `{"variations":{"a":"x","b":"y"}}`, "string"},
-		{"int maps to integer", `{"variations":{"a":1,"b":2}}`, "integer"},
-		{"float", `{"variations":{"a":1.5,"b":2.5}}`, "float"},
-		{"json maps to object", `{"variations":{"a":{"k":"v"},"b":{"k":"w"}}}`, "object"},
-		{"unknown maps to empty", `{"defaultRule":{}}`, ""},
-		{"empty payload maps to empty", ``, ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, OpenFeatureFlagType(json.RawMessage(tt.payload)))
 		})
 	}
 }

@@ -11,6 +11,12 @@ import (
 // unit (30s, 5m, 1h): a bare number would be nanoseconds, which Validate
 // rejects.
 type Config struct {
+	// UI serves the embedded web UI. Without API, a reverse proxy must route
+	// /api and /auth on the same origin to a process that serves them.
+	UI bool `koanf:"ui"`
+	// API serves login, the API and the relay proxy routes. Only an API
+	// process needs the database and the OIDC and session settings.
+	API    bool         `koanf:"api"`
 	Server ServerConfig `koanf:"server"`
 	DB     DBConfig     `koanf:"db"`
 	OIDC   OIDCConfig   `koanf:"oidc"`
@@ -26,10 +32,12 @@ type ServerConfig struct {
 	// install holds a single company that every user joins on login.
 	MultiCompany bool `koanf:"multiCompany"`
 	// TrustedProxies lists the CIDR ranges of the reverse proxies in front of
-	// the server (GOFF_MGMT_SERVER_TRUSTEDPROXIES=10.0.0.0/8,172.16.0.0/12).
+	// the server (GOFF_STUDIO_SERVER_TRUSTEDPROXIES=10.0.0.0/8,172.16.0.0/12).
 	// When set, the client IP (rate limits, logs) is the nearest
 	// X-Forwarded-For hop outside these ranges; when empty, it is the socket
 	// address, which behind a proxy is the proxy's for every client.
+	// Forwarded scheme headers are accepted only from these ranges, so relay
+	// proxy retriever URLs preserve HTTPS when TLS terminates at the proxy.
 	TrustedProxies []string `koanf:"trustedProxies"`
 }
 
@@ -91,6 +99,8 @@ type LogConfig struct {
 
 func Default() Config {
 	return Config{
+		UI:  true,
+		API: true,
 		Server: ServerConfig{
 			Port:            8080,
 			ShutdownTimeout: 15 * time.Second,

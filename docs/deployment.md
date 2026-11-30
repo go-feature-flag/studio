@@ -1,7 +1,7 @@
 # Deploying the management API
 
 GO Feature Flag Studio is a work in progress: this guide covers the management API
-(`server/management`) as it is today. There is no release image yet.
+(`server/management`) and the web UI it serves, as they are today.
 
 ## Requirements
 
@@ -12,17 +12,48 @@ GO Feature Flag Studio is a work in progress: this guide covers the management A
 - **HTTPS in front of the server** (a reverse proxy or load balancer). Session cookies are
   `Secure` by default.
 
+## Run the image
+
+The image holds one binary that serves both the API and the web UI. It is published to:
+
+- `ghcr.io/go-feature-flag/studio`
+- `gofeatureflag/studio` (Docker Hub)
+
+Tags are the release version (`0.1.0-beta.1`) and `latest` for the last non-prerelease.
+
+```sh
+docker run -p 8080:8080 \
+  -e GOFF_STUDIO_DB_URL='postgres://user:pass@db:5432/goff?sslmode=require' \
+  -e GOFF_STUDIO_OIDC_ISSUER=https://idp.example.com/realms/goff \
+  -e GOFF_STUDIO_OIDC_CLIENTID=goff-studio \
+  -e GOFF_STUDIO_OIDC_CLIENTSECRET=... \
+  -e GOFF_STUDIO_OIDC_REDIRECTURL=https://studio.example.com/auth/callback \
+  -e GOFF_STUDIO_AUTH_JWTSECRET=... \
+  ghcr.io/go-feature-flag/studio:latest
+```
+
+Every other setting from [Configuration](#configuration) works the same way. The UI is
+served on the same origin as the API, so keep `auth.postLoginRedirect` at its default `/`
+and leave `auth.cookieDomain` empty: no CORS to configure, and the session cookie gets the
+`__Host-` prefix.
+
 ## Build and run
 
 ```sh
 cd server/management
-go build -o goff-management .
-./goff-management --config /etc/goff/management.yaml
+go build -o go-feature-flag-studio .
+./go-feature-flag-studio --config /etc/goff/management.yaml
 ```
 
-The server listens on `server.port` (8080 by default) and answers `GET /health` without a
-session, for liveness and readiness probes. It stops gracefully on `SIGTERM`, waiting up to
-`server.shutdownTimeout` for in-flight requests.
+A plain `go build` serves the API only: the web UI is embedded by the release build. For
+the full binaries and a local image, run `make snapshot` from the repository root (needs
+[GoReleaser](https://goreleaser.com) v2, Node 22 and Docker with Buildx); nothing is published.
+
+The server listens on `server.port` (8080 by default) and answers two probes without a
+session: `GET /health` (liveness) is `200` while the process runs and returns the running
+version (`{"data":{"status":"ok","version":"0.1.0"}}`, `dev` outside a GoReleaser build), and
+`GET /ready` (readiness) is `503` while the database doesn't answer a ping within 2s. It stops
+gracefully on `SIGTERM`, waiting up to `server.shutdownTimeout` for in-flight requests.
 
 ## Configuration
 
@@ -30,9 +61,10 @@ Settings are read from, in increasing priority:
 
 1. built-in defaults,
 2. a YAML file passed with `--config` (keys as in the table below, e.g. `auth.cookieSecure`),
-3. environment variables: `GOFF_MGMT_` + the key in upper case with `.` replaced by `_`
-   (`auth.cookieSecure` → `GOFF_MGMT_AUTH_COOKIESECURE`),
-4. command-line flags (`--server.port`, `--server.multicompany`, `--db.url`, `--log.level`).
+3. environment variables: `GOFF_STUDIO_` + the key in upper case with `.` replaced by `_`
+   (`auth.cookieSecure` → `GOFF_STUDIO_AUTH_COOKIESECURE`),
+4. command-line flags (`--ui`, `--api`, `--server.port`, `--server.multicompany`, `--db.url`,
+   `--log.level`).
 
 A few rules apply to every source:
 
@@ -47,6 +79,8 @@ The server validates the whole configuration at startup and reports every proble
 
 | Key | Default | Notes |
 |---|---|---|
+| `ui` | `true` | Serves the web UI. See [Running the UI and the API separately](#running-the-ui-and-the-api-separately). |
+| `api` | `true` | Serves login, the API and the relay proxy routes. The `db.*`, `oidc.*` and `auth.*` settings are only needed when on. |
 | `server.port` | `8080` | |
 | `server.shutdownTimeout` | `15s` | |
 | `server.enableSwagger` | `false` | Serves `/swagger/index.html`; still requires a session. |
@@ -73,6 +107,24 @@ The server validates the whole configuration at startup and reports every proble
 Keep `db.url`, `oidc.clientSecret` and `auth.jwtSecret` out of the YAML file: pass them as
 environment variables from your secret store.
 
+## Running the UI and the API separately
+
+By default one process serves both. `--ui` and `--api` (`GOFF_STUDIO_UI`, `GOFF_STUDIO_API`)
+split them, for example to scale the API on its own:
+
+| Flags | Serves |
+|---|---|
+| `--ui=true --api=true` (default) | the web UI and the API |
+| `--ui=false --api=true` | the API only: login, `/api/v1/*` and the relay proxy routes |
+| `--ui=true --api=false` | the web UI only |
+| `--ui=false --api=false` | nothing: refused at startup |
+
+Every process answers `GET /health`. A UI-only process needs no database, OIDC or session
+settings, and refuses to start if the binary was built without the web UI (`go build`). The web
+UI calls the API on its own origin, so put both behind one host and route `/api/` and `/auth/`
+to the API processes and everything else to the UI processes. `auth.postLoginRedirect` then
+stays `/`.
+
 ## Database migrations
 
 The schema migrations are embedded in the binary and applied at startup, before the server
@@ -83,7 +135,7 @@ To run migrations yourself (for example from a release job), set `db.migrate=fal
 `server/management/db/migrations` with the [goose](https://github.com/pressly/goose) CLI:
 
 ```sh
-goose -dir server/management/db/migrations postgres "$GOFF_MGMT_DB_URL" up
+goose -dir server/management/db/migrations postgres "$GOFF_STUDIO_DB_URL" up
 ```
 
 ## Behind a reverse proxy
@@ -94,6 +146,10 @@ Terminate TLS at the proxy and forward to the server over http.
   Behind a proxy the socket address is the proxy's, so every user would share one bucket.
   List the proxy ranges in `server.trustedProxies`; the server then reads the client from
   `X-Forwarded-For`, trusting only hops inside those ranges.
+- **Scheme and host.** Preserve the original `Host` and overwrite `X-Forwarded-Proto`
+  with the external scheme (`https` when terminating TLS). Studio accepts forwarded
+  scheme headers only from `server.trustedProxies`; configure those ranges for private
+  and public proxies alike. Relay proxy retriever URLs use this scheme and host.
 - **HSTS.** With `auth.cookieSecure` on, the server sends `Strict-Transport-Security`.
 
 ## Sessions and cookies
@@ -122,6 +178,51 @@ origin is the only one allowed to call the API with credentials (CORS) and to se
   this mode: revoke their access at the identity provider instead.
 - **Multi company** (`server.multiCompany=true`): super admins create companies, each with a
   first admin, and company admins add users by email.
+
+## Connecting relay proxies
+
+GO Feature Flag relay proxies (v1.59.0 or later) can load their flagsets from Studio, so
+flag changes reach them without a configuration file to maintain.
+
+1. As a company admin, open **Company → Relay proxy**. Onboarding already generated the
+   company's relay proxy secret; generate one there otherwise
+   (`POST /api/v1/companies/{companyId}/relay-proxy-secret`).
+2. Copy the snippet shown there into the relay proxy's `goff-proxy.yaml`, and remove any
+   `flagSets` key from that file (the relay proxy refuses both together):
+
+   ```yaml
+   studio:
+     url: https://studio.example.com/api/v1/relay-proxy/flagsets.json
+     headers:
+       Authorization:
+         - Bearer <relay proxy secret>
+   ```
+
+Studio answers with every flagset of the company that has an API key. Each flagset reads its
+flags back from Studio with an `http` retriever, on the host the relay proxy used in
+`studio.url` and with the same secret, so the relay proxy needs no database access. Use a URL
+the relay proxy can reach (a service or network name works), and keep `/api/v1/relay-proxy`
+reachable through your reverse proxy.
+
+Flag changes reach relay proxies on their next poll of each flagset. A running relay proxy
+also applies new or removed flagsets and API keys, with two current relay-proxy limitations:
+
+- A change to a flagset's settings or notifiers only applies after restart. While such a
+  change is pending, API-key updates for that flagset are also ignored, including revocations.
+  Restart affected relay proxies before relying on those key changes.
+- An empty flagset list is rejected. Removing the company's final keyed flagset, or revoking
+  its final API key, leaves running proxies using their previous configuration and keys.
+  Stop those proxies to prevent further evaluations; they cannot start from Studio again
+  until it has at least one flagset with an API key. The same startup requirement applies
+  to a new company.
+
+To rotate the secret without downtime, choose how long the current one stays valid (up to 30
+days) when you click **Rotate secret**. Both secrets work during that time, so update each relay
+proxy's configuration with the new one and restart it; the page shows when the old secret
+expires and lets you revoke it early. Another rotation is blocked until that previous secret
+expires or you explicitly revoke it. Rotating with "Revoke immediately" prevents relay proxies
+using the old secret from fetching further configuration and flags; it does not stop them
+evaluating cached flags.
 
 ## Observability
 

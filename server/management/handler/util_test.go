@@ -33,41 +33,32 @@ func decodeResp(t *testing.T, rec *httptest.ResponseRecorder) model.APIResponse 
 }
 
 func TestResponseHelpers(t *testing.T) {
-	t.Run("ok", func(t *testing.T) {
-		c, rec := newCtx()
-		require.NoError(t, ok(c, map[string]string{"k": "v"}))
-		assert.Equal(t, http.StatusOK, rec.Code)
-		resp := decodeResp(t, rec)
-		assert.Equal(t, map[string]any{"k": "v"}, resp.Data)
-	})
-
-	t.Run("created", func(t *testing.T) {
-		c, rec := newCtx()
-		require.NoError(t, created(c, nil))
-		assert.Equal(t, http.StatusCreated, rec.Code)
-	})
-
-	t.Run("badRequest", func(t *testing.T) {
-		c, rec := newCtx()
-		require.NoError(t, badRequest(c, "bad input"))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
-		resp := decodeResp(t, rec)
-		assert.Equal(t, "bad input", resp.Message)
-	})
-
-	t.Run("notFound", func(t *testing.T) {
-		c, rec := newCtx()
-		require.NoError(t, notFound(c, "gone"))
-		assert.Equal(t, http.StatusNotFound, rec.Code)
-		assert.Equal(t, "gone", decodeResp(t, rec).Message)
-	})
-
-	t.Run("internal", func(t *testing.T) {
-		c, rec := newCtx()
-		require.NoError(t, internal(c, "boom"))
-		assert.Equal(t, http.StatusInternalServerError, rec.Code)
-		assert.Equal(t, "boom", decodeResp(t, rec).Message)
-	})
+	tests := []struct {
+		name     string
+		write    func(*echo.Context) error
+		wantCode int
+		wantMsg  string
+		wantData any
+	}{
+		{"ok", func(c *echo.Context) error { return ok(c, map[string]string{"k": "v"}) }, http.StatusOK, "",
+			map[string]any{"k": "v"}},
+		{"created", func(c *echo.Context) error { return created(c, nil) }, http.StatusCreated, "", nil},
+		{"badRequest", func(c *echo.Context) error { return badRequest(c, "bad input") }, http.StatusBadRequest,
+			"bad input", nil},
+		{"notFound", func(c *echo.Context) error { return notFound(c, "gone") }, http.StatusNotFound, "gone", nil},
+		{"internal", func(c *echo.Context) error { return internal(c, "boom") }, http.StatusInternalServerError,
+			"boom", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, rec := newCtx()
+			require.NoError(t, tt.write(c))
+			assert.Equal(t, tt.wantCode, rec.Code)
+			resp := decodeResp(t, rec)
+			assert.Equal(t, tt.wantMsg, resp.Message)
+			assert.Equal(t, tt.wantData, resp.Data)
+		})
+	}
 }
 
 func TestWriteServiceError(t *testing.T) {
@@ -92,7 +83,7 @@ func TestWriteServiceError(t *testing.T) {
 		name     string
 		err      error
 		wantCode int
-		wantMsg  string // checked when set
+		wantMsg  string // "" means no body
 	}{
 		{"not found", service.ErrNotFound, http.StatusNotFound, "not found"},
 		{"forbidden", service.ErrForbidden, http.StatusForbidden, "forbidden"},
@@ -113,22 +104,21 @@ func TestWriteServiceError(t *testing.T) {
 		{"deadline exceeded is 503", fmt.Errorf("query: %w", context.DeadlineExceeded),
 			http.StatusServiceUnavailable, "service unavailable"},
 		{"unknown error is 500", errors.New("db exploded"), http.StatusInternalServerError, "op failed"},
+		{"client gone is 499", fmt.Errorf("query: %w", context.Canceled), statusClientClosedRequest, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c, rec := newCtx()
 			require.NoError(t, writeServiceError(c, tt.err, "op failed"))
 			assert.Equal(t, tt.wantCode, rec.Code)
-			assert.Equal(t, tt.wantMsg, decodeResp(t, rec).Message)
 			assert.NotContains(t, rec.Body.String(), "secret")
+			if tt.wantMsg == "" {
+				assert.Empty(t, rec.Body.String())
+				return
+			}
+			assert.Equal(t, tt.wantMsg, decodeResp(t, rec).Message)
 		})
 	}
-}
-
-func TestWriteServiceErrorClientGone(t *testing.T) {
-	c, rec := newCtx()
-	require.NoError(t, writeServiceError(c, fmt.Errorf("query: %w", context.Canceled), "op failed"))
-	assert.Equal(t, statusClientClosedRequest, rec.Code)
 }
 
 func TestBindError(t *testing.T) {

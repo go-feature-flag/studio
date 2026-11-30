@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/pflag"
 )
 
-const EnvPrefix = "GOFF_MGMT_"
+const EnvPrefix = "GOFF_STUDIO_"
 
 func Load(flags *pflag.FlagSet) (*Config, error) {
 	k := koanf.New(".")
@@ -58,7 +58,7 @@ func Load(flags *pflag.FlagSet) (*Config, error) {
 	}
 
 	// koanf's default hooks plus string->slice, so comma-separated env values
-	// (GOFF_MGMT_AUTH_ADMINEMAILS=a@x,b@x) become lists instead of one element.
+	// (GOFF_STUDIO_AUTH_ADMINEMAILS=a@x,b@x) become lists instead of one element.
 	var out Config
 	if err := k.UnmarshalWithConf("", &out, koanf.UnmarshalConf{
 		Tag: "koanf",
@@ -98,6 +98,8 @@ func splitList(from, to reflect.Type, data any) (any, error) {
 // resolve non-deterministically.
 func structToMap(c Config) map[string]any {
 	return map[string]any{
+		"ui":                     c.UI,
+		"api":                    c.API,
 		"server.port":            c.Server.Port,
 		"server.shutdowntimeout": c.Server.ShutdownTimeout,
 		"server.enableswagger":   c.Server.EnableSwagger,
@@ -119,6 +121,8 @@ func RegisterFlags(fs *pflag.FlagSet) {
 	fs.String("config", "", "Path to YAML config file")
 	fs.Int("server.port", 0, "HTTP server port")
 	fs.Bool("server.multicompany", false, "Enable multi-company mode (default: mono company)")
+	fs.Bool("ui", true, "Serve the web UI")
+	fs.Bool("api", true, "Serve the API (needs the database and the OIDC settings)")
 	fs.String("db.url", "", "PostgreSQL DSN")
 	fs.String("log.level", "", "Log level (debug|info|warn|error)")
 }

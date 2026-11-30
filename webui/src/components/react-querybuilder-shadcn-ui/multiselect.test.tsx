@@ -56,23 +56,17 @@ describe("MultiSelect menu", () => {
   }
 
   it.each([
-    ["flat", flat],
-    ["groups", grouped],
-  ])("%s: disabled options can't be toggled", async (_, options) => {
+    ["flat", flat, []],
+    ["groups", grouped, ["Group 1", "Group 2"]],
+  ])("%s: renders group labels; disabled options can't be toggled", async (_, options, wantGroups) => {
     const onValueChange = vi.fn();
     render(<MultiSelect options={options} value={[]} onValueChange={onValueChange} />);
     await userEvent.click(screen.getByRole("button"));
     const item = await screen.findByRole("menuitemcheckbox", { name: "Gamma" });
     expect(item).toHaveAttribute("aria-disabled", "true");
+    for (const group of wantGroups) expect(screen.getByText(group)).toBeInTheDocument();
     await userEvent.click(item);
     expect(onValueChange).not.toHaveBeenCalled();
-  });
-
-  it("renders group labels", async () => {
-    render(<MultiSelect options={grouped} value={[]} onValueChange={vi.fn()} />);
-    await userEvent.click(screen.getByRole("button"));
-    expect(await screen.findByText("Group 1")).toBeInTheDocument();
-    expect(screen.getByText("Group 2")).toBeInTheDocument();
   });
 
   it("renders an empty menu without options", async () => {

@@ -156,8 +156,8 @@ func (c *exporterCheck) fail(name, problem string) {
 	c.errs = append(c.errs, model.ValidationError{Field: field, Message: field + " " + problem})
 }
 
-// text sets *dst to the trimmed src, a free-form value written into
-// goff-proxy.yaml.
+// text sets *dst to the trimmed src, a free-form value sent to the relay
+// proxy.
 func (c *exporterCheck) text(dst *string, src, name string, required bool) {
 	*dst = src
 	c.add(validateConfigText(dst, c.prefix+name, maxExporterTextLen))

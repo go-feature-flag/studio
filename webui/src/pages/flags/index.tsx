@@ -280,6 +280,7 @@ export function FlagsPage() {
                 ownersQuery.refetch();
               }}
               tagSuggestions={tagSuggestions}
+              defaultFlagsetId={flagset === ALL ? undefined : flagset}
               autoOpen={searchParams.get("create") === "1"}
               onClosed={() => setParam("create", "", { replace: true })}
             />
@@ -638,7 +639,7 @@ function FilterSelect({
 }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className="h-9 w-[160px] text-sm">
+      <SelectTrigger className="h-9 w-[160px] text-sm" aria-label={allLabel}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

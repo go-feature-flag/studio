@@ -5,7 +5,7 @@ The endpoint-by-endpoint reference is the OpenAPI spec generated from the handle
 `server.enableSwagger` is on (it needs a session too). This page covers what the spec doesn't:
 how to log in, and the conventions every endpoint follows.
 
-The API lives under `/api/v1`. A few routes sit outside it: `GET /health` and the login flow.
+The API lives under `/api/v1`. A few routes sit outside it: `GET /health`, `GET /ready` and the login flow.
 
 ## Authentication
 
@@ -16,7 +16,7 @@ flagset).
 | Route | |
 |---|---|
 | `GET /auth/login` | Redirects the browser to the identity provider. Sets a short-lived state cookie (state, PKCE verifier, nonce). |
-| `GET /auth/callback` | The provider's redirect target. Checks state, PKCE and nonce, creates or updates the user, sets the session cookie and redirects to `auth.postLoginRedirect`. Answers 400 for a refused or invalid login. |
+| `GET /auth/callback` | The provider's redirect target. Checks state, PKCE and nonce, creates or updates the user, sets the session cookie and redirects to `auth.postLoginRedirect`. Answers 400 for a refused or invalid login, and 403 when the email is already linked to another identity (e.g. the identity provider was re-provisioned against an existing database). |
 | `POST /auth/logout`, `POST /api/v1/auth/logout` | Ends every session of the user (copied tokens included) and clears the cookie. Works without a valid session. |
 | `GET /api/v1/auth/me` | The current user, their company and team memberships. |
 | `GET /api/v1/config` | Public settings the web UI reads before login. |
@@ -24,7 +24,12 @@ flagset).
 The session cookie is `__Host-goff_mgmt_session`, or `goff_mgmt_session` when
 `auth.cookieDomain` is set or cookies aren't `Secure` (see the
 [deployment guide](../deployment.md#sessions-and-cookies)). Every `/api/v1` route except
-`/config` and logout answers **401** without a valid session.
+`/config`, logout and `/relay-proxy` answers **401** without a valid session.
+
+The `/api/v1/relay-proxy` routes are for GO Feature Flag relay proxies, not users: they take
+the company's relay proxy secret as `Authorization: Bearer <secret>` and answer **401**
+without it. Their bodies are the relay proxy files themselves, without the envelope below
+(see the [deployment guide](../deployment.md#connecting-relay-proxies)).
 
 Login and callback are rate limited to 5 requests per second per client IP (**429**). No auth
 response is cacheable.

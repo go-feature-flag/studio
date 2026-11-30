@@ -147,6 +147,12 @@ func TestAuthHandlerCallback(t *testing.T) {
 	broken, err := repository.NewDB(t.Context(), config.DBConfig{URL: db.Pool.Config().ConnString()})
 	require.NoError(t, err)
 	broken.Close()
+	// An account bound to the IdP's previous subject, as after recreating the
+	// Keycloak container against an existing database.
+	users := repository.NewUserRepo(db)
+	_, err = users.UpsertFromOIDC(t.Context(), repository.OIDCLogin{Email: "taken@acme.com", Sub: "previous-sub"})
+	require.NoError(t, err)
+	rebound := newAuthService(t, authConfig(fakeOIDC(t, "taken@acme.com")), users)
 
 	rejected := []struct {
 		name, query, cookie string
@@ -166,6 +172,8 @@ func TestAuthHandlerCallback(t *testing.T) {
 			http.StatusBadRequest, "login failed"},
 		{"database failure is a 500, not the user's fault", "state=abc&code=" + code, validCookie,
 			newAuthService(t, cfg, repository.NewUserRepo(broken)), http.StatusInternalServerError, "login failed"},
+		{"email bound to another OIDC subject", "state=abc&code=" + code, validCookie, rebound,
+			http.StatusForbidden, "account is linked to another identity"},
 	}
 	for _, tt := range rejected {
 		t.Run(tt.name, func(t *testing.T) {
@@ -215,22 +223,6 @@ func TestAuthHandlerCallback(t *testing.T) {
 	}
 }
 
-func TestAuthHandlerLogout(t *testing.T) {
-	h := NewAuthHandler(config.Config{Auth: config.AuthConfig{CookieDomain: "goff.local"}}, nil, nil, nil, nil)
-
-	c, rec := reqCtx(http.MethodPost, "")
-	require.NoError(t, h.Logout(c))
-	assert.Equal(t, http.StatusNoContent, rec.Code)
-
-	// Cleared (MaxAge < 0) on the Domain it was set on, otherwise the browser
-	// keeps the original.
-	session := cookieNamed(rec, h.sessionCookie)
-	require.NotNil(t, session, "session cookie should be cleared on logout")
-	assert.Negative(t, session.MaxAge)
-	assert.Equal(t, "goff.local", session.Domain)
-	assert.Equal(t, http.SameSiteLaxMode, session.SameSite)
-}
-
 func TestAuthHandlerMe(t *testing.T) {
 	s := newStack(t)
 	h := NewAuthHandler(config.Config{}, nil, s.userRepo, s.teamSvc, s.companySvc)
@@ -272,8 +264,10 @@ func TestAuthHandlerMe(t *testing.T) {
 }
 
 // A Secure host-only cookie is __Host- prefixed, so a sibling subdomain can't
-// plant one under that name; the prefix requires Secure and no Domain.
-func TestAuthHandlerCookieNames(t *testing.T) {
+// plant one under that name; the prefix requires Secure and no Domain. Logout
+// clears the session cookie (MaxAge < 0) on the Domain it was set on,
+// otherwise the browser keeps the original.
+func TestAuthHandlerCookies(t *testing.T) {
 	tests := []struct {
 		name                   string
 		auth                   config.AuthConfig
@@ -293,11 +287,14 @@ func TestAuthHandlerCookieNames(t *testing.T) {
 
 			c, rec := reqCtx(http.MethodPost, "")
 			require.NoError(t, h.Logout(c))
+			assert.Equal(t, http.StatusNoContent, rec.Code)
 			session := cookieNamed(rec, tt.wantSession)
 			require.NotNil(t, session)
+			assert.Negative(t, session.MaxAge)
+			assert.Equal(t, tt.auth.CookieDomain, session.Domain)
+			assert.Equal(t, http.SameSiteLaxMode, session.SameSite)
 			if strings.HasPrefix(session.Name, "__Host-") {
 				assert.True(t, session.Secure)
-				assert.Empty(t, session.Domain)
 				assert.Equal(t, "/", session.Path)
 			}
 		})

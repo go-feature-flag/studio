@@ -59,25 +59,21 @@ describe("TeamDetailsCard", () => {
   });
 
   const access = [
-    { name: "maintainer can edit", editable: true },
-    { name: "viewer sees disabled fields and no save button", editable: false },
+    { name: "maintainer can edit", editable: true, description: "Core infra" },
+    // A null description is shown as empty.
+    { name: "viewer sees disabled fields and no save button", editable: false, description: null },
   ];
   for (const tt of access) {
     it(tt.name, () => {
+      h.team = { ...team, description: tt.description };
       render(<TeamDetailsCard teamId="t1" editable={tt.editable} />);
       expect(nameInput()).toHaveValue("Platform");
-      expect(descInput()).toHaveValue("Core infra");
+      expect(descInput()).toHaveValue(tt.description ?? "");
       expect(nameInput()).toHaveProperty("disabled", !tt.editable);
       expect(descInput()).toHaveProperty("disabled", !tt.editable);
       expect(saveBtn() !== null).toBe(tt.editable);
     });
   }
-
-  it("a null description is shown as empty", () => {
-    h.team = { ...team, description: null };
-    render(<TeamDetailsCard teamId="t1" editable />);
-    expect(descInput()).toHaveValue("");
-  });
 
   const validation = [
     { name: "name is required", name_: "", desc: "", want: "team.detail.nameRequired" },

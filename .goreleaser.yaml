@@ -1,0 +1,104 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# The only way to build Studio's binaries and images:
+#   make snapshot          local build, nothing published
+#   goreleaser release     from .github/workflows/release.yml, publishes everything
+#
+# Publishing expects the workflow to log in first: ghcr.io with GITHUB_TOKEN
+# (also used to upload to the release release-please created), Docker Hub
+# with the DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets. The Homebrew cask and Scoop
+# manifest are pushed with TAP_GITHUB_TOKEN (the RELEASE_PLEASE_TOKEN secret).
+version: 2
+
+project_name: go-feature-flag-studio
+
+env:
+  - COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+
+before:
+  hooks:
+    # Needs Node 22. corepack runs the pnpm pinned in webui/package.json (packageManager).
+    - corepack enable
+    - sh -c 'cd webui && pnpm install --frozen-lockfile && pnpm build'
+    # go:embed can't reach outside the Go module: copy the UI next to the embed directive.
+    - sh -c 'find server/management/webui/dist -mindepth 1 ! -name .gitkeep -delete && cp -R webui/dist/. server/management/webui/dist/'
+
+builds:
+  - id: go-feature-flag-studio
+    dir: server/management
+    binary: go-feature-flag-studio
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/gofeatureflag/flag-management-system/server/management/internal/version.Version={{ .Version }}
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+dockers_v2:
+  - ids: [go-feature-flag-studio]
+    images:
+      - ghcr.io/go-feature-flag/studio
+      - gofeatureflag/studio
+    tags:
+      - "{{ .Version }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    labels:
+      org.opencontainers.image.title: GO Feature Flag Studio
+      org.opencontainers.image.source: https://github.com/go-feature-flag/studio
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.created: "{{ .Date }}"
+      org.opencontainers.image.licenses: MIT
+
+release:
+  github:
+    owner: go-feature-flag
+    name: studio
+  prerelease: auto
+
+# Same tap and bucket as GO Feature Flag. GITHUB_TOKEN can't push outside this repository,
+# and a fine-grained token has a single owner, so RELEASE_PLEASE_TOKEN must be a classic PAT.
+homebrew_casks:
+  - name: go-feature-flag-studio
+    repository:
+      owner: thomaspoignant
+      name: homebrew-tap
+      branch: master
+      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
+    homepage: https://github.com/go-feature-flag/studio
+    description: Web UI and management API for GO Feature Flag
+    license: MIT
+    hooks:
+      post:
+        # The binary isn't notarized: without this, Gatekeeper refuses to run it.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/go-feature-flag-studio"]
+          end
+
+scoops:
+  - name: go-feature-flag-studio
+    repository:
+      owner: go-feature-flag
+      name: scoop
+      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
+    commit_msg_template: "Scoop update for {{ .ProjectName }} version {{ .Tag }}"
+    homepage: https://github.com/go-feature-flag/studio
+    description: Web UI and management API for GO Feature Flag
+    license: MIT

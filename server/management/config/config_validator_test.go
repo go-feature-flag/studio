@@ -71,6 +71,13 @@ func TestConfigValidate(t *testing.T) {
 		{"relative path without slash", func(c *Config) { c.Auth.PostLoginRedirect = "flags" }, "auth.postLoginRedirect"},
 		{"absolute URL without host", func(c *Config) { c.Auth.PostLoginRedirect = "https:///flags" },
 			"auth.postLoginRedirect"},
+		{"UI only needs no database, OIDC or session settings", func(c *Config) {
+			c.API = false
+			c.DB, c.OIDC, c.Auth = DBConfig{}, OIDCConfig{}, AuthConfig{}
+		}, ""},
+		{"API only", func(c *Config) { c.UI = false }, ""},
+		{"nothing to serve", func(c *Config) { c.UI, c.API = false, false },
+			"ui and api are both false: at least one must be on, or nothing is served"},
 		{"trusted proxies as CIDR ranges", func(c *Config) {
 			c.Server.TrustedProxies = []string{"10.0.0.0/8", "2001:db8::/32"}
 		}, ""},

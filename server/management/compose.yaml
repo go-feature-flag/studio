@@ -5,12 +5,12 @@ services:
     environment:
       POSTGRES_USER: goff
       POSTGRES_PASSWORD: goff
-      POSTGRES_DB: goff_mgmt
+      POSTGRES_DB: goff_studio
     ports: ["5432:5432"]
     volumes: [pgdata:/var/lib/postgresql]
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.4
+    image: quay.io/keycloak/keycloak:26.8
     command: start-dev --import-realm
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin

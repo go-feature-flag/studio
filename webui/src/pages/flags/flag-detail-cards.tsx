@@ -121,7 +121,13 @@ export function TargetingCard({
           <EmptyState variant="inline">{t("flag.detail.noRules")}</EmptyState>
         ) : (
           rules.map((rule, i) => (
-            <RuleDisplay key={i} index={i} name={rule.name} query={rule.query}>
+            <RuleDisplay
+              key={i}
+              index={i}
+              name={rule.name}
+              query={rule.query}
+              off={rule.disable && t("flag.wizard.ruleOff")}
+            >
               <OutcomeView t={t} outcome={ruleOutcome(rule)} names={names} />
             </RuleDisplay>
           ))
@@ -297,19 +303,19 @@ export function SettingsCard({
               )}
             </dd>
           </div>
-          {entries.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {t("flag.detail.metadataEmpty")}
-            </p>
-          ) : (
-            entries.map(([k, v]) => (
-              <div key={k} className="grid grid-cols-[180px_1fr] gap-3">
-                <dt className="font-mono text-xs text-muted-foreground">{k}</dt>
-                <dd className="font-mono text-xs">{formatVariationValue(v)}</dd>
-              </div>
-            ))
-          )}
+          {entries.map(([k, v]) => (
+            <div key={k} className="grid grid-cols-[180px_1fr] gap-3">
+              <dt className="font-mono text-xs text-muted-foreground">{k}</dt>
+              <dd className="font-mono text-xs">{formatVariationValue(v)}</dd>
+            </div>
+          ))}
         </dl>
+        {/* Outside the <dl>: a list may only hold dt/dd groups. */}
+        {entries.length === 0 && (
+          <p className="mt-2.5 text-sm text-muted-foreground">
+            {t("flag.detail.metadataEmpty")}
+          </p>
+        )}
       </CardContent>
     </Card>
   );

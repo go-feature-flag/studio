@@ -35,6 +35,7 @@ function mockApi(
     "/teams/t1/flagsets": () => ok({ id: "fs1", apiKeyCount }),
     "/flagsets/fs1/api-keys": () => ok({ id: "k1" }),
     "/flagsets/fs1/flags": () => ok({ id: "f1" }),
+    "/companies/c1/relay-proxy-secret": () => ok({ secret: "goff_rp_x", createdAt: "2026-11-27T10:00:00Z" }),
     ...overrides,
   };
   server.use(
@@ -133,6 +134,7 @@ describe("OnboardingSetupPage", () => {
           },
         },
       },
+      { path: "/companies/c1/relay-proxy-secret", body: {} },
     ]);
     expect(refreshIdentity).toHaveBeenCalled();
     expect(window.localStorage.getItem("activeCompanyId")).toBe("c1");
@@ -153,6 +155,14 @@ describe("OnboardingSetupPage", () => {
       name: `${"a".repeat(115)}-team`,
       adminEmail: "admin@local",
     });
+  });
+
+  it("a network failure shows the generic error", async () => {
+    mockApi({ "/companies/c1/teams": () => HttpResponse.error() });
+    renderPage();
+    await submitCompany("Acme");
+    expect(await screen.findByText("onboarding.setup.error")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "onboarding.setup.retry" })).toBeInTheDocument();
   });
 
   it("retries from the failed step without re-creating the company", async () => {
@@ -187,6 +197,7 @@ describe("OnboardingSetupPage", () => {
       "/teams/t1/flagsets",
       "/flagsets/fs1/api-keys",
       "/flagsets/fs1/flags",
+      "/companies/c1/relay-proxy-secret",
     ]);
   });
 });

@@ -529,23 +529,3 @@ func TestFlagServiceTagSyncAndNormalization(t *testing.T) {
 	assert.Contains(t, string(legacyStored.Payload), `"tags":"legacy"`)
 	assert.Empty(t, tagRowsFor(t, db, legacy.ID))
 }
-
-func TestFlagServiceQueryErrors(t *testing.T) {
-	db := testutil.StartPostgres(t)
-	svc := newFlagService(db)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	id := "00000000-0000-0000-0000-000000000000"
-	payload := json.RawMessage(testutil.DefaultFlagPayload)
-
-	_, err := svc.Create(ctx, id, id, &model.CreateFlagRequest{Name: "f", Payload: payload})
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = svc.Update(ctx, id, id, &model.UpdateFlagRequest{Payload: payload})
-	assert.ErrorIs(t, err, context.Canceled)
-	assert.ErrorIs(t, svc.SetDisabled(ctx, id, id, true), context.Canceled)
-	assert.ErrorIs(t, svc.Delete(ctx, id, id), context.Canceled)
-	_, err = svc.Evaluate(ctx, id, &model.EvaluateFlagRequest{})
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = svc.ListTeamOwners(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
-}

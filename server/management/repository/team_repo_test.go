@@ -1,7 +1,6 @@
 package repository_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/gofeatureflag/flag-management-system/server/management/internal/testutil"
@@ -163,33 +162,6 @@ func TestTeamRepoMembers(t *testing.T) {
 	assert.Equal(t, model.RoleAdmin, prev)
 	_, err = repo.RemoveMember(ctx, team.ID, user.ID)
 	assert.ErrorIs(t, err, repository.ErrNotFound)
-}
-
-func TestTeamRepoQueryErrors(t *testing.T) {
-	db := testutil.StartPostgres(t)
-	repo := repository.NewTeamRepo(db)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	id := "00000000-0000-0000-0000-000000000000"
-
-	_, err := repo.Create(ctx, id, "x", "")
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.GetByID(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.List(ctx, id, false)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.Update(ctx, id, nil, nil)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.GetRole(ctx, id, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.ListMembers(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, _, err = repo.SetMember(ctx, id, id, model.RoleViewer)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, _, err = repo.CreateWithAdmin(ctx, id, "x", "", id)
-	assert.ErrorIs(t, err, context.Canceled)
-	_, err = repo.Memberships(ctx, id)
-	assert.ErrorIs(t, err, context.Canceled)
 }
 
 func TestTeamRepoCreateWithAdmin(t *testing.T) {

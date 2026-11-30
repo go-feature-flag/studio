@@ -36,31 +36,69 @@ const payload: FlagPayload = {
 };
 
 describe("hydrate/build round-trip", () => {
-  it("rebuilds an equivalent payload", () => {
+  for (const operator of ["between", "notBetween"]) {
+    it(`blocks partial ${operator} ranges and exports completed bounds`, () => {
+      const { result } = renderHook(() => useFlagForm(payload));
+      const setRange = (value: string) => act(() => result.current.setRules((rules) => rules.map((r) => ({
+        ...r,
+        query: { combinator: "and", rules: [{ field: "age", operator, value }] },
+      }))));
+      setRange("10,");
+      expect(result.current.valid).toBe(false);
+      setRange("10,20");
+      expect(result.current.valid).toBe(true);
+      const built = result.current.buildPayload() as FlagPayload;
+      const comparison = { "<=": [10, { var: "age" }, 20] };
+      expect(JSON.parse(built.targeting![0].query!)).toEqual({
+        and: [operator === "between" ? comparison : { "!": comparison }],
+      });
+      setRange(",20");
+      expect(result.current.valid).toBe(false);
+    });
+  }
+
+  for (const operator of ["==", "!="]) {
+    for (const value of ["", " "]) {
+      it(`allows metadata edits with ${operator} ${JSON.stringify(value)} targeting`, () => {
+        const query = { [operator]: [{ var: "email" }, value] };
+        const { result } = renderHook(() => useFlagForm({
+          ...payload,
+          targeting: [{ name: "beta", query: JSON.stringify(query), variation: "on" }],
+        }));
+        act(() => result.current.setDescription("updated"));
+        expect(result.current.valid).toBe(true);
+        const built = result.current.buildPayload() as FlagPayload;
+        expect(built.metadata?.description).toBe("updated");
+        expect(JSON.parse(built.targeting![0].query!)).toEqual({ and: [query] });
+      });
+    }
+  }
+
+  it("rebuilds an equivalent payload, defaulting trackEvents and keeping extra metadata keys", () => {
     const built = buildFlagPayload(hydrateForm(payload));
     expect(built.variations).toEqual({ on: true, off: false });
     expect(built.defaultRule).toEqual({ percentage: { on: 30, off: 70 } });
     expect(Array.isArray(built.targeting)).toBe(true);
+    expect(built.trackEvents).toBe(true);
+    expect(built.metadata).toMatchObject({ description: "desc", owner: "team-x", issue: "JIRA-1" });
+    expect(buildFlagPayload(hydrateForm({ ...payload, trackEvents: false })).trackEvents).toBe(false);
   });
 
-  it("defaults trackEvents to true when omitted and round-trips an explicit value", () => {
-    expect(buildFlagPayload(hydrateForm(payload)).trackEvents).toBe(true);
-    expect(
-      buildFlagPayload(hydrateForm({ ...payload, trackEvents: false }))
-        .trackEvents,
-    ).toBe(false);
-  });
-
-  it("preserves metadata keys beyond description/owner", () => {
-    const built = buildFlagPayload(hydrateForm(payload)) as {
-      metadata?: Record<string, unknown>;
-    };
-    expect(built.metadata).toMatchObject({
-      description: "desc",
-      owner: "team-x",
-      issue: "JIRA-1",
+  const ruleDisableTests: { name: string; disable?: boolean; want: Record<string, unknown> }[] = [
+    { name: "keeps a rule turned off", disable: true, want: { disable: true } },
+    { name: "drops disable: false, the default", disable: false, want: {} },
+    { name: "adds nothing to a rule without disable", want: {} },
+  ];
+  for (const tt of ruleDisableTests) {
+    it(tt.name, () => {
+      const rule = { ...payload.targeting![0], ...(tt.disable !== undefined && { disable: tt.disable }) };
+      const built = buildFlagPayload(hydrateForm({ ...payload, targeting: [rule] })) as {
+        targeting: Record<string, unknown>[];
+      };
+      expect(built.targeting[0]).toEqual({ name: "beta", query: expect.any(String), variation: "on", ...tt.want });
     });
-  });
+  }
+
 });
 
 describe("nextRuleName", () => {
@@ -122,16 +160,10 @@ describe("valueError", () => {
 });
 
 describe("cleanMetadata", () => {
-  it("trims strings and drops empty/undefined values", () => {
-    expect(cleanMetadata({ a: "", b: " x ", c: 0, d: false, e: undefined })).toEqual(
-      { b: "x", c: 0, d: false },
-    );
-  });
-
-  it("keeps non-empty arrays but drops empty ones (tags)", () => {
-    expect(cleanMetadata({ tags: ["a", "b"], empty: [] })).toEqual({
-      tags: ["a", "b"],
-    });
+  it("trims strings and drops empty/undefined values and empty arrays (tags)", () => {
+    expect(
+      cleanMetadata({ a: "", b: " x ", c: 0, d: false, e: undefined, tags: ["a", "b"], empty: [] }),
+    ).toEqual({ b: "x", c: 0, d: false, tags: ["a", "b"] });
   });
 });
 
@@ -142,44 +174,24 @@ describe("tags metadata", () => {
     defaultRule: { variation: "on" },
   });
 
-  it("hydrates metadata.tags into the reserved bucket as an array", () => {
-    const form = hydrateForm(withTags(["beta", "prod"]));
-    expect(form.metadata.tags).toEqual(["beta", "prod"]);
-    // tags must NOT leak into the custom (EnrichmentEditor) bucket.
-    expect(form.customMetadata).toEqual({});
-  });
-
-  it("round-trips tags through build", () => {
-    const built = buildFlagPayload(hydrateForm(withTags(["beta", "prod"]))) as {
-      metadata?: Record<string, unknown>;
-    };
-    expect(built.metadata?.tags).toEqual(["beta", "prod"]);
-  });
-
-  it("drops an empty tags array on build (never persists tags: [])", () => {
-    const built = buildFlagPayload(hydrateForm(withTags([]))) as {
-      metadata?: Record<string, unknown>;
-    };
-    expect(built.metadata?.tags).toBeUndefined();
-  });
-
-  // D4:A — guard against clobbering a pre-existing NON-array `metadata.tags`
-  // (e.g. a scalar authored via the old metadata editor before this feature).
-  // hydrateForm must preserve it untouched through a round-trip; the TagInput's
-  // array coercion is display-only and must never rewrite the stored value.
-  it("preserves a pre-existing non-array metadata.tags untouched", () => {
-    const built = buildFlagPayload(hydrateForm(withTags("legacy-value"))) as {
-      metadata?: Record<string, unknown>;
-    };
-    expect(built.metadata?.tags).toBe("legacy-value");
-  });
-
-  it("exposes form.tags as an empty array when the stored value is non-array", () => {
-    const form = hydrateForm(withTags("legacy-value"));
-    // Reserved bucket keeps the raw value; the useFlagForm `tags` accessor is
-    // what coerces to [] for the TagInput (covered in the useFlagForm block).
-    expect(form.metadata.tags).toBe("legacy-value");
-  });
+  // D4:A — a pre-existing NON-array `metadata.tags` (e.g. a scalar authored via
+  // the old metadata editor) must survive a round-trip untouched; the TagInput's
+  // array coercion is display-only (covered in use-flag-form.test.ts).
+  const tests: { name: string; tags: unknown; wantBuilt: unknown }[] = [
+    { name: "round-trips an array", tags: ["beta", "prod"], wantBuilt: ["beta", "prod"] },
+    { name: "drops an empty array on build (never persists tags: [])", tags: [], wantBuilt: undefined },
+    { name: "preserves a non-array value untouched", tags: "legacy-value", wantBuilt: "legacy-value" },
+  ];
+  for (const tt of tests) {
+    it(tt.name, () => {
+      const form = hydrateForm(withTags(tt.tags));
+      expect(form.metadata.tags).toEqual(tt.tags);
+      // tags must NOT leak into the custom (EnrichmentEditor) bucket.
+      expect(form.customMetadata).toEqual({});
+      const built = buildFlagPayload(form) as { metadata?: Record<string, unknown> };
+      expect(built.metadata?.tags).toEqual(tt.wantBuilt);
+    });
+  }
 });
 
 describe("percentage sum ignores orphaned variation keys (rename bug)", () => {
@@ -218,6 +230,11 @@ describe("percentage sum ignores orphaned variation keys (rename bug)", () => {
     };
     expect(payload.defaultRule?.percentage).toEqual({ a: 60, b: 40 });
   });
+
+  it("buildOutcome weighs a variation without a percentage at 0", () => {
+    const outcome = { mode: "percentage" as const, single: "", percentages: { on: 100 }, prog: newProg() };
+    expect(buildOutcome(outcome, ["on", "off"])).toEqual({ percentage: { on: 100, off: 0 } });
+  });
 });
 
 describe("clampPercentage caps a variation at the remaining room", () => {
@@ -234,6 +251,9 @@ describe("clampPercentage caps a variation at the remaining room", () => {
     // Dragging/typing b past its room snaps to the max possible.
     expect(clampPercentage(95, "b", o, names)).toBe(80);
     expect(clampPercentage(100, "b", o, names)).toBe(80);
+    // Non-numeric input coerces to 0 instead of propagating NaN.
+    expect(clampPercentage(Number("1e"), "b", o, names)).toBe(0);
+    expect(clampPercentage(NaN, "b", o, names)).toBe(0);
   });
 
   it("excludes the variation's own current weight from the cap", () => {
@@ -268,12 +288,6 @@ describe("clampPercentage caps a variation at the remaining room", () => {
     const o = outcome({ a: 60, b: 60, c: 0 });
     expect(clampPercentage(10, "c", o, names)).toBe(0);
   });
-
-  it("coerces non-numeric input to 0 instead of propagating NaN", () => {
-    const o = outcome({ a: 20, b: 0, c: 0 });
-    expect(clampPercentage(Number("1e"), "b", o, names)).toBe(0);
-    expect(clampPercentage(NaN, "b", o, names)).toBe(0);
-  });
 });
 
 describe("variation rename/remove reconciliation", () => {
@@ -296,8 +310,8 @@ describe("variation rename/remove reconciliation", () => {
     expect(nextNames).toEqual(["x"]);
   });
 
-  it("migrates a renamed variation's weight (sum stays 100, no orphan)", () => {
-    const o = pctOutcome({ a: 60, b: 40 });
+  it("migrates a renamed variation's weight and prunes orphaned ones (sum stays 100)", () => {
+    const o = pctOutcome({ a: 60, b: 40, gone: 10 });
     const reconciled = reconcileOutcome(
       o,
       new Map([["a", "x"]]),
@@ -321,35 +335,80 @@ describe("variation rename/remove reconciliation", () => {
   });
 });
 
-describe("progressive rollout keeps distinct initial/end variations", () => {
-  it("buildOutcome emits each step's own variation (off → on)", () => {
-    const outcome = {
-      mode: "progressive" as const,
-      single: "",
-      percentages: {},
-      prog: {
-        initialVariation: "off",
-        endVariation: "on",
-        initialPct: 0,
-        endPct: 100,
-        startDate: "2024-01-01",
-        endDate: "2024-02-01",
+describe("hydrateForm fills in what a hand-written payload leaves out", () => {
+  const tests: { name: string; payload?: FlagPayload; want: Record<string, unknown> }[] = [
+    {
+      name: "no payload starts an empty string flag",
+      payload: undefined,
+      want: { type: "string", variations: [], rules: [], defaultOutcome: { mode: "single", single: "" } },
+    },
+    {
+      name: "string variation values hydrate verbatim",
+      payload: { variations: { a: "x" } },
+      want: { type: "string", variations: [{ name: "a", value: "x" }] },
+    },
+    {
+      name: "a rule without name, query or outcome",
+      payload: { targeting: [{}] },
+      want: { rules: [{ name: "", query: { combinator: "and", rules: [] }, outcome: { mode: "single", single: "" } }] },
+    },
+    {
+      name: "an unparseable query becomes an empty group",
+      payload: { targeting: [{ name: "r", query: "{", variation: "on" }] },
+      want: { rules: [{ name: "r", query: { combinator: "and", rules: [] } }] },
+    },
+    {
+      name: "a progressive rollout without steps",
+      payload: { defaultRule: { progressiveRollout: {} } },
+      want: {
+        defaultOutcome: {
+          mode: "progressive",
+          prog: { initialVariation: "", endVariation: "", initialPct: 0, endPct: 100, startDate: "", endDate: "" },
+        },
       },
-    };
-    const built = buildOutcome(outcome, ["on", "off"]) as {
-      progressiveRollout: {
-        initial: { variation: string; percentage: number; date: string };
-        end: { variation: string; percentage: number; date: string };
+    },
+  ];
+  for (const tt of tests) {
+    it(tt.name, () => {
+      expect(hydrateForm(tt.payload)).toMatchObject(tt.want);
+    });
+  }
+});
+
+describe("progressive rollout keeps distinct initial/end variations", () => {
+  const buildTests: { name: string; startDate: string; endDate: string; wantStart: string; wantEnd: string }[] = [
+    {
+      name: "emits each step's own variation (off → on) and date",
+      startDate: "2024-01-01",
+      endDate: "2024-02-01",
+      wantStart: "2024-01-01T00:00:00.000Z",
+      wantEnd: "2024-02-01T00:00:00.000Z",
+    },
+    { name: "sends an empty date for a step without one", startDate: "", endDate: "", wantStart: "", wantEnd: "" },
+  ];
+  for (const tt of buildTests) {
+    it(`buildOutcome ${tt.name}`, () => {
+      const outcome = {
+        mode: "progressive" as const,
+        single: "",
+        percentages: {},
+        prog: {
+          initialVariation: "off",
+          endVariation: "on",
+          initialPct: 0,
+          endPct: 100,
+          startDate: tt.startDate,
+          endDate: tt.endDate,
+        },
       };
-    };
-    expect(built.progressiveRollout.initial.variation).toBe("off");
-    expect(built.progressiveRollout.end.variation).toBe("on");
-    expect(built.progressiveRollout.initial.variation).not.toBe(
-      built.progressiveRollout.end.variation,
-    );
-    expect(built.progressiveRollout.initial.percentage).toBe(0);
-    expect(built.progressiveRollout.end.percentage).toBe(100);
-  });
+      expect(buildOutcome(outcome, ["on", "off"])).toEqual({
+        progressiveRollout: {
+          initial: { variation: "off", percentage: 0, date: tt.wantStart },
+          end: { variation: "on", percentage: 100, date: tt.wantEnd },
+        },
+      });
+    });
+  }
 
   it("outcomeFromRule hydrates initial/end variations and round-trips the date instant", () => {
     const outcome = outcomeFromRule({
@@ -377,7 +436,7 @@ describe("progressive rollout keeps distinct initial/end variations", () => {
     );
   });
 
-  it("reconcileOutcome migrates both variation refs on rename", () => {
+  it("reconcileOutcome migrates variation refs on rename and clears a removed one", () => {
     const o = {
       mode: "progressive" as const,
       single: "",
@@ -391,34 +450,14 @@ describe("progressive rollout keeps distinct initial/end variations", () => {
         endDate: "2024-02-01",
       },
     };
-    const reconciled = reconcileOutcome(
-      o,
-      new Map([["on", "enabled"]]),
-      new Set(),
-      ["off", "enabled"],
-    );
-    expect(reconciled.prog.initialVariation).toBe("off");
-    expect(reconciled.prog.endVariation).toBe("enabled");
-  });
+    const renamed = reconcileOutcome(o, new Map([["on", "enabled"]]), new Set(), ["off", "enabled"]);
+    expect(renamed.prog.initialVariation).toBe("off");
+    expect(renamed.prog.endVariation).toBe("enabled");
 
-  it("reconcileOutcome clears a removed progressive variation ref", () => {
-    const o = {
-      mode: "progressive" as const,
-      single: "",
-      percentages: {},
-      prog: {
-        initialVariation: "off",
-        endVariation: "on",
-        initialPct: 0,
-        endPct: 100,
-        startDate: "2024-01-01",
-        endDate: "2024-02-01",
-      },
-    };
     // "on" is removed → endVariation collapses to "", initial stays.
-    const reconciled = reconcileOutcome(o, new Map(), new Set(["on"]), ["off"]);
-    expect(reconciled.prog.initialVariation).toBe("off");
-    expect(reconciled.prog.endVariation).toBe("");
+    const removed = reconcileOutcome(o, new Map(), new Set(["on"]), ["off"]);
+    expect(removed.prog.initialVariation).toBe("off");
+    expect(removed.prog.endVariation).toBe("");
   });
 
   it("outcomeValid requires both variations and both dates", () => {
@@ -512,12 +551,12 @@ describe("progressive rollout keeps distinct initial/end variations", () => {
 });
 
 describe("useFlagForm", () => {
-  it("starts clean, becomes dirty on change, and validity tracks percentages", () => {
+  it("starts clean, becomes dirty on change, validity tracks percentages, and reset() restores it", () => {
     const { result } = renderHook(() => useFlagForm(payload));
     expect(result.current.isDirty).toBe(false);
     expect(result.current.valid).toBe(true);
 
-    act(() => result.current.setDescription("new desc"));
+    act(() => result.current.setOwner("someone-else"));
     expect(result.current.isDirty).toBe(true);
 
     act(() =>
@@ -529,6 +568,11 @@ describe("useFlagForm", () => {
       }),
     );
     expect(result.current.valid).toBe(false);
+
+    act(() => result.current.reset());
+    expect(result.current.isDirty).toBe(false);
+    expect(result.current.valid).toBe(true);
+    expect(result.current.owner).toBe("team-x");
   });
 
   it("setTrackEvents flips the flag, marks dirty, and survives buildPayload", () => {
@@ -544,15 +588,6 @@ describe("useFlagForm", () => {
       (result.current.buildPayload() as { trackEvents?: boolean }).trackEvents,
     ).toBe(false);
   });
-
-  it("reset() restores the hydrated state and clears dirty", () => {
-    const { result } = renderHook(() => useFlagForm(payload));
-    act(() => result.current.setOwner("someone-else"));
-    expect(result.current.isDirty).toBe(true);
-    act(() => result.current.reset());
-    expect(result.current.isDirty).toBe(false);
-    expect(result.current.owner).toBe("team-x");
-  });
 });
 
 describe("metadata typed properties", () => {
@@ -564,12 +599,13 @@ describe("metadata typed properties", () => {
       maxRetries: 5,
       ratio: 0.5,
       beta: true,
+      flagged: false,
       label: "blue",
     },
     defaultRule: { variation: "on" },
   };
 
-  it("splits reserved keys from custom metadata on hydrate", () => {
+  it("splits reserved keys from custom metadata on hydrate and merges them back on build", () => {
     const form = hydrateForm(mdPayload);
     // reserved keys stay in metadata; custom keys move to customMetadata.
     expect(Object.keys(form.metadata).sort()).toEqual(["description", "owner"]);
@@ -577,34 +613,13 @@ describe("metadata typed properties", () => {
       maxRetries: 5,
       ratio: 0.5,
       beta: true,
+      flagged: false,
       label: "blue",
     });
-  });
 
-  it("merges custom metadata back into the payload on build", () => {
-    const built = buildFlagPayload(hydrateForm(mdPayload)) as {
-      metadata?: Record<string, unknown>;
-    };
-    expect(built.metadata).toMatchObject({
-      owner: "team-x",
-      description: "desc",
-      maxRetries: 5,
-      ratio: 0.5,
-      beta: true,
-      label: "blue",
-    });
-    expect(typeof built.metadata?.maxRetries).toBe("number");
-    expect(built.metadata?.beta).toBe(true);
-  });
-
-  it("preserves a real false boolean (not dropped as empty)", () => {
-    const form = hydrateForm({
-      variations: { on: true, off: false },
-      metadata: { flagged: false },
-      defaultRule: { variation: "on" },
-    });
     const built = buildFlagPayload(form) as { metadata?: Record<string, unknown> };
-    expect(built.metadata?.flagged).toBe(false);
+    // Typed values survive; a real false is not dropped as empty.
+    expect(built.metadata).toStrictEqual(mdPayload.metadata);
   });
 
   it("custom metadata edits drive dirty + validity through setCustomMetadata", () => {

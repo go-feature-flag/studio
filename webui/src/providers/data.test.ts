@@ -89,21 +89,46 @@ describe("dataProvider contract", () => {
     expect(qs.get("disabled")).toBe("true");
   });
 
-  it("update honors meta.method", async () => {
+  it("getList sends no pagination when it is off and skips empty or non-eq filters", async () => {
+    let url = "";
+    server.use(
+      http.get(`${API_URL}/teams`, ({ request }) => {
+        url = request.url;
+        return HttpResponse.json({});
+      })
+    );
+    const res = await dataProvider.getList({
+      resource: "teams",
+      pagination: { mode: "off", currentPage: 2, pageSize: 10 },
+      filters: [
+        { field: "name", operator: "eq", value: "" },
+        { field: "owner", operator: "eq", value: undefined },
+        { field: "size", operator: "gt", value: 3 },
+        { operator: "or", value: [{ field: "a", operator: "eq", value: "x" }] },
+        { field: "companyId", operator: "eq", value: "c1" },
+      ],
+    });
+    expect(new URL(url).search).toBe("?companyId=c1");
+    expect(res).toEqual({ data: [], total: 0 });
+  });
+
+  it.each([
+    { name: "update honors meta.method", meta: { method: "put" }, want: "PUT" },
+    { name: "update defaults to PATCH", meta: undefined, want: "PATCH" },
+  ])("$name", async ({ meta, want }) => {
     let method = "";
     server.use(
-      http.put(`${API_URL}/flags/f1`, ({ request }) => {
+      http.all(`${API_URL}/flags/f1`, ({ request }) => {
         method = request.method;
         return HttpResponse.json({ data: { id: "f1" } });
       })
     );
-    await dataProvider.update({
-      resource: "flags",
-      id: "f1",
-      variables: {},
-      meta: { method: "put" },
-    });
-    expect(method).toBe("PUT");
+    await dataProvider.update({ resource: "flags", id: "f1", variables: {}, meta });
+    expect(method).toBe(want);
+  });
+
+  it("getApiUrl returns the API base URL", () => {
+    expect(dataProvider.getApiUrl()).toBe(API_URL);
   });
 
   it("custom returns paginated bodies whole and unwraps plain ones", async () => {
@@ -197,4 +222,29 @@ describe("dataProvider getOne/deleteOne", () => {
       expect(res.data).toEqual(tt.want);
     });
   }
+});
+
+
+describe("raw JSON custom requests", () => {
+  it("returns the complete relay proxy response and sends bearer authentication", async () => {
+    const config = { flagSets: [{ name: "production", apiKeys: ["key-1"], customSetting: { enabled: true } }] };
+    let authorization: string | null = null;
+    server.use(http.get(`${API_URL}/relay-proxy/flagsets.json`, ({ request }) => {
+      authorization = request.headers.get("authorization");
+      return HttpResponse.json(config);
+    }));
+    const result = await dataProvider.custom!({
+      url: `${API_URL}/relay-proxy/flagsets.json`, method: "get",
+      headers: { Authorization: "Bearer goff_rp_current" }, meta: { rawResponse: true },
+    });
+    expect(result.data).toEqual(config);
+    expect(authorization).toBe("Bearer goff_rp_current");
+  });
+
+  it("reports invalid JSON instead of displaying an empty configuration", async () => {
+    server.use(http.get(`${API_URL}/relay-proxy/flagsets.json`, () => new HttpResponse("not JSON")));
+    await expect(dataProvider.custom!({
+      url: `${API_URL}/relay-proxy/flagsets.json`, method: "get", meta: { rawResponse: true },
+    })).rejects.toThrow("Response is not valid JSON");
+  });
 });

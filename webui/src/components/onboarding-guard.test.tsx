@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import type { CompanyMembership, TeamMembership } from "@/types/api";
 
 const state = vi.hoisted(() => ({
+  loading: false,
   isSuperAdmin: false,
   mono: true,
   company: null as CompanyMembership | null,
@@ -12,8 +13,8 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@refinedev/core", () => ({
   useGetIdentity: () => ({
-    data: { id: "u1", isSuperAdmin: state.isSuperAdmin },
-    isLoading: false,
+    data: state.loading ? undefined : { id: "u1", isSuperAdmin: state.isSuperAdmin },
+    isLoading: state.loading,
   }),
 }));
 vi.mock("@/providers/auth", () => ({
@@ -62,9 +63,12 @@ describe("OnboardingGuard", () => {
     { name: "multi super admin, no company", mono: false, isSuperAdmin: true, company: null, membership: [], want: "flags page" },
     { name: "multi member, no company", mono: false, isSuperAdmin: false, company: null, membership: [], want: "choice page" },
     { name: "multi member, no team", mono: false, isSuperAdmin: false, company: company("member"), membership: [], want: "flags page" },
+    // Even a user who would pass renders nothing until the identity resolves.
+    { name: "identity still loading", loading: true, mono: false, isSuperAdmin: true, company: company("admin"), membership: [], want: null },
   ])("$name → $want", ({ want, ...s }) => {
-    Object.assign(state, s);
+    Object.assign(state, { loading: false, ...s });
     renderGuard();
-    expect(screen.getByText(want)).toBeInTheDocument();
+    if (want) expect(screen.getByText(want)).toBeInTheDocument();
+    else expect(screen.queryByText(/page$/)).toBeNull();
   });
 });

@@ -136,6 +136,11 @@ describe("CompanyMembersCard change role", () => {
       h.outcome = tt.outcome;
       const user = userEvent.setup();
       render(<CompanyMembersCard companyId="c1" />);
+      // Picking the current role sends nothing.
+      await user.click(screen.getAllByRole("combobox")[1]);
+      await user.click(screen.getByRole("option", { name: "company.roles.member" }));
+      expect(h.mutate).not.toHaveBeenCalled();
+
       await user.click(screen.getAllByRole("combobox")[1]);
       await user.click(screen.getByRole("option", { name: "company.roles.admin" }));
 
@@ -164,6 +169,12 @@ describe("CompanyMembersCard remove member", () => {
       h.outcome = tt.outcome;
       const user = userEvent.setup();
       render(<CompanyMembersCard companyId="c1" />);
+      // Cancel closes the dialog without calling the API.
+      await user.click(screen.getByRole("button", { name: "company.members.removeAria" }));
+      await user.click(screen.getByRole("button", { name: "common.cancel" }));
+      expect(screen.queryByText("company.members.removeTitle")).toBeNull();
+      expect(h.mutate).not.toHaveBeenCalled();
+
       await user.click(screen.getByRole("button", { name: "company.members.removeAria" }));
       expect(screen.getByText("company.members.removeTitle")).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "common.remove" }));
@@ -183,12 +194,13 @@ describe("CompanyMembersCard remove member", () => {
     });
   }
 
-  it("cancel closes the dialog without calling the API", async () => {
+  it("while the removal is in flight, reopening shows it pending", async () => {
+    h.mutate.mockImplementation(() => {});
     const user = userEvent.setup();
     render(<CompanyMembersCard companyId="c1" />);
     await user.click(screen.getByRole("button", { name: "company.members.removeAria" }));
-    await user.click(screen.getByRole("button", { name: "common.cancel" }));
-    expect(screen.queryByText("company.members.removeTitle")).toBeNull();
-    expect(h.mutate).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "common.remove" }));
+    await user.click(screen.getByRole("button", { name: "company.members.removeAria" }));
+    expect(screen.getByRole("button", { name: "common.removing" })).toBeDisabled();
   });
 });

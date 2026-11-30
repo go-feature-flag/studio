@@ -25,22 +25,6 @@ func TestCompanyHandler(t *testing.T) {
 		assert.Equal(t, "Acme", dataMap(t, resp.Data)["displayName"])
 	})
 
-	t.Run("Create bad body", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPost, `{not json`)
-		withClaims(c, admin.ID, true)
-		require.NoError(t, h.Create(c))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
-	})
-
-	t.Run("Create validation error empty name and admin", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPost, `{"displayName":""}`)
-		withClaims(c, admin.ID, true)
-		require.NoError(t, h.Create(c))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
-		assert.Contains(t, decodeResp(t, rec).Errors, "displayName")
-		assert.Contains(t, decodeResp(t, rec).Errors, "adminEmail")
-	})
-
 	t.Run("List as super admin", func(t *testing.T) {
 		testutil.SeedCompany(t, s.db, "Beta")
 		c, rec := reqCtx(http.MethodGet, "")
@@ -59,14 +43,6 @@ func TestCompanyHandler(t *testing.T) {
 		assert.Equal(t, "Gamma", dataMap(t, decodeResp(t, rec).Data)["displayName"])
 	})
 
-	t.Run("Get not found", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodGet, "")
-		params(c, "companyId", missingUUID)
-		withClaims(c, admin.ID, true)
-		require.NoError(t, h.Get(c))
-		assert.Equal(t, http.StatusNotFound, rec.Code)
-	})
-
 	t.Run("Update success", func(t *testing.T) {
 		co := testutil.SeedCompany(t, s.db, "Delta")
 		c, rec := reqCtx(http.MethodPatch, `{"displayName":"Delta Inc"}`)
@@ -75,22 +51,6 @@ func TestCompanyHandler(t *testing.T) {
 		require.NoError(t, h.Update(c))
 		assert.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, "Delta Inc", dataMap(t, decodeResp(t, rec).Data)["displayName"])
-	})
-
-	t.Run("Update not found", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPatch, `{"displayName":"X"}`)
-		params(c, "companyId", missingUUID)
-		withClaims(c, admin.ID, true)
-		require.NoError(t, h.Update(c))
-		assert.Equal(t, http.StatusNotFound, rec.Code)
-	})
-
-	t.Run("Update bad body", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPatch, `{bad`)
-		params(c, "companyId", missingUUID)
-		withClaims(c, admin.ID, true)
-		require.NoError(t, h.Update(c))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
 	})
 
 	t.Run("Delete success", func(t *testing.T) {
@@ -102,12 +62,16 @@ func TestCompanyHandler(t *testing.T) {
 		assert.Equal(t, http.StatusNoContent, rec.Code)
 	})
 
-	t.Run("Delete not found", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodDelete, "")
-		params(c, "companyId", missingUUID)
-		withClaims(c, admin.ID, true)
-		require.NoError(t, h.Delete(c))
-		assert.Equal(t, http.StatusNotFound, rec.Code)
+	onMissing := []string{"companyId", missingUUID}
+	runErrorCases(t, admin.ID, []errorCase{
+		{name: "Create bad body", call: h.Create, body: `{not json`, wantStatus: http.StatusBadRequest},
+		{name: "Create empty name and admin", call: h.Create, body: `{"displayName":""}`,
+			wantStatus: http.StatusBadRequest, wantFields: []string{"displayName", "adminEmail"}},
+		{name: "Get not found", call: h.Get, params: onMissing, wantStatus: http.StatusNotFound},
+		{name: "Update not found", call: h.Update, params: onMissing, body: `{"displayName":"X"}`,
+			wantStatus: http.StatusNotFound},
+		{name: "Update bad body", call: h.Update, params: onMissing, body: `{bad`, wantStatus: http.StatusBadRequest},
+		{name: "Delete not found", call: h.Delete, params: onMissing, wantStatus: http.StatusNotFound},
 	})
 }
 
@@ -139,28 +103,19 @@ func TestCompanyHandlerMembers(t *testing.T) {
 		assert.Equal(t, member.ID, dataMap(t, decodeResp(t, rec).Data)["userId"])
 	})
 
-	t.Run("AddMember invalid role -> 400", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPost, `{"email":"member@acme.com","role":"wizard"}`)
-		params(c, "companyId", co.ID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.AddMember(c))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
-	})
-
-	t.Run("AddMember unknown email -> 404", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPost, `{"email":"ghost@acme.com","role":"member"}`)
-		params(c, "companyId", co.ID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.AddMember(c))
-		assert.Equal(t, http.StatusNotFound, rec.Code)
-	})
-
-	t.Run("AddMember bad body -> 400", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPost, `{`)
-		params(c, "companyId", co.ID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.AddMember(c))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
+	inCompany := []string{"companyId", co.ID}
+	runErrorCases(t, actor.ID, []errorCase{
+		{name: "AddMember invalid role", call: h.AddMember, params: inCompany,
+			body: `{"email":"member@acme.com","role":"wizard"}`, wantStatus: http.StatusBadRequest},
+		{name: "AddMember unknown email", call: h.AddMember, params: inCompany,
+			body: `{"email":"ghost@acme.com","role":"member"}`, wantStatus: http.StatusNotFound},
+		{name: "AddMember bad body", call: h.AddMember, params: inCompany, body: `{`, wantStatus: http.StatusBadRequest},
+		{name: "UpdateMember invalid role", call: h.UpdateMember, params: []string{"companyId", co.ID, "uid", member.ID},
+			body: `{"role":"nope"}`, wantStatus: http.StatusBadRequest},
+		// CompanyService.RemoveMember translates repository.ErrNotFound into
+		// service.ErrNotFound, so removing a non-member returns 404.
+		{name: "RemoveMember not a member", call: h.RemoveMember, params: []string{"companyId", co.ID, "uid", missingUUID},
+			wantStatus: http.StatusNotFound},
 	})
 
 	t.Run("ListMembers success", func(t *testing.T) {
@@ -177,14 +132,6 @@ func TestCompanyHandlerMembers(t *testing.T) {
 		withClaims(c, actor.ID, true)
 		require.NoError(t, h.UpdateMember(c))
 		assert.Equal(t, http.StatusNoContent, rec.Code)
-	})
-
-	t.Run("UpdateMember invalid role -> 400", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPatch, `{"role":"nope"}`)
-		params(c, "companyId", co.ID, "uid", member.ID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.UpdateMember(c))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
 	})
 
 	t.Run("RemoveMember success", func(t *testing.T) {
@@ -209,16 +156,6 @@ func TestCompanyHandlerMembers(t *testing.T) {
 		require.NoError(t, h.RemoveMember(c))
 		assert.Equal(t, http.StatusConflict, rec.Code)
 	})
-
-	t.Run("RemoveMember not a member", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodDelete, "")
-		params(c, "companyId", co.ID, "uid", missingUUID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.RemoveMember(c))
-		// CompanyService.RemoveMember translates repository.ErrNotFound into
-		// service.ErrNotFound, so removing a non-member returns 404.
-		assert.Equal(t, http.StatusNotFound, rec.Code)
-	})
 }
 
 func TestCompanyHandlerTeams(t *testing.T) {
@@ -238,29 +175,19 @@ func TestCompanyHandlerTeams(t *testing.T) {
 		assert.Equal(t, "Platform", dataMap(t, decodeResp(t, rec).Data)["name"])
 	})
 
-	t.Run("CreateTeam missing admin -> 400", func(t *testing.T) {
-		c, rec := reqCtx(http.MethodPost, `{"name":"NoAdmin"}`)
-		params(c, "companyId", co.ID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.CreateTeam(c))
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
-	})
-
-	t.Run("CreateTeam admin not in company -> 404", func(t *testing.T) {
-		outsider := testutil.SeedUser(t, s.db, "outsider@x.com", "Out", false)
-		_ = outsider
-		c, rec := reqCtx(http.MethodPost, `{"name":"T","adminEmail":"outsider@x.com"}`)
-		params(c, "companyId", co.ID)
-		withClaims(c, actor.ID, true)
-		require.NoError(t, h.CreateTeam(c))
-		assert.Equal(t, http.StatusNotFound, rec.Code)
-	})
-
 	t.Run("ListTeams success", func(t *testing.T) {
 		c, rec := reqCtx(http.MethodGet, "")
 		params(c, "companyId", co.ID)
 		withClaims(c, actor.ID, true)
 		require.NoError(t, h.ListTeams(c))
 		assert.Equal(t, http.StatusOK, rec.Code)
+	})
+
+	testutil.SeedUser(t, s.db, "outsider@x.com", "Out", false)
+	runErrorCases(t, actor.ID, []errorCase{
+		{name: "CreateTeam missing admin", call: h.CreateTeam, params: []string{"companyId", co.ID},
+			body: `{"name":"NoAdmin"}`, wantStatus: http.StatusBadRequest},
+		{name: "CreateTeam admin not in company", call: h.CreateTeam, params: []string{"companyId", co.ID},
+			body: `{"name":"T","adminEmail":"outsider@x.com"}`, wantStatus: http.StatusNotFound},
 	})
 }

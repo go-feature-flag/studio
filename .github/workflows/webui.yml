@@ -1,15 +1,10 @@
 name: webui
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'webui/**'
-      - '.github/workflows/webui.yml'
-  pull_request:
-    paths:
-      - 'webui/**'
-      - '.github/workflows/webui.yml'
+  workflow_call:
+    secrets:
+      CODECOV_TOKEN:
+        required: false
 
 defaults:
   run:
@@ -19,13 +14,15 @@ jobs:
   build-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: webui/package.json
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: pnpm
@@ -43,11 +40,15 @@ jobs:
       - name: Build Storybook
         run: pnpm build-storybook
 
+      # The storybook test project renders every story in headless Chromium.
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
       - name: Test
         run: pnpm test:run --coverage
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: webui/coverage/lcov.info
           flags: webui

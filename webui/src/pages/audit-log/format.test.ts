@@ -21,12 +21,9 @@ const mk = (actorEmail: string | null): AuditEntry => ({
 const tStub = (k: string) => k;
 
 describe("actorName / initials", () => {
-  it("uses the email local part and first two letters", () => {
+  it("uses the email local part and first two letters, or system / SY without an actor", () => {
     expect(actorName(mk("maya@acme.io"))).toBe("maya");
     expect(initials(mk("maya@acme.io"))).toBe("MA");
-  });
-
-  it("falls back to system / SY when there is no actor", () => {
     expect(actorName(mk(null))).toBe("system");
     expect(initials(mk(null))).toBe("SY");
   });
@@ -55,28 +52,27 @@ describe("dayLabel", () => {
     expect(dayLabel(yesterday, tStub)).toBe("auditLog.yesterday");
   });
 
-  it("formats older dates instead of using a relative label", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date(2026, 5, 22, 12, 0, 0));
-    const label = dayLabel(new Date(2020, 0, 15), tStub);
-    expect(label).not.toBe("auditLog.today");
-    expect(label).not.toBe("auditLog.yesterday");
-    expect(label).toContain("2020");
-  });
+  const older = [
+    { name: "another year shows the year", d: new Date(2020, 0, 15), wantYear: "2020" },
+    { name: "this year omits the year", d: new Date(2026, 2, 15), wantYear: undefined },
+  ];
+  for (const tt of older) {
+    it(`formats older dates: ${tt.name}`, () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(2026, 5, 22, 12, 0, 0));
+      const label = dayLabel(tt.d, tStub);
+      expect(label).not.toBe("auditLog.today");
+      expect(label).not.toBe("auditLog.yesterday");
+      if (tt.wantYear) expect(label).toContain(tt.wantYear);
+      else expect(label).not.toMatch(/2026/);
+    });
+  }
 });
 
 describe("isPrimitive", () => {
-  it("is true for string / number / boolean", () => {
-    expect(isPrimitive("x")).toBe(true);
-    expect(isPrimitive(3)).toBe(true);
-    expect(isPrimitive(false)).toBe(true);
-  });
-
-  it("is false for object / array / null / undefined", () => {
-    expect(isPrimitive({})).toBe(false);
-    expect(isPrimitive([1])).toBe(false);
-    expect(isPrimitive(null)).toBe(false);
-    expect(isPrimitive(undefined)).toBe(false);
+  it("is true for string / number / boolean, false for object / array / null / undefined", () => {
+    for (const v of ["x", 3, false]) expect(isPrimitive(v)).toBe(true);
+    for (const v of [{}, [1], null, undefined]) expect(isPrimitive(v)).toBe(false);
   });
 });
 

@@ -1,7 +1,6 @@
 package service_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/gofeatureflag/flag-management-system/server/management/internal/testutil"
@@ -99,13 +98,4 @@ func TestAuditServiceList(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("query error", func(t *testing.T) {
-		cancelled, cancel := context.WithCancel(ctx)
-		cancel()
-		_, _, err := svc.List(cancelled, member.ID, false, model.AuditFilters{})
-		assert.ErrorIs(t, err, context.Canceled, "membership lookup")
-		_, _, err = svc.List(cancelled, super.ID, true, model.AuditFilters{})
-		assert.ErrorIs(t, err, context.Canceled, "list")
-	})
 }

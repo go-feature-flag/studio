@@ -19,6 +19,25 @@ func (c *Config) Validate() error {
 		errs = append(errs, err)
 	}
 	errs = appendDurationError(errs, "server.shutdownTimeout", c.Server.ShutdownTimeout)
+	if !c.UI && !c.API {
+		errs = append(errs, errors.New("ui and api are both false: at least one must be on, or nothing is served"))
+	}
+	if c.API {
+		errs = append(errs, c.validateAPI()...)
+	}
+	if !slices.Contains([]string{"debug", "info", "warn", "error"}, c.Log.Level) {
+		errs = append(errs, errors.New("log.level must be one of debug|info|warn|error"))
+	}
+	if !slices.Contains([]string{"json", "text"}, c.Log.Format) {
+		errs = append(errs, errors.New("log.format must be one of json|text"))
+	}
+	return errors.Join(errs...)
+}
+
+// validateAPI checks the settings only the API uses: the database, OIDC and
+// sessions.
+func (c *Config) validateAPI() []error {
+	var errs []error
 	if blank(c.DB.URL) {
 		errs = append(errs, errors.New("db.url is required"))
 	}
@@ -54,13 +73,7 @@ func (c *Config) Validate() error {
 		errs = append(errs, errors.New("auth.postLoginRedirect must be a path starting with a single / "+
 			"or an absolute http(s) URL"))
 	}
-	if !slices.Contains([]string{"debug", "info", "warn", "error"}, c.Log.Level) {
-		errs = append(errs, errors.New("log.level must be one of debug|info|warn|error"))
-	}
-	if !slices.Contains([]string{"json", "text"}, c.Log.Format) {
-		errs = append(errs, errors.New("log.format must be one of json|text"))
-	}
-	return errors.Join(errs...)
+	return errs
 }
 
 // appendDurationError rejects a duration under a second, which no setting
