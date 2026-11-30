@@ -172,7 +172,11 @@ describe("ExporterDialog add", () => {
 
     await u.clear(url);
     await u.type(url, "https://x.example/goff");
-    await u.type(within(dialog).getByLabelText(optional("secret")), "k");
+    const secret = within(dialog).getByLabelText(optional("secret"));
+    // The browser must not fill in the user's saved Studio password; other fields keep "off".
+    expect(secret).toHaveAttribute("autocomplete", "new-password");
+    expect(url).toHaveAttribute("autocomplete", "off");
+    await u.type(secret, "k");
     await u.click(within(dialog).getByRole("button", { name: F("headers", "add") }));
     await u.type(within(dialog).getByLabelText(F("headers", "name")), "X-Team");
     await u.type(within(dialog).getByLabelText(F("headers", "value")), "web");

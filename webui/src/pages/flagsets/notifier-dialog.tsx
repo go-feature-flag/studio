@@ -139,7 +139,11 @@ function NotifierForm({
             <Input
               id="notifier-secret"
               type="password"
-              autoComplete="off"
+              // Not "off": browsers ignore it on a password field and fill in
+              // the user's saved Studio password, which would become the secret.
+              autoComplete="new-password"
+              data-1p-ignore
+              data-lpignore="true"
               className="font-mono"
               aria-describedby="notifier-secret-hint"
               placeholder={t("flagset.settings.notifiers.secretPlaceholder")}

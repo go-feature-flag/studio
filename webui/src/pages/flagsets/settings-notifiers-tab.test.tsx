@@ -243,7 +243,10 @@ describe("NotifierDialog add", () => {
     render(<NotifiersTab flagsetId="fs-1" canManage />);
     const dialog = await addKind(u, 3);
     await u.type(within(dialog).getByLabelText(T("endpointUrl")), "https://x.example/hook");
-    await u.type(within(dialog).getByLabelText(new RegExp(T("secret"))), "k");
+    const secret = within(dialog).getByLabelText(new RegExp(T("secret")));
+    // The browser must not fill in the user's saved Studio password.
+    expect(secret).toHaveAttribute("autocomplete", "new-password");
+    await u.type(secret, "k");
     await u.click(within(dialog).getByRole("button", { name: T("addHeader") }));
     await u.click(within(dialog).getByRole("button", { name: T("addHeader") }));
     await u.type(within(dialog).getAllByLabelText(T("headerName"))[0], "X-Team");

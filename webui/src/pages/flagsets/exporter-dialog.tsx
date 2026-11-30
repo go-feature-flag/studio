@@ -176,7 +176,12 @@ function ExporterFieldInput({
         {...common}
         type={types[f.type as keyof typeof types] ?? "text"}
         min={f.type === "number" ? 0 : undefined}
-        autoComplete="off"
+        // Browsers ignore "off" on a password field and fill in the user's
+        // saved Studio password, which would then be stored as this secret.
+        // "new-password" stops that; password managers have their own opt-out.
+        autoComplete={f.type === "secret" ? "new-password" : "off"}
+        data-1p-ignore={f.type === "secret" || undefined}
+        data-lpignore={f.type === "secret" ? "true" : undefined}
         className="font-mono"
       />
     );
