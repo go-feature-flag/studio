@@ -4124,7 +4124,7 @@
                     "type": "string"
                 },
                 "eventType": {
-                    "description": "Every kind. Empty or 0 keeps the relay proxy's default (feature events,\nflushed every minute or every 100000 events).",
+                    "description": "Every kind for EventType; the bulk kinds (file, s3, googleStorage,\nazureBlobStorage, webhook, bigquery) for FlushInterval and\nMaxEventInMemory, as the others send each event at once. Empty or 0\nkeeps the relay proxy's default (feature events,\nflushed every minute or every 100000 events).\nEventType \"tracking\" exports the events applications record with the\nOpenFeature Tracking API instead of flag evaluations (\"feature\").",
                     "type": "string",
                     "enum": [
                         "feature",

@@ -163,8 +163,13 @@ type Exporter struct {
 	Kind    ExporterKind `json:"kind" enums:"file,s3,googleStorage,azureBlobStorage,webhook,log,kinesis,sqs,kafka,pubsub,bigquery,opentelemetry"` //nolint:lll // struct tags cannot be wrapped
 	Enabled bool         `json:"enabled"`
 
-	// Every kind. Empty or 0 keeps the relay proxy's default (feature events,
+	// Every kind for EventType; the bulk kinds (file, s3, googleStorage,
+	// azureBlobStorage, webhook, bigquery) for FlushInterval and
+	// MaxEventInMemory, as the others send each event at once. Empty or 0
+	// keeps the relay proxy's default (feature events,
 	// flushed every minute or every 100000 events).
+	// EventType "tracking" exports the events applications record with the
+	// OpenFeature Tracking API instead of flag evaluations ("feature").
 	EventType string `json:"eventType,omitempty" enums:"feature,tracking"`
 	// FlushInterval is in milliseconds.
 	FlushInterval    int64 `json:"flushInterval,omitempty" example:"60000"`

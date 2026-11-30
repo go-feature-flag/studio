@@ -309,8 +309,13 @@ definitions:
         type: string
       eventType:
         description: |-
-          Every kind. Empty or 0 keeps the relay proxy's default (feature events,
+          Every kind for EventType; the bulk kinds (file, s3, googleStorage,
+          azureBlobStorage, webhook, bigquery) for FlushInterval and
+          MaxEventInMemory, as the others send each event at once. Empty or 0
+          keeps the relay proxy's default (feature events,
           flushed every minute or every 100000 events).
+          EventType "tracking" exports the events applications record with the
+          OpenFeature Tracking API instead of flag evaluations ("feature").
         enum:
         - feature
         - tracking

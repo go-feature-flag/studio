@@ -22,6 +22,13 @@ var (
 	exporterFormats    = []string{"json", "csv", "parquet"}
 	// The names parquet-go's CompressionCodecFromString accepts.
 	exporterParquetCodecs = []string{"UNCOMPRESSED", "SNAPPY", "GZIP", "LZO", "BROTLI", "LZ4", "ZSTD", "LZ4_RAW"}
+	// The kinds whose exporter IsBulk in go-feature-flag: the relay proxy buffers
+	// their events and flushes on flushInterval or maxEventInMemory. The others
+	// send each event at once and ignore both.
+	bulkExporters = []model.ExporterKind{
+		model.ExporterFile, model.ExporterS3, model.ExporterGoogleStorage, model.ExporterAzureBlobStorage,
+		model.ExporterWebhook, model.ExporterBigQuery,
+	}
 )
 
 // ListExporters returns the exporters of the flagset, secrets included.
@@ -58,7 +65,8 @@ func exportersAudit(es []model.Exporter) map[string]any {
 // cmd/relayproxy/config/exporter.go. Studio is stricter where the relay proxy
 // takes anything: eventType and format must be known values (there, a typo
 // silently means the default), URLs must be absolute http(s) URLs,
-// googleCredentials must be JSON, and the numbers cannot be negative.
+// googleCredentials must be JSON, the numbers cannot be negative, and an
+// opentelemetry exporter cannot take tracking events, which it would drop.
 func validateExporters(es []model.Exporter) error {
 	var errs model.ValidationErrors
 	if len(es) > maxExporters {
@@ -76,15 +84,15 @@ func validateExporter(e *model.Exporter, p string) model.ValidationErrors {
 	// Start from an exporter holding the fields of every kind only: each kind
 	// then copies its own from in, so the others never reach the database.
 	in := *e
-	*e = model.Exporter{
-		Name: in.Name, Kind: in.Kind, Enabled: in.Enabled,
-		FlushInterval: in.FlushInterval, MaxEventInMemory: in.MaxEventInMemory,
-	}
+	*e = model.Exporter{Name: in.Name, Kind: in.Kind, Enabled: in.Enabled}
 	c := exporterCheck{prefix: p}
 	c.errs = validateName(&e.Name, p+"name")
 	c.enum(&e.EventType, strings.ToLower(in.EventType), "eventType", exporterEventTypes)
-	c.notNegative(e.FlushInterval, "flushInterval")
-	c.notNegative(e.MaxEventInMemory, "maxEventInMemory")
+	if slices.Contains(bulkExporters, e.Kind) {
+		e.FlushInterval, e.MaxEventInMemory = in.FlushInterval, in.MaxEventInMemory
+		c.notNegative(e.FlushInterval, "flushInterval")
+		c.notNegative(e.MaxEventInMemory, "maxEventInMemory")
+	}
 	c.kindFields(e, &in)
 	return c.errs
 }
@@ -143,6 +151,11 @@ func (c *exporterCheck) kindFields(e, in *model.Exporter) {
 		e.AutoMigrate = in.AutoMigrate
 	case model.ExporterOpenTelemetry:
 		c.text(&e.TracerName, in.TracerName, "tracerName", false)
+		// The relay proxy accepts it but its exporter drops every event that is
+		// not a flag evaluation, so it would export nothing.
+		if e.EventType == "tracking" {
+			c.fail("eventType", "must be feature for kind opentelemetry: it only exports flag evaluations")
+		}
 	default:
 		c.fail("kind", "must be one of file, s3, googleStorage, azureBlobStorage, webhook, log, kinesis, sqs, "+
 			"kafka, pubsub, bigquery, opentelemetry")

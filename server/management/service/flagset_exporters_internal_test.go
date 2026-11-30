@@ -26,7 +26,7 @@ func exporterErrorFields(t *testing.T, err error) []string {
 // the fields the kind requires.
 func TestValidateExporterKinds(t *testing.T) {
 	full := model.Exporter{
-		Name: " lake ", Enabled: true, EventType: "Tracking", FlushInterval: 1000, MaxEventInMemory: 5,
+		Name: " lake ", Enabled: true, EventType: "Feature", FlushInterval: 1000, MaxEventInMemory: 5,
 		Format: "CSV", Filename: " f-{{ .Timestamp}}.{{ .Format}} ", CsvTemplate: "{{ .Key}}\t{{ .Value}}\r\n",
 		ParquetCompressionCodec: "gzip", OutputDir: " /data ", Bucket: " evaluations ", Path: "goff/",
 		Container: "events", AccountName: "acct", AccountKey: " key ",
@@ -37,10 +37,14 @@ func TestValidateExporterKinds(t *testing.T) {
 		ProjectID: "my-project", DatasetID: "goff", TableName: "evals",
 		GoogleCredentials: "{\n  \"type\": \"service_account\"\n}", AutoMigrate: true, TracerName: "studio",
 	}
-	// kept builds the expected exporter: the fields of every kind, plus its own.
+	// kept builds the expected exporter: the fields of every kind, the buffer
+	// settings of the bulk kinds (the ones writing files, webhook and bigquery),
+	// plus its own.
 	kept := func(kind model.ExporterKind, files bool, own model.Exporter) model.Exporter {
-		own.Name, own.Kind, own.Enabled, own.EventType = "lake", kind, true, "tracking"
-		own.FlushInterval, own.MaxEventInMemory = 1000, 5
+		own.Name, own.Kind, own.Enabled, own.EventType = "lake", kind, true, "feature"
+		if files || kind == model.ExporterWebhook || kind == model.ExporterBigQuery {
+			own.FlushInterval, own.MaxEventInMemory = 1000, 5
+		}
 		if files {
 			own.Format, own.Filename, own.ParquetCompressionCodec = "csv", "f-{{ .Timestamp}}.{{ .Format}}", "GZIP"
 			own.CsvTemplate = "{{ .Key}}\t{{ .Value}}\r\n"
@@ -126,6 +130,13 @@ func TestValidateExporters(t *testing.T) {
 	}{
 		{name: "empty list", exporters: []model.Exporter{}},
 		{
+			name: "every kind but opentelemetry exports tracking events",
+			exporters: []model.Exporter{
+				{Name: "logs", Kind: model.ExporterLog, EventType: "tracking"},
+				{Name: "traces", Kind: model.ExporterOpenTelemetry, EventType: "feature"},
+			},
+		},
+		{
 			name: "kinesis needs only one of its two streams",
 			exporters: []model.Exporter{
 				{Name: "arn", Kind: model.ExporterKinesis, StreamArn: "arn:aws:kinesis:eu-west-1:1:stream/s"},
@@ -135,22 +146,23 @@ func TestValidateExporters(t *testing.T) {
 		{
 			name: "every problem is reported",
 			exporters: []model.Exporter{
-				{Name: " ", Kind: "datadog", EventType: "evaluation", FlushInterval: -1, MaxEventInMemory: -1},
+				{Name: " ", Kind: "datadog", EventType: "evaluation"},
 				{Name: "files", Kind: model.ExporterFile, OutputDir: "/data\n/etc", Format: "xml", Filename: "a\x00",
-					ParquetCompressionCodec: "zip", CsvTemplate: "{{ .Key}}\x1b\n"},
+					ParquetCompressionCodec: "zip", CsvTemplate: "{{ .Key}}\x1b\n", FlushInterval: -1, MaxEventInMemory: -1},
 				{Name: "hook", Kind: model.ExporterWebhook, EndpointURL: "/relative",
 					Headers: map[string]string{"Bad Name": "v"}, Meta: map[string]string{"": "v"}},
 				{Name: "queue", Kind: model.ExporterSQS, QueueURL: "sqs://queue"},
 				{Name: "kafka", Kind: model.ExporterKafka, Topic: "t", Addresses: []string{"kafka:9092", " "}},
 				{Name: "bq", Kind: model.ExporterBigQuery, ProjectID: "p", DatasetID: "d", GoogleCredentials: "{not json"},
+				{Name: "traces", Kind: model.ExporterOpenTelemetry, EventType: "tracking"},
 			},
 			wantFields: []string{
-				"exporters[0].name", "exporters[0].eventType", "exporters[0].flushInterval",
-				"exporters[0].maxEventInMemory", "exporters[0].kind",
-				"exporters[1].outputDir", "exporters[1].format", "exporters[1].filename",
+				"exporters[0].name", "exporters[0].eventType", "exporters[0].kind",
+				"exporters[1].flushInterval", "exporters[1].maxEventInMemory", "exporters[1].outputDir", "exporters[1].format", "exporters[1].filename",
 				"exporters[1].parquetCompressionCodec", "exporters[1].csvTemplate",
 				"exporters[2].endpointUrl", "exporters[2].headers", "exporters[2].meta",
 				"exporters[3].queueUrl", "exporters[4].addresses", "exporters[5].googleCredentials",
+				"exporters[6].eventType",
 			},
 		},
 		{
