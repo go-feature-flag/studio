@@ -54,4 +54,4 @@ jobs:
           cache-dependency-path: server/management/go.sum
 
       - name: Lint
-        run: make lint
+        run: make lint-go

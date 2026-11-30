@@ -123,7 +123,7 @@ export function BasicsStep({
           className="font-mono"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="checkout-progress-banner"
+          placeholder={t("flag.wizard.keyPlaceholder")}
         />
       </Field>
       <Field label={t("flag.wizard.description")} htmlFor={`${id}-description`}>
@@ -257,7 +257,7 @@ export function ReviewStep({
           id={`${id}-commit`}
           value={comment}
           onChange={(e) => setComment(e.target.value)}
-          placeholder="feat(flags): add new flag"
+          placeholder={t("flag.wizard.commitPlaceholder")}
         />
       </Field>
     </div>

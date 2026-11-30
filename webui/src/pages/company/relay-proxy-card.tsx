@@ -39,6 +39,9 @@ import { API_URL } from "@/providers/constants";
 import { HttpError } from "@/providers/http";
 import { RelayProxyConfigPreview } from "./relay-proxy-config-preview";
 
+// File name the relay proxy reads, not translated.
+const CONFIG_FILE = "goff-proxy.yaml";
+
 // previousExpiresAt: when the secret the last rotation replaced stops working;
 // previousSecretEnd: its last 5 characters, to recognize it.
 type RelayProxySecret = {
@@ -179,7 +182,7 @@ export function CompanyRelayProxyCard({ companyId }: { companyId: string }) {
             <div className="overflow-hidden rounded-md border">
               <div className="flex items-center justify-between gap-2 border-b bg-muted/40 px-3 py-1.5">
                 <span className="font-mono text-xs font-medium text-muted-foreground">
-                  goff-proxy.yaml
+                  {CONFIG_FILE}
                 </span>
                 <CopyButton value={config} label={t("common.copy")} />
               </div>

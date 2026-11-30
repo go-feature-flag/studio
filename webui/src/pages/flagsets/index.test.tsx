@@ -150,7 +150,7 @@ describe("FlagsetsPage create", () => {
     h.mutate.mockImplementation((_o, cbs) => cbs.onSuccess());
     const u = user();
     const dialog = await openDialog(u);
-    await u.type(within(dialog).getByPlaceholderText("checkout-team"), "payments");
+    await u.type(within(dialog).getByPlaceholderText("flagset.namePlaceholder"), "payments");
     await u.type(within(dialog).getByPlaceholderText("flagset.descPlaceholder"), "Money");
     await u.click(within(dialog).getByRole("button", { name: "flagset.createCta" }));
 
@@ -166,7 +166,7 @@ describe("FlagsetsPage create", () => {
   it("includes the enrichment object when attributes are set", async () => {
     const u = user();
     const dialog = await openDialog(u);
-    await u.type(within(dialog).getByPlaceholderText("checkout-team"), "payments");
+    await u.type(within(dialog).getByPlaceholderText("flagset.namePlaceholder"), "payments");
     await u.click(within(dialog).getByRole("button", { name: "flagset.addAttribute" }));
     await u.type(within(dialog).getByPlaceholderText("flagset.attribute"), "region");
     await u.type(within(dialog).getByPlaceholderText("flagset.value"), "eu");
@@ -190,7 +190,7 @@ describe("FlagsetsPage create", () => {
     expect(within(dialog).getByRole("button", { name: "flagset.createCta" })).toBeDisabled();
 
     // Submitting the form some other way still sends nothing.
-    await u.type(within(dialog).getByPlaceholderText("checkout-team"), "payments");
+    await u.type(within(dialog).getByPlaceholderText("flagset.namePlaceholder"), "payments");
     await act(async () => {
       fireEvent.submit(dialog.querySelector("form")!);
     });
@@ -201,7 +201,7 @@ describe("FlagsetsPage create", () => {
     h.mutate.mockImplementation((_o, cbs) => cbs.onError(new Error("boom")));
     const u = user();
     const dialog = await openDialog(u);
-    await u.type(within(dialog).getByPlaceholderText("checkout-team"), "payments");
+    await u.type(within(dialog).getByPlaceholderText("flagset.namePlaceholder"), "payments");
     await u.click(within(dialog).getByRole("button", { name: "flagset.createCta" }));
 
     expect(h.toastError).toHaveBeenCalledWith("flagset.createError", { description: "boom" });

@@ -67,7 +67,7 @@ export function VariationsEditor({
                 aria-label={t("flag.wizard.variationNameLabel", { index: i + 1 })}
                 value={v.name}
                 onChange={(e) => patch(v.id, { name: e.target.value })}
-                placeholder="name"
+                placeholder={t("flag.wizard.variationNamePlaceholder")}
                 disabled={isBoolean}
               />
               {nameErr && (
