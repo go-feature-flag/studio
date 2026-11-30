@@ -8,7 +8,6 @@
     "hideTip": "Hide this tip",
     "typeToConfirm": "Type {{name}} to confirm",
     "create": "Create",
-    "creating": "Creating...",
     "delete": "Delete",
     "deleting": "Deleting...",
     "remove": "Remove",
@@ -189,7 +188,6 @@
     "inFlagset": "In flagset",
     "type": "Type",
     "owner": "Owner",
-    "createdBy": "Created By",
     "distribution": "Distribution",
     "targeting": "Targeting",
     "tags": "Tags",
@@ -262,13 +260,11 @@
         "unsavedChanges": "Unsaved changes",
         "save": "Save changes",
         "discard": "Discard",
-        "comment": "Comment",
         "commentPlaceholder": "Describe this change (optional)",
         "saved": "Flag saved",
         "saveError": "Failed to save flag",
         "invalid": "Fix validation errors before saving.",
         "description": "Description",
-        "owner": "Owner",
         "trackEvents": "Track events",
         "trackEventsHint": "Enable tracking/exporting of evaluation events for this flag."
       },
@@ -331,19 +327,11 @@
       "metadataTitle": "Metadata",
       "metadataSubtitle": "Custom typed properties attached to this flag",
       "tagsHint": "Labels to organize and filter flags in the list.",
-      "metadataAddProperty": "Add property",
-      "metadataKey": "Key",
-      "metadataType": "Type",
-      "metadataValue": "Value",
-      "errKeyRequired": "Key is required",
-      "errKeyDuplicate": "Duplicate key",
-      "errKeyReserved": "Reserved key — edit in Settings",
       "deleteTitle": "Delete flag?",
       "deleteDesc": "Are you sure you want to delete \"{{name}}\"? This permanently removes the flag and all its versions.",
       "deleteConfirm": "Delete flag",
       "deleted": "Flag deleted",
       "deleteError": "Failed to delete flag",
-      "viewFlagset": "View flagset",
       "history": {
         "title": "Timeline",
         "subtitle": "All changes to this flag, newest first",
@@ -449,10 +437,6 @@
       "create": "Create flag",
       "created": "Flag created",
       "createError": "Failed to create flag",
-      "editTitle": "Edit flag",
-      "save": "Save changes",
-      "updated": "Flag updated",
-      "updateError": "Failed to update flag",
       "tipsTitle": "Tips",
       "tip1": "Pick a kebab-case key that matches the feature in code — it's how SDKs identify the flag. Variations are the possible return values; start with two for booleans, add more for A/B/C tests.",
       "tip2": "Build targeting conditions visually — they're stored as jsonlogic. Rules are evaluated top → bottom, first match wins. The default rule runs when nothing matches, so make sure it's safe.",
@@ -463,7 +447,6 @@
       "checkVariations": "At least 2 unique, valid variations",
       "checkRules": "Targeting rules are complete",
       "checkDefault": "Default rule is valid",
-      "checkPct": "Percentages sum to 100%",
       "checkReady": "Ready to create",
       "errNameRequired": "Name is required",
       "errNameDup": "Duplicate variation name",
@@ -477,7 +460,6 @@
     "cardTitle": "Flagsets",
     "subtitle": "{{count}} flagsets in {{team}}",
     "newFlagset": "New flagset",
-    "createTitle": "Create flagset",
     "flags": "flags",
     "enabled": "enabled",
     "evals": "evals · 24h",
@@ -720,7 +702,6 @@
       "adminEmailRequired": "Valid email required"
     },
     "edit": {
-      "title": "Company details",
       "success": "Company updated",
       "error": "Failed to update company",
       "displayNameRequired": "Display name is required"
@@ -771,7 +752,6 @@
       "member": "Member"
     },
     "members": {
-      "title": "Company members",
       "add": "Add member",
       "emailPlaceholder": "user@example.com",
       "removeHead": "Remove",
@@ -788,10 +768,8 @@
       "validEmail": "Valid email required"
     },
     "teams": {
-      "title": "Company teams",
       "cardTitle": "Teams",
       "newTeam": "New team",
-      "createdHead": "Created",
       "empty": "No teams yet.",
       "createTitle": "Create team",
       "created": "Team created",
@@ -817,11 +795,6 @@
     }
   },
   "team": {
-    "section": {
-      "title": "Team",
-      "summary": "{{role}} · {{count}} members",
-      "unknown": "No team"
-    },
     "detail": {
       "title": "Team",
       "detailsTitle": "Details",
@@ -860,13 +833,6 @@
     "teamAdmin": "Team admin access required.",
     "notMember": "Not a team member.",
     "activeCompany": "Active company required.",
-    "readOnly": "Read-only role.",
-    "deleteAdmin": "Admin role required for delete."
-  },
-  "pages": {
-    "error": {
-      "title": "Page not found.",
-      "backHome": "Back to homepage"
-    }
+    "readOnly": "Read-only role."
   }
 }
