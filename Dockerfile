@@ -3,6 +3,6 @@
 # Build the image with `make snapshot`, not `docker build`.
 FROM gcr.io/distroless/static-debian12:nonroot
 ARG TARGETPLATFORM
-COPY $TARGETPLATFORM/goff-studio /goff-studio
+COPY $TARGETPLATFORM/go-feature-flag-studio /go-feature-flag-studio
 EXPOSE 8080
-ENTRYPOINT ["/goff-studio"]
+ENTRYPOINT ["/go-feature-flag-studio"]

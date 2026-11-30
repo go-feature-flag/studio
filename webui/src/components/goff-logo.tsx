@@ -2,6 +2,9 @@ import type { ComponentProps } from "react";
 import goffLogo from "@/assets/gofeatureflag.svg";
 import { cn } from "@/lib/utils";
 
+// Product name, not translated.
+const BRAND = "GO Feature Flag";
+
 // Percent stops keep the stripe count constant at any size; -45deg draws "/" lines.
 const stripes =
   "repeating-linear-gradient(-45deg, #111 0 3%, #4a4a4a 3% 3.5%)";
@@ -33,7 +36,7 @@ export function GoffLogo({
       {/* With the text visible, the image is decorative so the name isn't read twice. */}
       <img
         src={goffLogo}
-        alt={withText ? "" : "GO Feature Flag"}
+        alt={withText ? "" : BRAND}
         className={cn("h-auto", withCircle ? "w-[81%]" : "w-full")}
       />
     </div>
@@ -48,7 +51,7 @@ export function GoffLogo({
           textClassName,
         )}
       >
-        GO Feature Flag
+        {BRAND}
       </span>
     </div>
   );

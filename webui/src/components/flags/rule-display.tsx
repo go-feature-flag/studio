@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useTranslate } from "@refinedev/core";
 import { GripVerticalIcon } from "lucide-react";
 import { formatQuery, type RuleGroupType } from "react-querybuilder";
 import { parseJsonLogic } from "react-querybuilder/parseJsonLogic";
@@ -42,6 +43,7 @@ export function RuleDisplay({
   children?: ReactNode;
   className?: string;
 }) {
+  const t = useTranslate();
   return (
     <div
       className={cn(
@@ -54,21 +56,23 @@ export function RuleDisplay({
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="font-mono text-2xs text-muted-foreground">
-            RULE {index + 1}
+            {t("flag.ruleIndex", { index: index + 1 })}
           </span>
           {name && <span className="text-xs font-medium">{name}</span>}
           {off && <Badge variant="secondary">{off}</Badge>}
         </div>
         <div className={cn(off && "opacity-50")}>
           <div className="mt-1.5 text-xs">
-            <span className="mr-1.5 text-muted-foreground">IF</span>
+            <span className="mr-1.5 text-muted-foreground">
+              {t("flag.ruleIf")}
+            </span>
             <CodeChip className="break-all text-foreground">
               {humanizeQuery(query)}
             </CodeChip>
           </div>
           {children && (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span>THEN serve</span>
+              <span>{t("flag.ruleThenServe")}</span>
               {children}
             </div>
           )}

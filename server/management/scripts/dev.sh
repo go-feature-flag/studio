@@ -44,13 +44,13 @@ done
 
 # --- env ---
 ENV_FILE=""
-if [ -f "${SERVICE_DIR}/.env" ]; then
+if [[ -f "${SERVICE_DIR}/.env" ]]; then
   ENV_FILE="${SERVICE_DIR}/.env"
-elif [ -f "${SERVICE_DIR}/.env.example" ]; then
+elif [[ -f "${SERVICE_DIR}/.env.example" ]]; then
   ENV_FILE="${SERVICE_DIR}/.env.example"
   echo "==> Using .env.example (copy to .env to customize)"
 fi
-if [ -n "${ENV_FILE}" ]; then
+if [[ -n "${ENV_FILE}" ]]; then
   echo "==> Loading env from ${ENV_FILE}"
   # The caller's GOFF_STUDIO_* variables win over the file.
   caller_env=$(export -p | grep ' GOFF_STUDIO_' || true)
@@ -67,11 +67,11 @@ export GOFF_STUDIO_DB_URL
 # --- tool checks ---
 need() { command -v "$1" >/dev/null 2>&1 || { echo "Missing required tool: $1" >&2; exit 1; }; }
 need go
-[ "$RUN_INFRA" = "1" ] && need docker && need curl
+[[ "$RUN_INFRA" = "1" ]] && need docker && need curl
 
 # --- infra ---
-if [ "$RUN_INFRA" = "1" ]; then
-  if [ "$REBUILD_INFRA" = "1" ]; then
+if [[ "$RUN_INFRA" = "1" ]]; then
+  if [[ "$REBUILD_INFRA" = "1" ]]; then
     echo "==> Rebuilding docker infra (down -v)"
     docker compose down -v
   fi
@@ -92,7 +92,7 @@ wait_for() { # name, seconds, command...
   echo "    ${name} not reachable after ${secs}s" >&2
   exit 1
 }
-if [ "$RUN_INFRA" = "1" ]; then
+if [[ "$RUN_INFRA" = "1" ]]; then
   # Over TCP: the image's init-time server only listens on the unix socket.
   wait_for Postgres 60 docker compose exec -T postgres pg_isready -h 127.0.0.1 -U goff -d goff_studio
   # The API fetches the OIDC discovery document at startup and exits without it.
@@ -101,20 +101,23 @@ fi
 
 # --- migrations ---
 # The API applies them at startup; --no-migrate turns that off.
-if [ "$RUN_MIGRATE" = "0" ]; then
+if [[ "$RUN_MIGRATE" = "0" ]]; then
   export GOFF_STUDIO_DB_MIGRATE=false
 fi
 
 # --- run ---
+# The API's public origin is the one its OIDC callback is registered on.
+API_ORIGIN="${GOFF_STUDIO_OIDC_REDIRECTURL:?set in .env}"
+API_ORIGIN="${API_ORIGIN%/auth/callback}"
 echo "==> Starting API on :${GOFF_STUDIO_SERVER_PORT:-8080}"
-echo "    Swagger:  http://goff.local:${GOFF_STUDIO_SERVER_PORT:-8080}/swagger/index.html"
-echo "    Login:    http://goff.local:${GOFF_STUDIO_SERVER_PORT:-8080}/auth/login"
+echo "    Swagger:  ${API_ORIGIN}/swagger/index.html"
+echo "    Login:    ${API_ORIGIN}/auth/login"
 echo
 
-if [ -n "$BINARY" ]; then
+if [[ -n "$BINARY" ]]; then
   exec "$BINARY"
 fi
-if [ "$BUILD_ONLY" = "1" ]; then
+if [[ "$BUILD_ONLY" = "1" ]]; then
   mkdir -p out
   go build -o out/management .
   exec ./out/management
