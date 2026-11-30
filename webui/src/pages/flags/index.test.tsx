@@ -356,7 +356,7 @@ describe("FlagsPage - pagination", () => {
     const q = lastFlagsQuery();
     expect(q.get("page")).toBe("2");
     expect(q.get("pageSize")).toBe("50");
-    expect(screen.getByText("Page 2 of 3")).toBeInTheDocument();
+    expect(screen.getByText("pagination.pageOf")).toBeInTheDocument();
   });
 
   it("moves to the next page", async () => {

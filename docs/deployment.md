@@ -41,8 +41,8 @@ and leave `auth.cookieDomain` empty: no CORS to configure, and the session cooki
 
 ```sh
 cd server/management
-go build -o goff-studio .
-./goff-studio --config /etc/goff/management.yaml
+go build -o go-feature-flag-studio .
+./go-feature-flag-studio --config /etc/goff/management.yaml
 ```
 
 A plain `go build` serves the API only: the web UI is embedded by the release build. For

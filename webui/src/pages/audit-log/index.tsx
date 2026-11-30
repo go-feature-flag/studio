@@ -139,7 +139,7 @@ export function AuditLogPage() {
   const actors = useMemo(() => {
     const s = new Set<string>();
     for (const e of accum) if (e.actorEmail) s.add(e.actorEmail);
-    return Array.from(s).sort();
+    return Array.from(s).sort((a, b) => a.localeCompare(b));
   }, [accum]);
 
   // Client-side filters over the accumulated list.
