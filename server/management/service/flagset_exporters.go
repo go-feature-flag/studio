@@ -65,8 +65,10 @@ func exportersAudit(es []model.Exporter) map[string]any {
 // cmd/relayproxy/config/exporter.go. Studio is stricter where the relay proxy
 // takes anything: eventType and format must be known values (there, a typo
 // silently means the default), URLs must be absolute http(s) URLs,
-// googleCredentials must be JSON, the numbers cannot be negative, and an
-// opentelemetry exporter cannot take tracking events, which it would drop.
+// googleCredentials must be a Google service account key (see credentials:
+// other credential types let a team admin make the relay proxy read its own
+// files), the numbers cannot be negative, and an opentelemetry exporter cannot
+// take tracking events, which it would drop.
 func validateExporters(es []model.Exporter) error {
 	var errs model.ValidationErrors
 	if len(es) > maxExporters {
@@ -226,7 +228,42 @@ func (c *exporterCheck) addresses(e *model.Exporter, addresses []string) {
 	}
 }
 
-// credentials stores the service account JSON on one line.
+// The token endpoint and universe of a service account key downloaded from
+// Google Cloud: the only ones a stored key may name (see credentials).
+const (
+	googleOAuthURL       = "https://oauth2.googleapis.com/token"
+	googleUniverseDomain = "googleapis.com"
+)
+
+// credentials accepts a BigQuery exporter's googleCredentials only when it is
+// a Google service account key, and stores it on one line.
+//
+// The relay proxy hands this document to Google's client library as is, and
+// accepts every credential type the library knows (go-feature-flag
+// exporter/bigqueryexporter, credentialsType). Most of those types are not
+// keys but instructions on where to get a token, followed on the relay proxy's
+// host:
+//   - external_account (workload identity federation) reads a token from a
+//     file, a URL or a command named in credential_source, and posts it to
+//     token_url. Any team admin could make the company's relay proxy read one
+//     of its own files (its Kubernetes token, the goff-proxy.yaml holding the
+//     Studio secret) and send it to a server of their choice, or call any URL
+//     its network reaches.
+//   - impersonated_service_account and authorized_user also send tokens to
+//     URLs taken from the document.
+//
+// A service account key only holds a private key, so it is the one type
+// accepted. Two of its fields still choose where requests go, so they must be
+// left out or hold Google's values: token_uri, where the library sends its
+// signed token request, and universe_domain, which moves every Google API
+// call (the exported events included) to another domain.
+//
+// The document is read with encoding/json, as the relay proxy and Google's
+// library read it, so all three agree on its type even when a key is repeated
+// or differs in case. Studio is stricter than the relay proxy here: workload
+// identity, impersonation and user credentials stay available by leaving
+// googleCredentials empty, so the relay proxy uses the Google identity of its
+// own environment, which its operator controls.
 func (c *exporterCheck) credentials(e *model.Exporter, raw string) {
 	if raw = strings.TrimSpace(raw); raw == "" {
 		return
@@ -235,6 +272,21 @@ func (c *exporterCheck) credentials(e *model.Exporter, raw string) {
 	if err := json.Compact(&b, []byte(raw)); err != nil {
 		c.fail("googleCredentials", "must be a JSON document")
 		return
+	}
+	var key struct {
+		Type           string `json:"type"`
+		TokenURI       string `json:"token_uri"`
+		UniverseDomain string `json:"universe_domain"`
+	}
+	if json.Unmarshal(b.Bytes(), &key) != nil || key.Type != "service_account" {
+		c.fail("googleCredentials", `must be a service account key, with "type": "service_account"`)
+		return
+	}
+	if key.TokenURI != "" && key.TokenURI != googleOAuthURL {
+		c.fail("googleCredentials", "token_uri must be "+googleOAuthURL+" or left out")
+	}
+	if key.UniverseDomain != "" && key.UniverseDomain != googleUniverseDomain {
+		c.fail("googleCredentials", "universe_domain must be "+googleUniverseDomain+" or left out")
 	}
 	e.GoogleCredentials = b.String()
 }

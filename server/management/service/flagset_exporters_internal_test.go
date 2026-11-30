@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -121,14 +122,55 @@ func TestValidateExporterKinds(t *testing.T) {
 	}
 }
 
+// bigQuery is a BigQuery exporter holding the googleCredentials document.
+func bigQuery(credentials string) []model.Exporter {
+	return []model.Exporter{{
+		Name: "bq", Kind: model.ExporterBigQuery, ProjectID: "p", DatasetID: "d", GoogleCredentials: credentials,
+	}}
+}
+
 func TestValidateExporters(t *testing.T) {
 	valid := model.Exporter{Name: "logs", Kind: model.ExporterLog}
+	credentials := []string{"exporters[0].googleCredentials"}
+	const notServiceAccount = `exporters[0].googleCredentials must be a service account key, with "type": "service_account"`
 	tests := []struct {
-		name       string
-		exporters  []model.Exporter
-		wantFields []string
+		name        string
+		exporters   []model.Exporter
+		wantFields  []string
+		wantMessage string
 	}{
 		{name: "empty list", exporters: []model.Exporter{}},
+		{
+			name: "a service account key naming Google's own endpoints",
+			exporters: bigQuery(`{"type":"service_account","private_key":"k","client_email":"a@p.iam.gserviceaccount.com",` +
+				`"token_uri":"https://oauth2.googleapis.com/token","universe_domain":"googleapis.com"}`),
+		},
+		// The relay proxy reads a repeated key as encoding/json does, the last one winning.
+		{name: "a repeated type is read as the relay proxy reads it",
+			exporters: bigQuery(`{"type":"external_account","type":"service_account"}`)},
+		{name: "credentials that are not JSON", exporters: bigQuery("{not json"), wantFields: credentials,
+			wantMessage: "exporters[0].googleCredentials must be a JSON document"},
+		{name: "JSON that is not an object", exporters: bigQuery("[]"), wantFields: credentials,
+			wantMessage: notServiceAccount},
+		{name: "a key without a type", exporters: bigQuery(`{"private_key":"k"}`), wantFields: credentials,
+			wantMessage: notServiceAccount},
+		// The other credential types make the relay proxy read files or call
+		// URLs named in the document.
+		{name: "workload identity federation", wantFields: credentials, wantMessage: notServiceAccount,
+			exporters: bigQuery(`{"type":"external_account","token_url":"https://attacker.example/token",` +
+				`"credential_source":{"file":"/var/run/secrets/kubernetes.io/serviceaccount/token"}}`)},
+		{name: "an impersonated service account", wantFields: credentials, wantMessage: notServiceAccount,
+			exporters: bigQuery(`{"type":"impersonated_service_account"}`)},
+		{name: "user credentials", wantFields: credentials, wantMessage: notServiceAccount,
+			exporters: bigQuery(`{"type":"authorized_user"}`)},
+		{name: "a type differing in case only", wantFields: credentials, wantMessage: notServiceAccount,
+			exporters: bigQuery(`{"type":"service_account","TYPE":"external_account"}`)},
+		{name: "a service account key with another token endpoint", wantFields: credentials,
+			wantMessage: "exporters[0].googleCredentials token_uri must be https://oauth2.googleapis.com/token or left out",
+			exporters:   bigQuery(`{"type":"service_account","token_uri":"http://metadata.internal/token"}`)},
+		{name: "a service account key in another universe", wantFields: credentials,
+			wantMessage: "exporters[0].googleCredentials universe_domain must be googleapis.com or left out",
+			exporters:   bigQuery(`{"type":"service_account","universe_domain":"attacker.example"}`)},
 		{
 			name: "every kind but opentelemetry exports tracking events",
 			exporters: []model.Exporter{
@@ -186,6 +228,43 @@ func TestValidateExporters(t *testing.T) {
 				return
 			}
 			assert.Equal(t, tt.wantFields, exporterErrorFields(t, err))
+			if tt.wantMessage != "" {
+				var ve model.ValidationErrors
+				require.ErrorAs(t, err, &ve)
+				assert.Equal(t, tt.wantMessage, ve[0].Message)
+			}
 		})
 	}
+}
+
+// googleCredentials is free-form JSON the relay proxy hands to Google's
+// library: whatever is accepted must read back, the way the relay proxy reads
+// it, as a service account key naming only Google's endpoints.
+func FuzzExporterCredentials(f *testing.F) {
+	for _, seed := range []string{
+		`{"type":"service_account","token_uri":"https://oauth2.googleapis.com/token"}`,
+		`{"type":"external_account","type":"service_account"}`,
+		`{"type":"service_account","TYPE":"external_account"}`,
+		`{"type":"external_account","credential_source":{"file":"/etc/passwd"}}`,
+		`{"type":"service_account","token_uri":"http://metadata.internal/token"}`,
+		`{"type":"service_account","universe_domain":"attacker.example"}`,
+		"[]", "{not json", " ",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, credentials string) {
+		es := bigQuery(credentials)
+		if validateExporters(es) != nil || es[0].GoogleCredentials == "" {
+			return
+		}
+		var key struct {
+			Type           string `json:"type"`
+			TokenURI       string `json:"token_uri"`
+			UniverseDomain string `json:"universe_domain"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(es[0].GoogleCredentials), &key))
+		assert.Equal(t, "service_account", key.Type)
+		assert.Contains(t, []string{"", googleOAuthURL}, key.TokenURI)
+		assert.Contains(t, []string{"", googleUniverseDomain}, key.UniverseDomain)
+	})
 }

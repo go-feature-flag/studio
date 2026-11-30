@@ -193,17 +193,19 @@ describe("ExporterDialog add", () => {
     ]);
   });
 
-  it("bigquery: refuses broken credentials, and saves the switch", async () => {
+  it("bigquery: refuses anything but a service account key, and saves the switch", async () => {
     const u = user();
     const dialog = await add(u, "bigquery");
     await u.type(within(dialog).getByLabelText(F("projectId")), "my-project");
     await u.type(within(dialog).getByLabelText(F("datasetId")), "goff");
     const credentials = within(dialog).getByLabelText(optional("googleCredentials"));
-    await u.type(credentials, "{{");
-    expect(within(dialog).getByText(T("invalid.json"))).toBeInTheDocument();
+    await u.click(credentials);
+    await u.paste('{"type":"external_account","credential_source":{"file":"/etc/passwd"}}');
+    expect(within(dialog).getByText(T("invalid.serviceAccountKey"))).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: T("add") })).toBeDisabled();
 
-    await u.type(credentials, "}");
+    await u.clear(credentials);
+    await u.paste('{"type":"service_account","private_key":"k"}');
     await u.click(within(dialog).getByRole("switch", { name: F("autoMigrate") }));
     await u.click(within(dialog).getByRole("button", { name: T("add") }));
     expect(saved()).toEqual([
@@ -213,7 +215,7 @@ describe("ExporterDialog add", () => {
         enabled: true,
         projectId: "my-project",
         datasetId: "goff",
-        googleCredentials: "{}",
+        googleCredentials: '{"type":"service_account","private_key":"k"}',
         autoMigrate: true,
       },
     ]);

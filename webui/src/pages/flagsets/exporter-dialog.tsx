@@ -167,8 +167,8 @@ function ExporterFieldInput({
         </SelectContent>
       </Select>
     );
-  } else if (f.type === "template" || f.type === "json" || f.type === "list") {
-    control = <Textarea {...common} rows={f.type === "json" ? 5 : 3} className="font-mono text-xs" />;
+  } else if (f.type === "template" || f.type === "serviceAccountKey" || f.type === "list") {
+    control = <Textarea {...common} rows={f.type === "serviceAccountKey" ? 5 : 3} className="font-mono text-xs" />;
   } else {
     const types = { url: "url", secret: "password", number: "number" } as const;
     control = (

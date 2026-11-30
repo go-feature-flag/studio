@@ -655,7 +655,7 @@
         "invalid": {
           "url": "Enter a full URL starting with https://",
           "number": "Enter a whole number, 0 or more",
-          "json": "This is not valid JSON"
+          "serviceAccountKey": "Paste the JSON key of a service account: its \"type\" must be \"service_account\", and it can't name a token_uri or universe_domain other than Google's."
         },
         "save": "Save changes",
         "removeTitle": "Remove exporter?",
@@ -698,7 +698,7 @@
           "projectId": { "label": "Project ID", "hint": "ID of the Google Cloud project." },
           "datasetId": { "label": "Dataset", "hint": "ID of the BigQuery dataset." },
           "tableName": { "label": "Table", "hint": "Name of the table in the dataset." },
-          "googleCredentials": { "label": "Service account key", "hint": "JSON key of a service account allowed to write to the dataset. Leave empty to sign in with the Google credentials of the relay proxy's environment." },
+          "googleCredentials": { "label": "Service account key", "hint": "JSON key of a service account allowed to write to the dataset, as downloaded from Google Cloud. Other credential types (workload identity federation, impersonation, user credentials) are refused: they tell the relay proxy to read files or call URLs named in the document. To use one of them, leave this empty: the relay proxy then signs in with the Google identity of its own environment." },
           "autoMigrate": { "label": "Create the dataset and table", "hint": "Let the relay proxy create them with the expected schema when they don't exist." },
           "tracerName": { "label": "Tracer name", "hint": "Name of the tracer the spans are created with." },
           "flushInterval": { "label": "Flush interval (ms)", "hint": "How long the relay proxy buffers events before sending them." },

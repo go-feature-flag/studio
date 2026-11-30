@@ -13,9 +13,9 @@ export type FieldKey = Exclude<keyof Exporter, "name" | "kind" | "enabled">;
 export interface ExporterField {
   key: FieldKey;
   // text, url, secret, number and select are one-line strings; template is a
-  // multi-line string saved as typed; json is a JSON document; list is one
-  // string per line; pairs is a string map.
-  type: "text" | "url" | "secret" | "number" | "select" | "template" | "json" | "switch" | "list" | "pairs";
+  // multi-line string saved as typed; serviceAccountKey is the JSON key of a
+  // Google service account; list is one string per line; pairs is a string map.
+  type: "text" | "url" | "secret" | "number" | "select" | "template" | "serviceAccountKey" | "switch" | "list" | "pairs";
   required?: boolean;
   // Rarely changed: folded under "More options".
   advanced?: boolean;
@@ -89,7 +89,7 @@ export const EXPORTER_KINDS: Record<ExporterKind, ExporterKindDef> = {
       required("projectId"),
       required("datasetId"),
       text("tableName", "feature_flag_evaluations"),
-      { key: "googleCredentials", type: "json" },
+      { key: "googleCredentials", type: "serviceAccountKey" },
       { key: "autoMigrate", type: "switch" },
     ],
     target: (e) => (e.projectId && e.datasetId ? `${e.projectId}.${e.datasetId}` : undefined),
@@ -182,13 +182,32 @@ export function fromValues(
   return out as unknown as Exporter;
 }
 
-function isJson(s: string): boolean {
+const GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token";
+const GOOGLE_UNIVERSE_DOMAIN = "googleapis.com";
+
+// isServiceAccountKey mirrors the server's check on googleCredentials
+// (exporterCheck.credentials in server/management/service/flagset_exporters.go,
+// which explains it in full): the relay proxy hands the document to Google's
+// library, and every other credential type (external_account,
+// impersonated_service_account, authorized_user) tells it to read a file or
+// call a URL named in the document, on the relay proxy's host. Only a service
+// account key, using Google's own token endpoint and domain, is accepted. The
+// server is the authority; this only explains a refusal before saving.
+function isServiceAccountKey(s: string): boolean {
+  let key: unknown;
   try {
-    JSON.parse(s);
-    return true;
+    key = JSON.parse(s);
   } catch {
     return false;
   }
+  if (typeof key !== "object" || key === null || Array.isArray(key)) return false;
+  const { type, token_uri, universe_domain } = key as Record<string, unknown>;
+  const googleOrUnset = (v: unknown, google: string) => v === undefined || v === "" || v === google;
+  return (
+    type === "service_account" &&
+    googleOrUnset(token_uri, GOOGLE_TOKEN_URI) &&
+    googleOrUnset(universe_domain, GOOGLE_UNIVERSE_DOMAIN)
+  );
 }
 
 // fieldProblem says why a field stops the save, if it does.
@@ -198,7 +217,7 @@ export function fieldProblem(f: ExporterField, values: FieldValues): "required" 
   if (s === "") return f.required ? "required" : undefined;
   if (f.type === "url" && !isHttpUrl(s)) return "invalid";
   if (f.type === "number" && !/^\d+$/.test(s)) return "invalid";
-  if (f.type === "json" && !isJson(s)) return "invalid";
+  if (f.type === "serviceAccountKey" && !isServiceAccountKey(s)) return "invalid";
   return undefined;
 }
 

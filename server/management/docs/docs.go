@@ -4215,7 +4215,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "projectId": {
-                    "description": "bigquery; GoogleCredentials is a service account JSON document.",
+                    "description": "bigquery; GoogleCredentials is the JSON key of a Google service account.\nNo other Google credential type is accepted: workload identity,\nimpersonation and user credentials would make the relay proxy read files\nor call URLs named in the document. Leave it empty to use the Google\nidentity of the relay proxy's environment instead.",
                     "type": "string"
                 },
                 "queueUrl": {

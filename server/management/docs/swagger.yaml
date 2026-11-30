@@ -379,7 +379,12 @@ definitions:
       path:
         type: string
       projectId:
-        description: bigquery; GoogleCredentials is a service account JSON document.
+        description: |-
+          bigquery; GoogleCredentials is the JSON key of a Google service account.
+          No other Google credential type is accepted: workload identity,
+          impersonation and user credentials would make the relay proxy read files
+          or call URLs named in the document. Leave it empty to use the Google
+          identity of the relay proxy's environment instead.
         type: string
       queueUrl:
         type: string

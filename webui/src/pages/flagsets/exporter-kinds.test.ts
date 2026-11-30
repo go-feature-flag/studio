@@ -182,7 +182,40 @@ describe("fieldProblem", () => {
     { name: "decimal number", kind: "file", key: "maxEventInMemory", values: { maxEventInMemory: "1.5" }, want: "invalid" },
     { name: "whole number", kind: "file", key: "flushInterval", values: { flushInterval: "500" }, want: undefined },
     { name: "broken JSON", kind: "bigquery", key: "googleCredentials", values: { googleCredentials: "{" }, want: "invalid" },
-    { name: "JSON document", kind: "bigquery", key: "googleCredentials", values: { googleCredentials: '{"a":1}' }, want: undefined },
+    ...[
+      { name: "service account key", credentials: '{"type":"service_account","private_key":"k"}', want: undefined },
+      {
+        name: "service account key naming Google's endpoints",
+        credentials: '{"type":"service_account","token_uri":"https://oauth2.googleapis.com/token","universe_domain":"googleapis.com"}',
+        want: undefined,
+      },
+      { name: "JSON that is not an object", credentials: "[]", want: "invalid" as const },
+      { name: "JSON without a type", credentials: '{"a":1}', want: "invalid" as const },
+      // These credential types make the relay proxy read files or call URLs named in the document.
+      {
+        name: "workload identity federation",
+        credentials: '{"type":"external_account","credential_source":{"file":"/etc/passwd"}}',
+        want: "invalid" as const,
+      },
+      { name: "impersonated service account", credentials: '{"type":"impersonated_service_account"}', want: "invalid" as const },
+      { name: "user credentials", credentials: '{"type":"authorized_user"}', want: "invalid" as const },
+      {
+        name: "service account key with another token endpoint",
+        credentials: '{"type":"service_account","token_uri":"http://metadata.internal/token"}',
+        want: "invalid" as const,
+      },
+      {
+        name: "service account key in another universe",
+        credentials: '{"type":"service_account","universe_domain":"attacker.example"}',
+        want: "invalid" as const,
+      },
+    ].map(({ name, credentials, want }) => ({
+      name,
+      kind: "bigquery" as const,
+      key: "googleCredentials",
+      values: { googleCredentials: credentials },
+      want,
+    })),
     { name: "only blank broker lines", kind: "kafka", key: "addresses", values: { addresses: " \n " }, want: "required" },
     { name: "a hidden field is never a problem", kind: "s3", key: "csvTemplate", values: { format: "json" }, want: undefined },
   ];

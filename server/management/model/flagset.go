@@ -206,7 +206,11 @@ type Exporter struct {
 	// kafka (Topic, Addresses) and pubsub (ProjectID, Topic)
 	Topic     string   `json:"topic,omitempty"`
 	Addresses []string `json:"addresses,omitempty"`
-	// bigquery; GoogleCredentials is a service account JSON document.
+	// bigquery; GoogleCredentials is the JSON key of a Google service account.
+	// No other Google credential type is accepted: workload identity,
+	// impersonation and user credentials would make the relay proxy read files
+	// or call URLs named in the document. Leave it empty to use the Google
+	// identity of the relay proxy's environment instead.
 	ProjectID         string `json:"projectId,omitempty"`
 	DatasetID         string `json:"datasetId,omitempty"`
 	TableName         string `json:"tableName,omitempty"`
