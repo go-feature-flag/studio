@@ -58,7 +58,7 @@ func TestFlagServiceCreate(t *testing.T) {
 		{name: "on-flag"},
 		{name: "off-flag", disabled: true},
 	}
-	for i, tt := range happy {
+	for _, tt := range happy {
 		t.Run(fmt.Sprintf("happy path creates flag + version transactionally (disabled=%t)", tt.disabled), func(t *testing.T) {
 			f, err := svc.Create(ctx, actor.ID, fs.ID, &model.CreateFlagRequest{
 				Name:     tt.name,
@@ -84,10 +84,12 @@ func TestFlagServiceCreate(t *testing.T) {
 
 			// flagType metadata injected into stored payload
 			assert.Contains(t, string(stored.Payload), "flagType")
-			assert.Equal(t, i+1, auditCount(t, db, model.AuditActionCreate, model.AuditTargetFlag))
+			var audits int
 			var auditDisabled bool
-			require.NoError(t, db.Pool.QueryRow(ctx, `SELECT (after->>'disabled')::bool FROM audit_log
-				WHERE target_id = $1 AND action = $2`, f.ID, model.AuditActionCreate).Scan(&auditDisabled))
+			require.NoError(t, db.Pool.QueryRow(ctx, `SELECT COUNT(*), bool_and((after->>'disabled')::bool)
+				FROM audit_log WHERE target_type = $1 AND target_id = $2 AND action = $3`,
+				model.AuditTargetFlag, f.ID, model.AuditActionCreate).Scan(&audits, &auditDisabled))
+			assert.Equal(t, 1, audits)
 			assert.Equal(t, tt.disabled, auditDisabled)
 		})
 	}
