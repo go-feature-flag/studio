@@ -40,18 +40,13 @@ func (s *OnboardingService) CreateCompanyForNewUser(
 	if u.CompanyID != nil || (s.mono && !superAdmin) {
 		return nil, ErrForbidden
 	}
-	if s.mono {
-		if err := ensureNoCompany(ctx, s.companies); err != nil {
-			return nil, err
-		}
-	}
 	c, m, err := s.companies.CreateWithAdmin(ctx, req.DisplayName, req.Description, userID, s.mono)
 	if err != nil {
 		// The user joined a company (or was deleted) since the check above.
 		if errors.Is(err, repository.ErrConflictOrNotFound) {
 			return nil, ErrForbidden
 		}
-		return nil, err
+		return nil, writeError(err)
 	}
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
 		ActorUserID: &userID, CompanyID: &c.ID,

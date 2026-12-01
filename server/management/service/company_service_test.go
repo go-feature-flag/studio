@@ -351,3 +351,57 @@ func TestCompanyServiceMonoCompany(t *testing.T) {
 	assert.Equal(t, model.CompanyRoleMember, role)
 	assert.Equal(t, 0, auditCount(t, db, model.AuditActionDelete, model.AuditTargetCompanyMember))
 }
+
+// TestMonoCompanyConcurrentCreates races two creates of the first company. A
+// SHARE lock on companies lets reads through but holds every insert, so both
+// creates are past any read-only check before either can insert. Not part of
+// TestCompanyServiceMonoCompany or TestOnboardingMonoCompany: they create the
+// company first, and this race needs an empty companies table.
+func TestMonoCompanyConcurrentCreates(t *testing.T) {
+	type services struct {
+		companies  *service.CompanyService
+		onboarding *service.OnboardingService
+	}
+	tests := []struct {
+		name   string
+		second func(ctx context.Context, s services, admin *model.User) error
+	}{
+		{"POST /companies twice", func(ctx context.Context, s services, admin *model.User) error {
+			_, err := s.companies.Create(ctx, admin.ID, companyReq("Beta", admin.Email))
+			return err
+		}},
+		{"POST /companies and onboarding", func(ctx context.Context, s services, admin *model.User) error {
+			_, err := s.onboarding.CreateCompanyForNewUser(ctx, admin.ID, true,
+				&model.CreateCompanyRequest{DisplayName: "Beta"})
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := testutil.StartPostgres(t)
+			companyRepo, userRepo, auditRepo := repository.NewCompanyRepo(db), repository.NewUserRepo(db),
+				repository.NewAuditRepo(db)
+			s := services{
+				companies:  service.NewCompanyService(companyRepo, userRepo, auditRepo, true),
+				onboarding: service.NewOnboardingService(companyRepo, userRepo, auditRepo, true),
+			}
+			ctx := t.Context()
+			first := testutil.SeedUser(t, db, "first@acme.com", "First", true)
+			second := testutil.SeedUser(t, db, "second@acme.com", "Second", true)
+
+			release := holdLock(t, db, `LOCK TABLE companies IN SHARE MODE`)
+			waitFirst := start(t, db, func() error {
+				_, err := s.companies.Create(ctx, first.ID, companyReq("Acme", first.Email))
+				return err
+			})
+			waitSecond := start(t, db, func() error { return tt.second(ctx, s, second) })
+			release()
+
+			require.NoError(t, waitFirst())
+			assert.ErrorIs(t, waitSecond(), service.ErrMonoCompanyExists)
+			var n int
+			require.NoError(t, db.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM companies`).Scan(&n))
+			assert.Equal(t, 1, n)
+		})
+	}
+}
