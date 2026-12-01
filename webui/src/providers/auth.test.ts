@@ -68,23 +68,17 @@ describe("authProvider", () => {
   });
 
   it("logout clears cache and redirects", async () => {
-    server.use(
-      http.post(logoutEndpoint, () =>
-        HttpResponse.json({})
-      ),
-      http.get(meEndpoint, () =>
-        HttpResponse.json({
-          data: { user: sampleUser, membership: [] },
-        })
-      )
-    );
-    await authProvider.check!({});
+    server.use(http.post(logoutEndpoint, () => HttpResponse.json({})));
+    seedCachedIdentity({
+      user: sampleUser,
+      membership: [{ teamId: "t1", teamName: "Core", role: "admin" }],
+      company: { companyId: "c1", companyDisplayName: "Acme", role: "admin" },
+    });
     const res = await authProvider.logout!({});
     expect(res.redirectTo).toBe("/login");
-    const identity = await authProvider.getIdentity!({});
-    // After logout, /auth/me would now be re-fetched and still returns sample in this test;
-    // we only assert cache was cleared by reading post-logout result.
-    expect(identity).toBeDefined();
+    expect(getCachedUser()).toBeNull();
+    expect(getCachedMembership()).toBeNull();
+    expect(getCachedCompany()).toBeNull();
   });
 
   it("seedCachedIdentity fills the cache without calling /auth/me", async () => {
