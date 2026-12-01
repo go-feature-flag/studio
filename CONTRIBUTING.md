@@ -1,7 +1,9 @@
 # Contributing to GO Feature Flag Studio
 
-Thanks for helping! Studio is still under active development, so APIs and the data model can
-change freely; open an issue first for anything large, so we can agree on the approach.
+Thanks for helping! Studio is in beta: breaking changes to the API, the config or the
+relay proxy output are still allowed, but must be marked as breaking with upgrade steps (see
+[AGENTS.md](AGENTS.md#compatibility)), and database upgrades never lose data. Open an issue first
+for anything large, so we can agree on the approach.
 
 To report a vulnerability, don't open an issue: follow [SECURITY.md](SECURITY.md).
 
