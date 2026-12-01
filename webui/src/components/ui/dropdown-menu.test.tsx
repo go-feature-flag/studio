@@ -31,14 +31,18 @@ function renderMenu({
   after = defaultAfter,
   triggerTabIndex,
   wrap = (page) => page,
+  outside,
 }: {
   before?: ReactNode;
   after?: ReactNode;
   triggerTabIndex?: number;
   wrap?: (page: ReactNode) => ReactNode;
+  outside?: ReactNode;
 }) {
   return render(
-    wrap(
+    <>
+      {outside}
+      {wrap(
       <>
         {before}
         <DropdownMenu>
@@ -50,7 +54,8 @@ function renderMenu({
         </DropdownMenu>
         {after}
       </>,
-    ),
+      )}
+    </>,
   );
 }
 
@@ -66,6 +71,7 @@ describe("DropdownMenu keyboard", () => {
     after?: ReactNode;
     triggerTabIndex?: number;
     wrap?: (page: ReactNode) => ReactNode;
+    outside?: ReactNode;
   }[] = [
     { name: "Tab closes the menu and moves past the trigger", key: tab, want: "After" },
     { name: "Shift+Tab closes the menu and moves before the trigger", key: shiftTab, want: "Before" },
@@ -206,6 +212,53 @@ describe("DropdownMenu keyboard", () => {
         </div>
       ),
       want: "Editor",
+    },
+    {
+      name: "Shift+Tab stops on a nested editor that has its own tabindex",
+      key: shiftTab,
+      before: (
+        <div contentEditable suppressContentEditableWarning aria-label="Editor">
+          <div contentEditable suppressContentEditableWarning role="textbox" tabIndex={0} aria-label="Own stop">
+            Own
+          </div>
+        </div>
+      ),
+      want: "Own stop",
+    },
+    {
+      name: "Tab stops on each radio of an unchecked group met from outside it",
+      key: tab,
+      before: <input type="radio" name="side" aria-label="A" />,
+      after: (
+        <>
+          <input type="radio" name="side" aria-label="B" />
+          <button>Next</button>
+          <input type="radio" name="side" aria-label="C" />
+        </>
+      ),
+      want: "B",
+    },
+    {
+      name: "Tab stops on an unchecked radio whose same-name group is in another form",
+      key: tab,
+      after: (
+        <>
+          <form id="form-a" />
+          <form id="form-b" />
+          <input type="radio" name="side" form="form-b" aria-label="Other form" />
+          <input type="radio" name="side" form="form-a" aria-label="Checked" defaultChecked />
+        </>
+      ),
+      want: "Other form",
+    },
+    {
+      name: "Tab in a dialog skips a radio whose group is checked outside the dialog",
+      key: tab,
+      outside: <input type="radio" name="side" aria-label="Outside" defaultChecked />,
+      wrap: inDialog,
+      before: <a href="/">Logo</a>,
+      after: <input type="radio" name="side" aria-label="Inside" />,
+      want: "Logo",
     },
     {
       name: "Tab goes to the checked radio of a group",

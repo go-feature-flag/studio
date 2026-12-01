@@ -12,6 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import * as React from "react";
+import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 
 import { Button } from "./button";
 import {
@@ -134,5 +135,34 @@ export const Default: Story = {
         </DropdownMenuContent>
       </DropdownMenu>
     );
+  },
+};
+
+// Checks the visibility filter, which only a real browser can evaluate.
+export const TabSkipsHiddenElements: Story = {
+  render: () => (
+    <div className="flex gap-2">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline">Open menu</Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>Profile</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <button hidden>Hidden</button>
+      <button style={{ visibility: "hidden" }}>Invisible</button>
+      <Button variant="outline">After</Button>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    canvas.getByRole("button", { name: "Open menu" }).focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: "Profile" })).toHaveFocus());
+
+    await userEvent.keyboard("{Tab}");
+
+    await waitFor(() => expect(canvas.getByRole("button", { name: "After" })).toHaveFocus());
   },
 };
