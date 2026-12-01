@@ -137,10 +137,12 @@ var (
 // is the only admin. FOR NO KEY UPDATE leaves foreign-key checks (KEY SHARE)
 // on the row free, and the parent is locked before users or team_members rows,
 // in the same order as CompanyRepo.Delete and the team delete cascade.
+// READ COMMITTED is set explicitly: under a repeatable read default (server
+// setting or db.url) the snapshot would predate the wait for the lock.
 func (g adminGuard) write(
 	ctx context.Context, db *DB, demote bool, scopeID, userID string, fn func(pgx.Tx) error,
 ) error {
-	return pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
+	return pgx.BeginTxFunc(ctx, db.Pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		// No row (an unknown or deleted parent) is left to fn's write to report.
 		if _, err := tx.Exec(ctx, g.lock, scopeID); err != nil {
 			return err

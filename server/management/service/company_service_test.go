@@ -10,6 +10,7 @@ import (
 	"github.com/gofeatureflag/flag-management-system/server/management/model"
 	"github.com/gofeatureflag/flag-management-system/server/management/repository"
 	"github.com/gofeatureflag/flag-management-system/server/management/service"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -296,27 +297,40 @@ func TestCompanyServiceMembers(t *testing.T) {
 		assert.ErrorIs(t, svc.RemoveMember(ctx, actor.ID, company.ID, user.ID), service.ErrNotFound)
 	})
 
-	t.Run("two admins demoting each other concurrently keep one", func(t *testing.T) {
-		co := testutil.SeedCompany(t, db, "Race")
-		a := testutil.SeedUser(t, db, "race-a@acme.com", "A", false)
-		b := testutil.SeedUser(t, db, "race-b@acme.com", "B", false)
-		testutil.SetCompanyMember(t, db, co.ID, a.ID, model.CompanyRoleAdmin)
-		testutil.SetCompanyMember(t, db, co.ID, b.ID, model.CompanyRoleAdmin)
-		// Locking both admins' rows holds each write after its last-admin check,
-		// where a check-then-act guard lets both through.
-		release := holdLock(t, db, `SELECT 1 FROM users WHERE id IN ($1, $2) FOR NO KEY UPDATE`, a.ID, b.ID)
-		demote := start(t, db, func() error {
-			return svc.UpdateMember(ctx, actor.ID, co.ID, a.ID, model.CompanyRoleMember)
+	// The guard relies on READ COMMITTED: a repeatable read default (set on
+	// the server or in db.url) would count admins from before the wait.
+	rrCfg := db.Pool.Config()
+	rrCfg.ConnConfig.RuntimeParams["default_transaction_isolation"] = "repeatable read"
+	rrPool, err := pgxpool.NewWithConfig(ctx, rrCfg)
+	require.NoError(t, err)
+	t.Cleanup(rrPool.Close)
+	for _, conn := range []struct {
+		name string
+		db   *repository.DB
+	}{{"default", db}, {"repeatable read default", &repository.DB{Pool: rrPool}}} {
+		t.Run("two admins demoting each other concurrently keep one: "+conn.name, func(t *testing.T) {
+			svc := newCompanyService(conn.db)
+			co := testutil.SeedCompany(t, db, "Race "+conn.name)
+			a := testutil.SeedUser(t, db, "race-a-"+conn.name+"@acme.com", "A", false)
+			b := testutil.SeedUser(t, db, "race-b-"+conn.name+"@acme.com", "B", false)
+			testutil.SetCompanyMember(t, db, co.ID, a.ID, model.CompanyRoleAdmin)
+			testutil.SetCompanyMember(t, db, co.ID, b.ID, model.CompanyRoleAdmin)
+			// Locking both admins' rows holds each write after its last-admin
+			// check, where a check-then-act guard lets both through.
+			release := holdLock(t, db, `SELECT 1 FROM users WHERE id IN ($1, $2) FOR NO KEY UPDATE`, a.ID, b.ID)
+			demote := start(t, db, func() error {
+				return svc.UpdateMember(ctx, actor.ID, co.ID, a.ID, model.CompanyRoleMember)
+			})
+			remove := start(t, db, func() error { return svc.RemoveMember(ctx, actor.ID, co.ID, b.ID) })
+			release()
+			require.NoError(t, demote())
+			require.ErrorIs(t, remove(), service.ErrConflict)
+			var admins int
+			require.NoError(t, db.Pool.QueryRow(ctx,
+				`SELECT COUNT(*) FROM users WHERE company_id = $1 AND company_role = 'admin'`, co.ID).Scan(&admins))
+			assert.Equal(t, 1, admins)
 		})
-		remove := start(t, db, func() error { return svc.RemoveMember(ctx, actor.ID, co.ID, b.ID) })
-		release()
-		require.NoError(t, demote())
-		require.ErrorIs(t, remove(), service.ErrConflict)
-		var admins int
-		require.NoError(t, db.Pool.QueryRow(ctx,
-			`SELECT COUNT(*) FROM users WHERE company_id = $1 AND company_role = 'admin'`, co.ID).Scan(&admins))
-		assert.Equal(t, 1, admins)
-	})
+	}
 
 	t.Run("removing a member doesn't deadlock with a team add", func(t *testing.T) {
 		teams := newTeamService(db)
