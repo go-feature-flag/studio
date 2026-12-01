@@ -86,6 +86,9 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
   const failed = query.isError && !Array.isArray(query.data?.data);
   const ready = !query.isLoading && !failed;
   const { mutate, mutation } = useCustomMutation();
+  // Writes wait for the saved list too: until the refetch is back, items is the
+  // list before the last save, and PUTting it would undo that save.
+  const busy = mutation.isPending || query.isFetching;
   const [dialog, setDialog] = useState<DialogState<K>>(null);
   // The row whose remove button was clicked; its name stays shown while the
   // confirmation closes.
@@ -228,7 +231,7 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
                         </span>
                         <Switch
                           checked={n.enabled}
-                          disabled={!canManage || mutation.isPending}
+                          disabled={!canManage || busy}
                           aria-label={t("toggle", { name: n.name })}
                           onCheckedChange={(enabled) => save(items.map((x, j) => (j === i ? { ...x, enabled } : x)))}
                         />
@@ -249,7 +252,7 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
                             size="icon"
                             className="size-8 text-muted-foreground hover:text-destructive"
                             aria-label={t("remove", { name: n.name })}
-                            disabled={mutation.isPending}
+                            disabled={busy}
                             onClick={() => setRemoving({ index: i, name: n.name })}
                           >
                             <Trash2Icon />
@@ -288,7 +291,7 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
                 } as T)
               : items[dialog.index]
           }
-          saving={mutation.isPending}
+          saving={busy}
           onClose={() => setDialog(null)}
           onRemove={() => save(items.filter((_, j) => j !== dialog.index))}
           onSave={(n) =>

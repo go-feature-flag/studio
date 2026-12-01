@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   isLoading: false,
   isError: false,
   isPending: false,
+  isFetching: false,
   url: "",
   refetch: vi.fn(),
   mutate: vi.fn(),
@@ -25,7 +26,7 @@ vi.mock("@refinedev/core", () => ({
         data: h.isError ? undefined : { data: h.notifiers },
         isLoading: h.isLoading,
         isError: h.isError,
-        isFetching: false,
+        isFetching: h.isFetching,
         refetch: h.refetch,
       },
     };
@@ -60,6 +61,7 @@ beforeEach(() => {
   h.isLoading = false;
   h.isError = false;
   h.isPending = false;
+  h.isFetching = false;
   h.refetch.mockReset();
   h.mutate.mockReset();
   h.toastSuccess.mockReset();
@@ -171,12 +173,21 @@ describe("NotifiersTab saving", () => {
     expect(saved()).toEqual([hook]);
   });
 
-  it("the remove buttons wait for a save in progress", () => {
-    h.notifiers = [slack];
-    h.isPending = true;
-    render(<NotifiersTab flagsetId="fs-1" canManage />);
-    expect(screen.getByRole("button", { name: T("remove") })).toBeDisabled();
-  });
+  // A write PUTs the list as shown: until the saved list is back, it would
+  // undo the previous save (a removed notifier coming back).
+  const busy: { name: string; setup: () => void }[] = [
+    { name: "a save in progress", setup: () => (h.isPending = true) },
+    { name: "the list refetching after a save", setup: () => (h.isFetching = true) },
+  ];
+  for (const tt of busy) {
+    it(`the switches and remove buttons wait for ${tt.name}`, () => {
+      h.notifiers = [slack];
+      tt.setup();
+      render(<NotifiersTab flagsetId="fs-1" canManage />);
+      expect(screen.getByRole("button", { name: T("remove") })).toBeDisabled();
+      expect(screen.getByRole("switch")).toBeDisabled();
+    });
+  }
 
   it("switching a notifier saves the list with it flipped", async () => {
     h.notifiers = [slack, hook];
