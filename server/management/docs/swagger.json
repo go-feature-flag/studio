@@ -3276,6 +3276,65 @@
                 }
             }
         },
+        "/teams/{teamId}/dashboard": {
+            "get": {
+                "description": "Counts every live flag of the team. A flag is stale when it is enabled, serves one variation\nto everyone (no targeting rule, scheduled rollout or experimentation, and a default rule with a\nsingle variation or one at 100%) and its distribution hasn't changed for 30 days. A distribution\nchange is a saved version changing any payload field but metadata, trackEvents and version;\nenabling or disabling a flag isn't one. Lists at most 5 stale flags (unchanged the longest\nfirst) and 5 progressive rollouts (most recently updated first).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "flags"
+                ],
+                "summary": "Summarize a team's flags for the home dashboard",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "team id",
+                        "name": "teamId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/model.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/model.TeamDashboard"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "no valid session",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "insufficient role",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "not found, or a malformed id",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/teams/{teamId}/flags": {
             "get": {
                 "produces": [
@@ -4012,6 +4071,34 @@
                 "name": {
                     "type": "string",
                     "example": "Payments"
+                }
+            }
+        },
+        "model.DashboardRollout": {
+            "type": "object",
+            "properties": {
+                "disabled": {
+                    "type": "boolean"
+                },
+                "end": {
+                    "$ref": "#/definitions/model.RolloutStep"
+                },
+                "flagsetId": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "initial": {
+                    "description": "Initial and End are the rollout steps as stored: GO Feature Flag reads a\nmissing initial percentage as 0 and a missing end one as 100.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/model.RolloutStep"
+                        }
+                    ]
+                },
+                "name": {
+                    "type": "string"
                 }
             }
         },
@@ -5004,6 +5091,20 @@
                 }
             }
         },
+        "model.RolloutStep": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string"
+                },
+                "percentage": {
+                    "type": "number"
+                },
+                "variation": {
+                    "type": "string"
+                }
+            }
+        },
         "model.RotateRelayProxySecretRequest": {
             "type": "object",
             "properties": {
@@ -5013,6 +5114,27 @@
                     "maximum": 2592000,
                     "minimum": 0,
                     "example": 86400
+                }
+            }
+        },
+        "model.StaleFlag": {
+            "type": "object",
+            "properties": {
+                "distributionChangedAt": {
+                    "type": "string"
+                },
+                "flagsetId": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "variation": {
+                    "description": "Variation is the variation served to everyone.",
+                    "type": "string"
                 }
             }
         },
@@ -5036,6 +5158,41 @@
                 },
                 "updatedAt": {
                     "type": "string"
+                }
+            }
+        },
+        "model.TeamDashboard": {
+            "type": "object",
+            "properties": {
+                "attentionCount": {
+                    "description": "AttentionCount counts the flags that are stale, unowned or both.",
+                    "type": "integer"
+                },
+                "rolloutCount": {
+                    "description": "RolloutCount counts the flags whose default rule is a progressive rollout.",
+                    "type": "integer"
+                },
+                "rollouts": {
+                    "description": "Rollouts lists the first of those flags, most recently updated first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.DashboardRollout"
+                    }
+                },
+                "stale": {
+                    "description": "Stale lists the first stale flags, unchanged the longest first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.StaleFlag"
+                    }
+                },
+                "staleCount": {
+                    "description": "StaleCount counts the enabled flags serving one variation to everyone (no\ntargeting rule, scheduled rollout or experimentation, and a default rule\nwith a single variation or one at 100%) whose distribution hasn't changed\nfor 30 days.",
+                    "type": "integer"
+                },
+                "unownedCount": {
+                    "description": "UnownedCount counts the flags whose current version has no author.",
+                    "type": "integer"
                 }
             }
         },

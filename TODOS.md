@@ -30,8 +30,7 @@ _Nothing open._
 - [ ] **[CI] Pin the actions in `webui.yml` by commit hash.** `actions/checkout@v7`, `pnpm/action-setup@v6`, `setup-node@v7` and `codecov-action@v7` use mutable tags, unlike `server.yml` and `ci.yml`. A retagged action would run in CI with the Codecov token. Pin them like the other workflows.
 
 - [ ] **[Server] Feed the parts of the home dashboard the API can't serve yet.** `webui/src/pages/home/` ships a frontend-only v1 that leaves out several things from the design:
-  - **Summary endpoint.** Totals and stale counts come from the first 200 flags (`?pageSize=200`), so they are wrong for bigger teams. Each running rollout also costs one `GET /flags/:id` to read its dates. Add `GET /teams/:id/dashboard` returning counts, the rollout windows and the number of distinct actors over 7 days (the "by N people" line).
-  - **Stale flags.** The 30-day rule needs a "distribution last changed" timestamp, because `updatedAt` also moves on enable/disable.
+  - **Distinct actors.** The "by N people" line needs the number of distinct actors over 7 days; add it to `GET /teams/:id/dashboard`.
   - **Missing concepts.** There is no data at all for:
     - retriever sync status per flagset ("Synced / Retrying")
     - evaluation telemetry ("no evaluations in 14 days")

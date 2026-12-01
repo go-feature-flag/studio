@@ -11,6 +11,7 @@ func registerFlagRoutes(g *echo.Group, h Handlers, s Services) {
 	g.GET("/teams/:teamId/flags", h.Flags.ListByTeam, teamViewer)
 	g.GET("/teams/:teamId/tags", h.Flags.ListTeamTags, teamViewer)
 	g.GET("/teams/:teamId/owners", h.Flags.ListTeamOwners, teamViewer)
+	g.GET("/teams/:teamId/dashboard", h.Flags.Dashboard, teamViewer)
 	g.GET("/flagsets/:flagsetId/flags", h.Flags.List,
 		middleware.RequireFlagsetRole(s.Teams, s.Flagsets, "flagsetId", model.RoleViewer))
 	g.POST("/flagsets/:flagsetId/flags", h.Flags.Create,

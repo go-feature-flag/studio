@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/gofeatureflag/flag-management-system/server/management/model"
 	"github.com/gofeatureflag/flag-management-system/server/management/repository"
@@ -131,6 +132,19 @@ func (s *FlagService) ListByTeam(
 	ctx context.Context, teamID string, filters model.TeamFlagFilters,
 ) ([]model.FlagInstance, int, error) {
 	return s.flags.ListByTeam(ctx, teamID, filters)
+}
+
+// dashboardListLimit is how many stale flags and rollouts the dashboard lists.
+const dashboardListLimit = 5
+
+// Dashboard summarizes a team's live flags for the home dashboard.
+func (s *FlagService) Dashboard(ctx context.Context, teamID string) (*model.TeamDashboard, error) {
+	rows, err := s.flags.ListDashboardRows(ctx, teamID)
+	if err != nil {
+		return nil, err
+	}
+	d := model.BuildTeamDashboard(rows, time.Now(), dashboardListLimit)
+	return &d, nil
 }
 
 func (s *FlagService) ListTeamOwners(ctx context.Context, teamID string) ([]model.FlagOwner, error) {

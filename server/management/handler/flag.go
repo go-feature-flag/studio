@@ -191,6 +191,30 @@ func parseTags(raw string) []string {
 	return out
 }
 
+// Dashboard godoc
+// @Summary  Summarize a team's flags for the home dashboard
+// @Description Counts every live flag of the team. A flag is stale when it is enabled, serves one variation
+// @Description to everyone (no targeting rule, scheduled rollout or experimentation, and a default rule with a
+// @Description single variation or one at 100%) and its distribution hasn't changed for 30 days. A distribution
+// @Description change is a saved version changing any payload field but metadata, trackEvents and version;
+// @Description enabling or disabling a flag isn't one. Lists at most 5 stale flags (unchanged the longest
+// @Description first) and 5 progressive rollouts (most recently updated first).
+// @Tags     flags
+// @Produce  json
+// @Param    teamId path string true "team id"
+// @Success  200    {object} model.APIResponse{data=model.TeamDashboard}
+// @Failure  401    {object} model.APIResponse "no valid session"
+// @Failure  403    {object} model.APIResponse "insufficient role"
+// @Failure  404    {object} model.APIResponse "not found, or a malformed id"
+// @Router   /teams/{teamId}/dashboard [get]
+func (h *FlagHandler) Dashboard(c *echo.Context) error {
+	d, err := h.svc.Dashboard(c.Request().Context(), c.Param("teamId"))
+	if err != nil {
+		return writeServiceError(c, err, "failed to summarize flags")
+	}
+	return ok(c, d)
+}
+
 // ListTeamTags godoc
 // @Summary  List the distinct tags used across a team's flags
 // @Tags     flags

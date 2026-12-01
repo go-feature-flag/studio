@@ -249,14 +249,40 @@ func (r *FlagRepo) ListTeamOwners(ctx context.Context, teamID string) ([]model.F
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[model.FlagOwner])
 }
 
+// servingPayload is a version's payload without the fields that don't change
+// what the flag serves; it must match migration 0008's backfill.
+const servingPayload = `payload::jsonb - '{metadata,trackEvents,version}'::text[]`
+
+// ListDashboardRows returns every live flag of a team, most recently updated
+// first, with what model.BuildTeamDashboard needs.
+// ponytail: reads every flag's payload; push the stale and rollout filters
+// into SQL if teams grow to thousands of flags.
+func (r *FlagRepo) ListDashboardRows(ctx context.Context, teamID string) ([]model.DashboardFlagRow, error) {
+	rows, err := r.db.Pool.Query(ctx, `
+		SELECT f.id, f.flagset_id, f.name, f.disabled, fv.created_by IS NULL, fv.payload, f.distribution_changed_at`+
+		teamFlagsFrom+`
+		ORDER BY f.updated_at DESC, f.id`, teamID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[model.DashboardFlagRow])
+}
+
 // UpdateCurrentVersion points the flag at versionID and returns its new
-// updated_at. ErrNotFound when the flag is deleted, so the caller rolls back
-// instead of saving a version nobody can see.
+// updated_at. distribution_changed_at moves only when the served payload
+// changes (see migration 0008). ErrNotFound when the flag is deleted, so the
+// caller rolls back instead of saving a version nobody can see.
 func (r *FlagRepo) UpdateCurrentVersion(
 	ctx context.Context, tx pgx.Tx, flagID, versionID string,
 ) (updatedAt time.Time, err error) {
+	// On the right of SET, current_version_id is still the replaced version.
 	err = tx.QueryRow(ctx, `UPDATE flags SET current_version_id = $2, updated_at = NOW(),
-		updated_by_name = (SELECT NULLIF(u.name, '') FROM flag_versions v JOIN users u ON u.id = v.created_by WHERE v.id = $2)
+		updated_by_name = (SELECT NULLIF(u.name, '') FROM flag_versions v
+			JOIN users u ON u.id = v.created_by WHERE v.id = $2),
+		distribution_changed_at = CASE
+			WHEN (SELECT `+servingPayload+` FROM flag_versions WHERE id = flags.current_version_id)
+			     IS NOT DISTINCT FROM (SELECT `+servingPayload+` FROM flag_versions WHERE id = $2)
+			THEN distribution_changed_at ELSE NOW() END
 		WHERE id = $1 AND deleted_at IS NULL RETURNING updated_at`, flagID, versionID).Scan(&updatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return time.Time{}, ErrNotFound

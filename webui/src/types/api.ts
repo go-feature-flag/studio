@@ -266,6 +266,37 @@ export interface FlagInstance {
   tags?: string[];
 }
 
+// TeamDashboard mirrors server/management/model/dashboard.go: the home
+// dashboard summary of every live flag of a team (GET /teams/:id/dashboard).
+export interface TeamDashboard {
+  staleCount: number;
+  stale: StaleFlag[];
+  unownedCount: number;
+  // Distinct flags that are stale, unowned or both.
+  attentionCount: number;
+  rolloutCount: number;
+  rollouts: DashboardRollout[];
+}
+
+// StaleFlag has served one variation to everyone, unchanged, for 30+ days.
+export interface StaleFlag {
+  id: string;
+  flagsetId: string;
+  name: string;
+  variation: string;
+  distributionChangedAt: string;
+}
+
+// DashboardRollout is a flag whose default rule is a progressive rollout.
+export interface DashboardRollout {
+  id: string;
+  flagsetId: string;
+  name: string;
+  disabled: boolean;
+  initial?: FlagProgressiveRolloutStep;
+  end?: FlagProgressiveRolloutStep;
+}
+
 // AuditEntry mirrors server/management/model/audit.go. Recorded for every
 // mutation; listed newest-first by GET /audit (team-scoped via ?teamId=).
 // before/after/metadata are arbitrary JSON snapshots (absent on some actions).

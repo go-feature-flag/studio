@@ -389,6 +389,13 @@ func TestFlagServiceListAndFlagsetID(t *testing.T) {
 		assert.Equal(t, []model.FlagOwner{{ID: actor.ID, Name: "Actor"}}, owners)
 	})
 
+	t.Run("dashboard", func(t *testing.T) {
+		d, err := svc.Dashboard(ctx, fs.TeamID)
+		require.NoError(t, err)
+		// Both flags serve one variation to everyone, but were created just now.
+		assert.Equal(t, &model.TeamDashboard{Stale: []model.StaleFlag{}, Rollouts: []model.DashboardRollout{}}, d)
+	})
+
 	t.Run("team id for flag", func(t *testing.T) {
 		got, err := svc.TeamID(ctx, f1.ID)
 		require.NoError(t, err)

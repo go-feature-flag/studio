@@ -1,0 +1,146 @@
+package model
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func TestBuildTeamDashboard(t *testing.T) {
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	old := now.Add(-StaleAfter)
+	recent := now.Add(-StaleAfter + time.Hour)
+	const (
+		single    = `{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"}}`
+		allOff    = `{"variations":{"on":true,"off":false},"defaultRule":{"percentage":{"on":0,"off":100}}}`
+		split     = `{"variations":{"on":true,"off":false},"defaultRule":{"percentage":{"on":50,"off":50}}}`
+		targeted  = `{"variations":{"on":true,"off":false},"targeting":[{"query":"beta eq true","variation":"on"}],"defaultRule":{"variation":"off"}}`
+		scheduled = `{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},` +
+			`"scheduledRollout":[{"date":"2026-07-01T00:00:00Z","defaultRule":{"variation":"off"}}]}`
+		experiment = `{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},` +
+			`"experimentation":{"start":"2026-01-01T00:00:00Z","end":"2026-12-01T00:00:00Z"}}`
+		rollout = `{"variations":{"on":true,"off":false},"defaultRule":{"progressiveRollout":{` +
+			`"initial":{"variation":"off","date":"2026-05-01T00:00:00Z"},` +
+			`"end":{"variation":"on","percentage":80,"date":"2026-07-01T00:00:00Z"}}}}`
+	)
+	row := func(id, payload string, changedAt time.Time) DashboardFlagRow {
+		return DashboardFlagRow{ID: id, FlagsetID: "fs", Name: id, Payload: json.RawMessage(payload), DistributionChangedAt: changedAt}
+	}
+	stale := func(r DashboardFlagRow, variation string) StaleFlag {
+		return StaleFlag{ID: r.ID, FlagsetID: "fs", Name: r.Name, Variation: variation, DistributionChangedAt: r.DistributionChangedAt}
+	}
+	disabled := row("disabled", single, old)
+	disabled.Disabled = true
+	unownedStale := row("unowned-stale", single, old)
+	unownedStale.Unowned = true
+	noVersion := DashboardFlagRow{ID: "no-version", Name: "no-version", Unowned: true, DistributionChangedAt: old}
+	disabledRollout := row("rollout", rollout, recent)
+	disabledRollout.Disabled = true
+	date := func(s string) *time.Time { d, _ := time.Parse(time.RFC3339, s); return &d }
+	str := func(s string) *string { return &s }
+	pct := func(f float64) *float64 { return &f }
+
+	tests := []struct {
+		name  string
+		rows  []DashboardFlagRow
+		limit int
+		want  TeamDashboard
+	}{
+		{
+			name:  "single variation unchanged for 30 days is stale",
+			rows:  []DashboardFlagRow{row("a", single, old)},
+			limit: 5,
+			want:  TeamDashboard{StaleCount: 1, Stale: []StaleFlag{stale(row("a", single, old), "on")}, AttentionCount: 1},
+		},
+		{
+			name:  "a 100% percentage wins over the others at 0%",
+			rows:  []DashboardFlagRow{row("a", allOff, old)},
+			limit: 5,
+			want:  TeamDashboard{StaleCount: 1, Stale: []StaleFlag{stale(row("a", allOff, old), "off")}, AttentionCount: 1},
+		},
+		{name: "changed less than 30 days ago", rows: []DashboardFlagRow{row("a", single, recent)}, limit: 5},
+		{name: "disabled", rows: []DashboardFlagRow{disabled}, limit: 5},
+		{name: "percentage split", rows: []DashboardFlagRow{row("a", split, old)}, limit: 5},
+		{name: "targeting rule", rows: []DashboardFlagRow{row("a", targeted, old)}, limit: 5},
+		{name: "scheduled rollout", rows: []DashboardFlagRow{row("a", scheduled, old)}, limit: 5},
+		{name: "experimentation", rows: []DashboardFlagRow{row("a", experiment, old)}, limit: 5},
+		{
+			name:  "stale and unowned counts once for attention",
+			rows:  []DashboardFlagRow{unownedStale, noVersion},
+			limit: 5,
+			want: TeamDashboard{
+				StaleCount: 1, Stale: []StaleFlag{stale(unownedStale, "on")}, UnownedCount: 2, AttentionCount: 2,
+			},
+		},
+		{
+			name:  "progressive rollout carries its steps, disabled or not",
+			rows:  []DashboardFlagRow{disabledRollout},
+			limit: 5,
+			want: TeamDashboard{RolloutCount: 1, Rollouts: []DashboardRollout{{
+				ID: "rollout", FlagsetID: "fs", Name: "rollout", Disabled: true,
+				Initial: &RolloutStep{Variation: str("off"), Date: date("2026-05-01T00:00:00Z")},
+				End:     &RolloutStep{Variation: str("on"), Percentage: pct(80), Date: date("2026-07-01T00:00:00Z")},
+			}}},
+		},
+		{
+			name: "lists the oldest stale flags and the first rollouts up to the limit",
+			rows: []DashboardFlagRow{
+				row("r1", rollout, recent), row("b", single, old.Add(-time.Hour)), row("r2", rollout, recent),
+				row("c", single, old.Add(-2*time.Hour)), row("a", single, old.Add(-time.Hour)),
+			},
+			limit: 2,
+			want: TeamDashboard{
+				StaleCount: 3, AttentionCount: 3, RolloutCount: 2,
+				Stale: []StaleFlag{
+					stale(row("c", single, old.Add(-2*time.Hour)), "on"), stale(row("a", single, old.Add(-time.Hour)), "on"),
+				},
+				Rollouts: []DashboardRollout{
+					{ID: "r1", FlagsetID: "fs", Name: "r1", Initial: &RolloutStep{Variation: str("off"), Date: date("2026-05-01T00:00:00Z")},
+						End: &RolloutStep{Variation: str("on"), Percentage: pct(80), Date: date("2026-07-01T00:00:00Z")}},
+					{ID: "r2", FlagsetID: "fs", Name: "r2", Initial: &RolloutStep{Variation: str("off"), Date: date("2026-05-01T00:00:00Z")},
+						End: &RolloutStep{Variation: str("on"), Percentage: pct(80), Date: date("2026-07-01T00:00:00Z")}},
+				},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.want.Stale == nil {
+				tt.want.Stale = []StaleFlag{}
+			}
+			if tt.want.Rollouts == nil {
+				tt.want.Rollouts = []DashboardRollout{}
+			}
+			assert.Equal(t, tt.want, BuildTeamDashboard(tt.rows, now, tt.limit))
+		})
+	}
+}
+
+// Payloads are stored after validation, but the summary must hold up to any
+// bytes: no panic, lists within the limit, counts consistent.
+func FuzzBuildTeamDashboard(f *testing.F) {
+	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"}}`, false, true)
+	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"percentage":{"on":0,"off":100}}}`, false, false)
+	f.Add(`{"defaultRule":{"progressiveRollout":{"initial":{},"end":null}}}`, true, false)
+	f.Add(`{"targeting":[{"variation":"on"}],"defaultRule":{"variation":"on"}}`, false, false)
+	f.Add(`null`, false, true)
+	f.Add(``, false, false)
+	now := time.Now()
+	f.Fuzz(func(t *testing.T, payload string, disabled, unowned bool) {
+		r := DashboardFlagRow{
+			ID: "f", Name: "f", Disabled: disabled, Unowned: unowned,
+			Payload: json.RawMessage(payload), DistributionChangedAt: now.Add(-2 * StaleAfter),
+		}
+		d := BuildTeamDashboard([]DashboardFlagRow{r, r}, now, 1)
+		assert.LessOrEqual(t, len(d.Stale), 1)
+		assert.LessOrEqual(t, len(d.Rollouts), 1)
+		assert.LessOrEqual(t, d.StaleCount, 2)
+		assert.LessOrEqual(t, d.RolloutCount, 2)
+		assert.Equal(t, max(d.StaleCount, d.UnownedCount), d.AttentionCount, "both rows are the same flag shape")
+		if disabled {
+			assert.Zero(t, d.StaleCount, "a disabled flag is never stale")
+		}
+	})
+}
