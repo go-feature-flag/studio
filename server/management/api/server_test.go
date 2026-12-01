@@ -387,8 +387,10 @@ func TestSharedRateLimitFailsOpenQuickly(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			e := platformServerWith(config.Config{}, api.Services{RateLimits: tt.store(t)})
 			start := time.Now()
-			rec := platformServe(e, httptest.NewRequest(http.MethodGet, "/auth/login", nil))
-			assert.NotEqual(t, http.StatusTooManyRequests, rec.Code)
+			// No state cookie: once the limiter lets it through, the handler
+			// answers 400, so a quick 500 from the limiter would fail here.
+			rec := platformServe(e, httptest.NewRequest(http.MethodGet, "/auth/callback", nil))
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
 			assert.Less(t, time.Since(start), 2*time.Second)
 			assert.Equal(t, "4", rec.Header().Get(emw.HeaderXRateLimitRemaining), "the replica's own bucket")
 		})
