@@ -1,5 +1,52 @@
 # Changelog
 
+## [0.1.0-beta.5](https://github.com/go-feature-flag/studio/compare/v0.1.0-beta.4...v0.1.0-beta.5) (2026-12-01)
+
+
+### 🚀 New Features
+
+* **config:** add server.defaultTrackEvents for new flags ([#153](https://github.com/go-feature-flag/studio/issues/153)) ([3b229d0](https://github.com/go-feature-flag/studio/commit/3b229d00e518b2c115de589d5aa1a6cab0e9e62b))
+* configure relay proxy exporters per flagset ([#151](https://github.com/go-feature-flag/studio/issues/151)) ([d52ef45](https://github.com/go-feature-flag/studio/commit/d52ef453197ade15256e9050e903ed83b68c4f75))
+
+
+### 🐛 Bug Fixes
+
+* **release:** rename goff-studio binary to go-feature-flag-studio ([#143](https://github.com/go-feature-flag/studio/issues/143)) ([b03bec0](https://github.com/go-feature-flag/studio/commit/b03bec08d2b3a93a358cff36be64ae312a62c39f))
+* **scripts:** print dev URLs from the configured OIDC callback ([#148](https://github.com/go-feature-flag/studio/issues/148)) ([749c7de](https://github.com/go-feature-flag/studio/commit/749c7de38f9c7a77209f5617e3d4eaf2cb7b194d))
+* **server:** derive shutdown contexts from run's ctx ([#144](https://github.com/go-feature-flag/studio/issues/144)) ([4f521f9](https://github.com/go-feature-flag/studio/commit/4f521f931622ef7e52f148382c600749585b8861))
+* **webui:** sort audit-log actors with localeCompare ([#145](https://github.com/go-feature-flag/studio/issues/145)) ([e36f632](https://github.com/go-feature-flag/studio/commit/e36f632563a878202d408a0d4a4d9d9366728ae9))
+
+
+### 🔧 Chores
+
+* **ci:** bump amannn/action-semantic-pull-request ([#157](https://github.com/go-feature-flag/studio/issues/157)) ([c013c11](https://github.com/go-feature-flag/studio/commit/c013c119bd43810cdb687a4886d869558ff2748c))
+* **ci:** run release snapshot only on release-please PRs ([#139](https://github.com/go-feature-flag/studio/issues/139)) ([557ef60](https://github.com/go-feature-flag/studio/commit/557ef60429841405da36bacb27a756b9cc0c24b1))
+* **scripts:** use [[ for bash conditionals ([#147](https://github.com/go-feature-flag/studio/issues/147)) ([e85f850](https://github.com/go-feature-flag/studio/commit/e85f8500a3a20c129956f8a28522298441cd1f60))
+* **server:** bump github.com/labstack/echo/v5 ([#156](https://github.com/go-feature-flag/studio/issues/156)) ([911a2dc](https://github.com/go-feature-flag/studio/commit/911a2dcf8afb19df291dc5f17914d966bd91dfb3))
+* **server:** bump go directive from 1.26.9 to 1.26.11 ([#154](https://github.com/go-feature-flag/studio/issues/154)) ([9d3a46f](https://github.com/go-feature-flag/studio/commit/9d3a46f239f36eb0d1c38386172cfd6bc75e99c1))
+* **server:** bump postgres in /server/management ([#155](https://github.com/go-feature-flag/studio/issues/155)) ([2ecd119](https://github.com/go-feature-flag/studio/commit/2ecd1191ddd1c845c4a8dd6b237d33832893f7c6))
+* **webui:** bump @hookform/resolvers from 5.2.2 to 7.0.8 in /webui ([#162](https://github.com/go-feature-flag/studio/issues/162)) ([034e470](https://github.com/go-feature-flag/studio/commit/034e470f94a862fb4f1c900c093537a1293b24fd))
+* **webui:** bump @typescript-eslint/parser in /webui ([#159](https://github.com/go-feature-flag/studio/issues/159)) ([d64005e](https://github.com/go-feature-flag/studio/commit/d64005ebaf83b126e31d2c55bfe89b1f44f48fca))
+* **webui:** bump globals from 16.5.0 to 17.14.0 in /webui ([#160](https://github.com/go-feature-flag/studio/issues/160)) ([33e971e](https://github.com/go-feature-flag/studio/commit/33e971edad8070e40a46b3f3c56cd961c789e999))
+* **webui:** bump i18next from 26.2.0 to 27.2.6 in /webui ([#164](https://github.com/go-feature-flag/studio/issues/164)) ([755c72a](https://github.com/go-feature-flag/studio/commit/755c72a57c2ec0bbfa7b2700eb04a219f376b1d6))
+* **webui:** bump react-i18next from 17.0.8 to 17.1.13 in /webui ([#163](https://github.com/go-feature-flag/studio/issues/163)) ([6ef882e](https://github.com/go-feature-flag/studio/commit/6ef882ea3091d3fd47d2090dac95609297288a4f))
+* **webui:** bump the npm-minor-and-patch group ([#158](https://github.com/go-feature-flag/studio/issues/158)) ([78b0c39](https://github.com/go-feature-flag/studio/commit/78b0c390b6aa24a8d84feecd13665a7b1802f6b4))
+* **webui:** bump zod from 3.25.76 to 4.6.7 in /webui ([#161](https://github.com/go-feature-flag/studio/issues/161)) ([b215e81](https://github.com/go-feature-flag/studio/commit/b215e81123f40fbafc5ed0d0630240f551b6912a))
+* **webui:** prune unused translations and brand link previews ([#150](https://github.com/go-feature-flag/studio/issues/150)) ([dc64496](https://github.com/go-feature-flag/studio/commit/dc644967e1b37212e63e2aec092bb787922024ef))
+* **webui:** use Number.NaN and Number.parseInt ([#146](https://github.com/go-feature-flag/studio/issues/146)) ([af763b8](https://github.com/go-feature-flag/studio/commit/af763b82c0f709488fe5dfdd7c1493fa9f228241))
+
+
+### 📚 Documentation
+
+* Fix Greptile badge link in README ([7c4c427](https://github.com/go-feature-flag/studio/commit/7c4c427697a195468957549ce0a0fc0893950e3a))
+
+
+### ⚙️ CI/CD
+
+* add weekly workflow to bump the go directive in go.mod ([#140](https://github.com/go-feature-flag/studio/issues/140)) ([aa13d66](https://github.com/go-feature-flag/studio/commit/aa13d66314da782e693ea60a918736838df4c122))
+* audit GitHub Actions workflows with zizmor ([#142](https://github.com/go-feature-flag/studio/issues/142)) ([930d8fc](https://github.com/go-feature-flag/studio/commit/930d8fcdfb7f327574ad6b8e36d91c7e35b301de))
+* **webui:** fail lint on untranslated UI text ([#149](https://github.com/go-feature-flag/studio/issues/149)) ([91d0427](https://github.com/go-feature-flag/studio/commit/91d04275e3add2133e39ff62743f48991edd5150))
+
 ## [0.1.0-beta.4](https://github.com/go-feature-flag/studio/compare/v0.1.0-beta.3...v0.1.0-beta.4) (2026-11-29)
 
 

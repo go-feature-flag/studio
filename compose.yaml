@@ -3,7 +3,7 @@
 # Demo settings only, not for production.
 services:
   studio:
-    image: ghcr.io/go-feature-flag/studio:0.1.0-beta.4 # x-release-please-version
+    image: ghcr.io/go-feature-flag/studio:0.1.0-beta.5 # x-release-please-version
     # The OIDC issuer URL must be the same for the browser and for studio:
     # sharing Keycloak's network makes localhost:8180 Keycloak for both.
     # Studio's port is published on the keycloak service.
