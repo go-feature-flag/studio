@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { describe, it, expect } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Dialog, DialogContent, DialogTitle } from "./dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,23 +14,43 @@ import {
 const defaultBefore = <button>Before</button>;
 const defaultAfter = <button>After</button>;
 
+// Like the mobile sidebar: a modal Sheet (Radix Dialog) whose close button is hidden.
+function inDialog(page: ReactNode) {
+  return (
+    <Dialog open>
+      <DialogContent showCloseButton={false} aria-describedby={undefined}>
+        <DialogTitle>Sidebar</DialogTitle>
+        {page}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function renderMenu({
   before = defaultBefore,
   after = defaultAfter,
   triggerTabIndex,
-}: { before?: ReactNode; after?: ReactNode; triggerTabIndex?: number }) {
+  wrap = (page) => page,
+}: {
+  before?: ReactNode;
+  after?: ReactNode;
+  triggerTabIndex?: number;
+  wrap?: (page: ReactNode) => ReactNode;
+}) {
   return render(
-    <>
-      {before}
-      <DropdownMenu>
-        <DropdownMenuTrigger tabIndex={triggerTabIndex}>Account</DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <DropdownMenuItem>Profile</DropdownMenuItem>
-          <DropdownMenuItem>Logout</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {after}
-    </>,
+    wrap(
+      <>
+        {before}
+        <DropdownMenu>
+          <DropdownMenuTrigger tabIndex={triggerTabIndex}>Account</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Profile</DropdownMenuItem>
+            <DropdownMenuItem>Logout</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {after}
+      </>,
+    ),
   );
 }
 
@@ -44,6 +65,7 @@ describe("DropdownMenu keyboard", () => {
     before?: ReactNode;
     after?: ReactNode;
     triggerTabIndex?: number;
+    wrap?: (page: ReactNode) => ReactNode;
   }[] = [
     { name: "Tab closes the menu and moves past the trigger", key: tab, want: "After" },
     { name: "Shift+Tab closes the menu and moves before the trigger", key: shiftTab, want: "Before" },
@@ -119,6 +141,121 @@ describe("DropdownMenu keyboard", () => {
       ),
       want: "After",
     },
+    {
+      name: "Tab skips controls in a disabled fieldset but not its first legend",
+      key: tab,
+      after: (
+        <>
+          <fieldset disabled>
+            <legend>
+              <button>Legend</button>
+            </legend>
+            <button>Inside</button>
+          </fieldset>
+          <button>After</button>
+        </>
+      ),
+      want: "Legend",
+    },
+    {
+      name: "Tab skips a disabled fieldset without a legend",
+      key: tab,
+      after: (
+        <>
+          <fieldset disabled>
+            <button>Inside</button>
+          </fieldset>
+          <button>After</button>
+        </>
+      ),
+      want: "After",
+    },
+    {
+      name: "Tab skips an element whose tabindex is invalid",
+      key: tab,
+      after: (
+        <>
+          <div dangerouslySetInnerHTML={{ __html: '<span tabindex="x">Invalid</span><span tabindex="">Empty</span>' }} />
+          <button>After</button>
+        </>
+      ),
+      want: "After",
+    },
+    {
+      name: "Tab skips contenteditable false and inherit",
+      key: tab,
+      after: (
+        <>
+          <div contentEditable={false} suppressContentEditableWarning>
+            Readonly
+          </div>
+          <div dangerouslySetInnerHTML={{ __html: '<span contenteditable="inherit">Inherit</span>' }} />
+          <button>After</button>
+        </>
+      ),
+      want: "After",
+    },
+    {
+      name: "Shift+Tab lands on the editing host, not an editor nested in it",
+      key: shiftTab,
+      before: (
+        <div contentEditable suppressContentEditableWarning aria-label="Editor">
+          <span contentEditable suppressContentEditableWarning>
+            Nested
+          </span>
+        </div>
+      ),
+      want: "Editor",
+    },
+    {
+      name: "Tab goes to the checked radio of a group",
+      key: tab,
+      after: (
+        <>
+          <input type="radio" name="side" aria-label="Left" />
+          <input type="radio" name="side" aria-label="Right" defaultChecked />
+        </>
+      ),
+      want: "Right",
+    },
+    {
+      name: "Tab enters an unchecked radio group on its first radio",
+      key: tab,
+      after: (
+        <>
+          <input type="radio" name="side" aria-label="Left" />
+          <input type="radio" name="side" aria-label="Right" />
+        </>
+      ),
+      want: "Left",
+    },
+    {
+      name: "Shift+Tab enters an unchecked radio group on its last radio",
+      key: shiftTab,
+      before: (
+        <>
+          <input type="radio" name="side" aria-label="Left" />
+          <input type="radio" name="side" aria-label="Right" />
+        </>
+      ),
+      want: "Right",
+    },
+    {
+      name: "Tab from the last element of a modal dialog wraps to its first",
+      key: tab,
+      wrap: inDialog,
+      before: <a href="/">Logo</a>,
+      after: null,
+      want: "Logo",
+    },
+    {
+      name: "Shift+Tab from the first element of a modal dialog wraps to its last",
+      key: shiftTab,
+      wrap: inDialog,
+      before: null,
+      after: <a href="/">Last</a>,
+      want: "Last",
+    },
     { name: "Tab with nothing after the trigger stays on it", key: tab, after: null, want: "Account" },
     { name: "Shift+Tab with nothing before the trigger stays on it", key: shiftTab, before: null, want: "Account" },
   ];
@@ -132,6 +269,7 @@ describe("DropdownMenu keyboard", () => {
     await user.keyboard(key);
 
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
-    await waitFor(() => expect(screen.getByText(want)).toHaveFocus());
+    const wanted = screen.queryByLabelText(want) ?? screen.getByText(want);
+    await waitFor(() => expect(wanted).toHaveFocus());
   });
 });

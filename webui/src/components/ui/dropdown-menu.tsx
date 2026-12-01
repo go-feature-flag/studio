@@ -9,8 +9,13 @@ import { cn } from "@/lib/utils";
 // trigger; the root tracks open state so the content can close it.
 const CloseMenuContext = React.createContext<(() => void) | null>(null);
 
-// Elements the browser can stop on with Tab; filtered further in tabOrder.
-const FOCUSABLE = [
+// ponytail: emulates the browser's Tab order for light-DOM pages. Not handled:
+// shadow DOM/slot scopes, Tab entering an iframe's own controls, and the UA
+// summary of a <details> without <summary>. If those show up, use the
+// `tabbable` package or hand Tab back to the browser from the trigger.
+const CONTENTEDITABLE =
+  '[contenteditable=""], [contenteditable="true" i], [contenteditable="plaintext-only" i]';
+const NATIVE_FOCUSABLE = [
   "a[href]",
   "area[href]",
   "button",
@@ -21,38 +26,64 @@ const FOCUSABLE = [
   "audio[controls]",
   "video[controls]",
   "details > summary:first-of-type",
-  '[contenteditable]:not([contenteditable="false"])',
-  "[tabindex]",
+  CONTENTEDITABLE,
 ].join(",");
+// Radix dialogs, sheets and popovers wrap Tab inside their content (FocusScope `loop`).
+const LOOPING_SCOPE = '[role="dialog"], [role="alertdialog"]';
 
+// An invalid tabindex counts as absent: the element keeps its native focusability.
 function tabIndexOf(el: Element) {
   const n = Number.parseInt(el.getAttribute("tabindex") ?? "", 10);
-  return Number.isNaN(n) ? 0 : n;
+  if (!Number.isNaN(n)) return n;
+  return el.matches(NATIVE_FOCUSABLE) ? 0 : -1;
+}
+
+function isTabStop(el: HTMLElement) {
+  return (
+    tabIndexOf(el) >= 0 &&
+    !el.matches(":disabled, [data-radix-focus-guard]") &&
+    !el.closest("[inert]") &&
+    // Nested editors are part of their editing host, not a separate stop.
+    !(el.matches(CONTENTEDITABLE) && el.parentElement?.closest(CONTENTEDITABLE)) &&
+    (el.checkVisibility?.({ visibilityProperty: true, checkVisibilityCSS: true }) ?? true)
+  );
+}
+
+// Only one radio per group is a stop: the checked one, else the first one met.
+function keepOneRadioPerGroup(order: HTMLElement[], backwards: boolean) {
+  const radios = order.filter(
+    (el): el is HTMLInputElement =>
+      el instanceof HTMLInputElement && el.type === "radio" && el.name !== "",
+  );
+  return order.filter((el) => {
+    if (!radios.includes(el as HTMLInputElement)) return true;
+    const r = el as HTMLInputElement;
+    const group = radios.filter((o) => o.name === r.name && o.form === r.form);
+    return r === (group.find((o) => o.checked) ?? (backwards ? group.at(-1) : group[0]));
+  });
 }
 
 // The browser's sequential focus order: positive tabindex ascending (ties in
 // DOM order), then everything else in DOM order.
-function tabOrder(from: Element | null) {
+function tabOrder(root: ParentNode, from: Element, backwards: boolean) {
   const candidates = [
-    ...document.querySelectorAll<HTMLElement>(FOCUSABLE),
-  ].filter(
-    (el) =>
-      el === from ||
-      (tabIndexOf(el) >= 0 &&
-        !el.matches(":disabled") &&
-        !el.closest("[inert]") &&
-        (el.checkVisibility?.({ visibilityProperty: true }) ?? true)),
-  );
+    ...root.querySelectorAll<HTMLElement>(`${NATIVE_FOCUSABLE}, [tabindex]`),
+  ].filter((el) => el === from || isTabStop(el));
   const positive = candidates
     .filter((el) => tabIndexOf(el) > 0)
     .sort((a, b) => tabIndexOf(a) - tabIndexOf(b));
-  return [...positive, ...candidates.filter((el) => tabIndexOf(el) <= 0)];
+  const rest = candidates.filter((el) => tabIndexOf(el) <= 0);
+  return keepOneRadioPerGroup([...positive, ...rest], backwards);
 }
 
 function focusNextTabbable(from: Element | null, backwards: boolean) {
-  const order = tabOrder(from);
+  if (!from) return;
+  const scope = from.closest(LOOPING_SCOPE);
+  const order = tabOrder(scope ?? document, from, backwards);
   const i = order.indexOf(from as HTMLElement);
-  if (i !== -1) order[i + (backwards ? -1 : 1)]?.focus();
+  if (i === -1) return;
+  const next = i + (backwards ? -1 : 1);
+  (scope ? order.at(next % order.length) : order[next])?.focus();
 }
 
 function DropdownMenu({
