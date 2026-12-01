@@ -160,6 +160,9 @@ describe("FlagCodeSampleTab", () => {
 
     expect(snippet()).toContain("goff_$2_$$secret");
     expect(snippet()).not.toContain("<your-api-key>");
+    // The real key must never ship next to a real host.
+    expect(snippet()).toContain("<your-relay-proxy-url>");
+    expect(screen.getByText(/Replace <your-relay-proxy-url>/)).toBeTruthy();
     expect(screen.queryByText(/no API key yet/i)).toBeNull();
     expect(screen.getByRole("combobox")).toBeTruthy();
 
