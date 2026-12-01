@@ -13,7 +13,11 @@ _Nothing open._
 
 ## P1 — Correctness bugs
 
-_Nothing open._
+- [ ] **[Server] Reject flag payloads with duplicate or case-variant keys.** `preparePayload` validates the raw bytes as `encoding/json` reads them (keys match case-insensitively, the last one wins), but stores the bytes re-marshalled by `orderedObject` (first position, last value), and the relay proxy reads them through jsonb (duplicates dropped, keys reordered). So the flag the relay proxy serves can differ from the one Studio validated:
+  - `{"variations":{"on":true,"off":false},"defaultRule":{"variation":"off"},"targeting":[{"query":"beta eq true","variation":"on"}],"Targeting":[]}` validates with no targeting rule, but jsonb orders `Targeting` first, so the relay proxy serves the rule Studio never checked (query cost limits included).
+  - `{"targeting":[],"variations":{"on":true,"off":false},"defaultRule":{"variation":"off"},"Targeting":[],"targeting":[{"query":"beta eq true","variation":"on"}]}` validates with the rule, but is stored as `{"targeting":[rule],…,"Targeting":[]}`, which Go then reads with no rule.
+
+  The home dashboard reads payloads through jsonb like the relay proxy, so it agrees with what is served. Fix: reject duplicate or case-insensitively equal keys at every level in `ParseFlagPayload`, or re-validate the bytes actually stored, read back as jsonb.
 
 ## P2 — Hardening and hygiene
 

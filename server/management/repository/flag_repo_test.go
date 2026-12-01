@@ -683,3 +683,31 @@ func TestFlagRepoDistributionChangedAt(t *testing.T) {
 		})
 	}
 }
+
+// The dashboard reads a payload as the relay proxy does, through jsonb: with
+// keys differing only in case, jsonb's key order decides which one
+// encoding/json keeps, here the targeting rule. TestFlagRepoDistributionChangedAt
+// covers the timestamp, not how the payload is read.
+func TestFlagRepoListDashboardRowsReadsWhatTheRelayServes(t *testing.T) {
+	db := testutil.StartPostgres(t)
+	repo := repository.NewFlagRepo(db)
+	ctx := t.Context()
+
+	company := testutil.SeedCompany(t, db, "Acme")
+	team := testutil.SeedTeam(t, db, company.ID, "Platform")
+	fs := testutil.SeedFlagset(t, db, team.ID, "prod")
+	testutil.SeedFlag(t, db, fs.ID, "beta", json.RawMessage(`{"variations":{"on":true,"off":false},`+
+		`"defaultRule":{"variation":"off"},"targeting":[{"query":"beta eq true","variation":"on"}],"Targeting":[]}`), nil)
+
+	var served json.RawMessage
+	require.NoError(t, db.Pool.QueryRow(ctx, `SELECT config FROM goff_flags WHERE flag_name = 'beta'`).Scan(&served))
+	relay, err := model.ParseFlagPayload(served)
+	require.NoError(t, err)
+	require.NotNil(t, relay.Rules)
+	require.Len(t, *relay.Rules, 1, "the relay proxy keeps the targeting rule")
+
+	rows, err := repo.ListDashboardRows(ctx, team.ID)
+	require.NoError(t, err)
+	d := model.BuildTeamDashboard(rows, time.Now().Add(2*model.StaleAfter), 5)
+	assert.Zero(t, d.StaleCount, "a flag the relay proxy serves with a targeting rule isn't stale")
+}

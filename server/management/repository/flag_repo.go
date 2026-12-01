@@ -254,12 +254,15 @@ func (r *FlagRepo) ListTeamOwners(ctx context.Context, teamID string) ([]model.F
 const servingPayload = `payload::jsonb - '{metadata,trackEvents,version}'::text[]`
 
 // ListDashboardRows returns every live flag of a team, most recently updated
-// first, with what model.BuildTeamDashboard needs.
+// first, with what model.BuildTeamDashboard needs. The payload goes through
+// jsonb like in the goff_flags view, so with duplicate or case-variant keys
+// the dashboard reads the same flag the relay proxy serves.
 // ponytail: reads every flag's payload; push the stale and rollout filters
 // into SQL if teams grow to thousands of flags.
 func (r *FlagRepo) ListDashboardRows(ctx context.Context, teamID string) ([]model.DashboardFlagRow, error) {
 	rows, err := r.db.Pool.Query(ctx, `
-		SELECT f.id, f.flagset_id, f.name, f.disabled, fv.created_by IS NULL, fv.payload, f.distribution_changed_at`+
+		SELECT f.id, f.flagset_id, f.name, f.disabled, fv.created_by IS NULL, fv.payload::jsonb,
+		       f.distribution_changed_at`+
 		teamFlagsFrom+`
 		ORDER BY f.updated_at DESC, f.id`, teamID)
 	if err != nil {

@@ -263,13 +263,43 @@ func TestBuildTeamDashboard(t *testing.T) {
 	}
 }
 
-// Payloads are stored after validation, but the summary must hold up to any
-// bytes: no panic, lists within the limit, counts consistent.
+// persisted returns the bytes Studio stores for payload, as
+// service.preparePayload does, or false when Studio refuses it. Bytes that
+// don't parse stand for a flag without a version, which the dashboard reads too.
+func persisted(payload string) (json.RawMessage, bool) {
+	raw := json.RawMessage(payload)
+	dto, err := ParseFlagPayload(raw)
+	if err != nil {
+		return raw, true
+	}
+	if len(ValidateFlagPayload(dto)) > 0 || len(ValidateFlagTags(raw)) > 0 {
+		return nil, false
+	}
+	stored, err := SetFlagTypeMetadata(raw)
+	if err == nil {
+		stored, err = NormalizeFlagTags(stored)
+	}
+	if err != nil {
+		return nil, false
+	}
+	// The stored bytes can read differently from the validated ones (TODOS.md,
+	// duplicate or case-variant keys): only keep those that validate too.
+	if dto, err = ParseFlagPayload(stored); err != nil || len(ValidateFlagPayload(dto)) > 0 {
+		return nil, false
+	}
+	return stored, true
+}
+
+// The summary of any payload Studio can persist holds up: no panic, lists
+// within the limit, counts consistent.
 func FuzzBuildTeamDashboard(f *testing.F) {
 	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"}}`, false, true)
 	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"percentage":{"on":0,"off":100}}}`, false, false)
-	f.Add(`{"defaultRule":{"progressiveRollout":{"initial":{},"end":null}}}`, true, false)
-	f.Add(`{"targeting":[{"variation":"on"}],"defaultRule":{"variation":"on"}}`, false, false)
+	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"progressiveRollout":{`+
+		`"initial":{"variation":"off","date":"2026-03-01T00:00:00Z"},"end":{"variation":"on","date":"2099-01-01T00:00:00Z"}}}}`,
+		true, false)
+	f.Add(`{"variations":{"on":true,"off":false},"targeting":[{"query":"beta eq true","variation":"on"}],`+
+		`"defaultRule":{"variation":"off"}}`, false, false)
 	f.Add(`{"variations":{"a":"x","z":"y"},"defaultRule":{"percentage":{"a":100,"z":0.001}}}`, false, false)
 	f.Add(`{"variations":{"on":true,"off":false},"bucketingKey":"company.id","defaultRule":{"variation":"on"}}`, false, false)
 	f.Add(`{"variations":{"":true,"off":false},"defaultRule":{"variation":""}}`, false, false)
@@ -280,9 +310,11 @@ func FuzzBuildTeamDashboard(f *testing.F) {
 		`"initial":{"variation":"off","date":"2026-03-01T00:00:00Z"},"end":{"variation":"on","percentage":0,"date":"2026-04-01T00:00:00Z"}}}}`,
 		false, false)
 	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"scheduledRollout":[`+
-		`{"date":"2026-04-01T00:00:00Z","disable":true},{"date":"2099-01-01T00:00:00Z","defaultRule":{"progressiveRollout":{}}}]}`,
+		`{"date":"2026-04-01T00:00:00Z","disable":true},{"date":"2099-01-01T00:00:00Z","defaultRule":{"progressiveRollout":{`+
+		`"initial":{"variation":"off","date":"2099-01-01T00:00:00Z"},"end":{"variation":"on","date":"2099-02-01T00:00:00Z"}}}}]}`,
 		false, false)
-	f.Add(`{"scheduledRollout":[{"date":"2026-04-01T00:00:00Z","defaultRule":{"variation":"on"}}]}`, false, false)
+	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},`+
+		`"scheduledRollout":[{"date":"2026-04-01T00:00:00Z","defaultRule":{"variation":"off"}}]}`, false, false)
 	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},`+
 		`"scheduledRollout":[{"date":"2026-04-01T00:00:00Z","disable":false}]}`, true, false)
 	f.Add(`{"variations":{"a":"x","z":"y"},"defaultRule":{"percentage":{"a":99.9995,"z":0.0005}}}`, false, false)
@@ -293,19 +325,16 @@ func FuzzBuildTeamDashboard(f *testing.F) {
 		`"ScheduledROLLOUT":[{"date":"2026-04-01T00:00:00Z","disable":false}]}`, true, false)
 	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},`+
 		`"\u0073cheduledRollout":[{"date":"2026-04-01T00:00:00Z","disable":false}]}`, true, false)
-	f.Add(`{"defaultRule":{"progressiveRollout":{}},"scheduledRollout":[{"date":"2000-01-01T00:00:00Z",`+
-		`"defaultRule":{"progressiveRollout":{"initial":{"variation":"on"}}}}]}`, false, false)
-	f.Add(`null`, false, true)
-	f.Add(``, false, false)
+	f.Add(``, false, true)
 	now := time.Now()
 	f.Fuzz(func(t *testing.T, payload string, disabled, unowned bool) {
-		// The dashboard only reads persisted payloads: validated, or none for a flag without a version.
-		if dto, err := ParseFlagPayload(json.RawMessage(payload)); err == nil && len(ValidateFlagPayload(dto)) > 0 {
+		stored, ok := persisted(payload)
+		if !ok {
 			t.Skip()
 		}
 		r := DashboardFlagRow{
 			ID: "f", Name: "f", Disabled: disabled, Unowned: unowned,
-			Payload: json.RawMessage(payload), DistributionChangedAt: now.Add(-2 * StaleAfter),
+			Payload: stored, DistributionChangedAt: now.Add(-2 * StaleAfter),
 		}
 		d := BuildTeamDashboard([]DashboardFlagRow{r, r}, now, 1)
 		assert.LessOrEqual(t, len(d.Stale), 1)
@@ -315,7 +344,7 @@ func FuzzBuildTeamDashboard(f *testing.F) {
 		assert.Equal(t, max(d.StaleCount, d.UnownedCount), d.AttentionCount, "both rows are the same flag shape")
 		// Only a scheduled step can enable a disabled flag. Read the schedule as
 		// the dashboard does: encoding/json matches keys case-insensitively.
-		dto, err := ParseFlagPayload(json.RawMessage(payload))
+		dto, err := ParseFlagPayload(stored)
 		if disabled && (err != nil || dto.Scheduled == nil || len(*dto.Scheduled) == 0) {
 			assert.Zero(t, d.StaleCount, "a disabled flag no step enables is never stale")
 		}
