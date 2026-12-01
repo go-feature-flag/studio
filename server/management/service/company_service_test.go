@@ -354,7 +354,10 @@ func TestCompanyServiceMonoCompany(t *testing.T) {
 
 // TestMonoCompanyConcurrentCreates races two creates of the first company. A
 // SHARE lock on companies lets reads through but holds every insert, so both
-// creates are past any read-only check before either can insert. Not part of
+// creates are past any read-only check before either can insert. Without a
+// guard taken before the insert, the loser deadlocks with the winner (each
+// attaches the other's admin) or fails on its own admin row, instead of the
+// clean 409 asserted here. Not part of
 // TestCompanyServiceMonoCompany or TestOnboardingMonoCompany: they create the
 // company first, and this race needs an empty companies table.
 func TestMonoCompanyConcurrentCreates(t *testing.T) {
@@ -401,7 +404,7 @@ func TestMonoCompanyConcurrentCreates(t *testing.T) {
 			assert.ErrorIs(t, waitSecond(), service.ErrMonoCompanyExists)
 			var n int
 			require.NoError(t, db.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM companies`).Scan(&n))
-			assert.Equal(t, 1, n)
+			assert.Equal(t, 1, n, "invariant: the loser rolls back either way")
 		})
 	}
 }
