@@ -43,17 +43,17 @@ function renderMenu({
     <>
       {outside}
       {wrap(
-      <>
-        {before}
-        <DropdownMenu>
-          <DropdownMenuTrigger tabIndex={triggerTabIndex}>Account</DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <DropdownMenuItem>Profile</DropdownMenuItem>
-            <DropdownMenuItem>Logout</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        {after}
-      </>,
+        <>
+          {before}
+          <DropdownMenu>
+            <DropdownMenuTrigger tabIndex={triggerTabIndex}>Account</DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem>Profile</DropdownMenuItem>
+              <DropdownMenuItem>Logout</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {after}
+        </>,
       )}
     </>,
   );
@@ -224,6 +224,55 @@ describe("DropdownMenu keyboard", () => {
         </div>
       ),
       want: "Own stop",
+    },
+    {
+      name: "Shift+Tab stops on an editor nested under a non-editable island",
+      key: shiftTab,
+      before: (
+        <div contentEditable suppressContentEditableWarning aria-label="Editor">
+          <div contentEditable={false} suppressContentEditableWarning>
+            <div contentEditable suppressContentEditableWarning role="textbox" aria-label="Island">
+              Island
+            </div>
+          </div>
+        </div>
+      ),
+      want: "Island",
+    },
+    {
+      name: "Tab stops on an unchecked radio when the checked one is disabled",
+      key: tab,
+      after: (
+        <>
+          <input type="radio" name="side" aria-label="Free" />
+          <input type="radio" name="side" aria-label="Locked" defaultChecked disabled />
+        </>
+      ),
+      want: "Free",
+    },
+    {
+      name: "Tab stops on an unchecked radio when the checked one has tabindex -1",
+      key: tab,
+      after: (
+        <>
+          <input type="radio" name="side" aria-label="Free" />
+          <input type="radio" name="side" aria-label="Skipped" defaultChecked tabIndex={-1} />
+        </>
+      ),
+      want: "Free",
+    },
+    {
+      name: "Tab stops on an unchecked radio when the checked one is inert",
+      key: tab,
+      after: (
+        <>
+          <input type="radio" name="side" aria-label="Free" />
+          <div inert>
+            <input type="radio" name="side" aria-label="Inert" defaultChecked />
+          </div>
+        </>
+      ),
+      want: "Free",
     },
     {
       name: "Tab stops on each radio of an unchecked group met from outside it",

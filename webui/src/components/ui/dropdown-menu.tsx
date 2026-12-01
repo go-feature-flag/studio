@@ -16,6 +16,8 @@ const CloseMenuContext = React.createContext<(() => void) | null>(null);
 // hand Tab back to the browser from the trigger.
 const CONTENTEDITABLE =
   '[contenteditable=""], [contenteditable="true" i], [contenteditable="plaintext-only" i]';
+// Values that set editability; anything else inherits it from the parent.
+const EDITABILITY_SET = `${CONTENTEDITABLE}, [contenteditable="false" i]`;
 const NATIVE_FOCUSABLE = [
   "a[href]",
   "area[href]",
@@ -43,18 +45,18 @@ function tabIndexOf(el: Element) {
   return el.matches(NATIVE_FOCUSABLE) ? 0 : -1;
 }
 
-// A group with a checked radio is one stop, that radio. With none checked, the
+// A group whose checked radio is a stop is one stop, that radio. Otherwise the
 // browser stops on each radio when coming from outside the group, and the
 // trigger never is a radio.
-function isShadowedRadio(el: HTMLElement) {
+function isShadowedRadio(el: HTMLElement): boolean {
   if (!(el instanceof HTMLInputElement) || el.type !== "radio") return false;
   if (el.name === "" || el.checked) return false;
   return [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')].some(
-    (o) => o.checked && o.name === el.name && o.form === el.form,
+    (o) => o.checked && o.name === el.name && o.form === el.form && isTabStop(o),
   );
 }
 
-function isTabStop(el: HTMLElement) {
+function isTabStop(el: HTMLElement): boolean {
   return (
     tabIndexOf(el) >= 0 &&
     !el.matches(":disabled, [data-radix-focus-guard]") &&
@@ -62,7 +64,7 @@ function isTabStop(el: HTMLElement) {
     // Nested editors are part of their editing host unless given their own tabindex.
     !(
       el.matches(CONTENTEDITABLE) &&
-      el.parentElement?.closest(CONTENTEDITABLE) &&
+      el.parentElement?.closest(EDITABILITY_SET)?.matches(CONTENTEDITABLE) &&
       Number.isNaN(tabIndexAttr(el))
     ) &&
     !isShadowedRadio(el) &&
