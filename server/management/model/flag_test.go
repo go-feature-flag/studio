@@ -55,10 +55,6 @@ func flagPayloadCases() []flagPayloadCase {
 	}
 	stringVars := map[string]*any{"on": any3("a"), "off": any3("b")}
 	defaultRule := &flag.Rule{VariationResult: new("on")}
-	day := func(d int) *time.Time {
-		t := time.Date(2030, time.January, d, 0, 0, 0, 0, time.UTC)
-		return &t
-	}
 	progressive := func(initial, end *flag.ProgressiveRolloutStep) coredto.DTO {
 		return coredto.DTO{
 			Variations:  &twoVars,
@@ -390,7 +386,7 @@ func flagPayloadCases() []flagPayloadCase {
 			field: "payload.scheduledRollout[1].targeting[0].percentage", msg: "must sum to 100, got 130.00",
 		},
 		{
-			name: "scheduled step edits a rule an earlier step left without a progressive rollout",
+			name: "scheduled step edits a rule an earlier step left with an incomplete progressive rollout",
 			dto: scheduled(defaultRule,
 				step(day(1), flag.InternalFlag{Rules: &[]flag.Rule{{
 					Name: new("beta"), Query: new(`beta eq true`), ProgressiveRollout: &flag.ProgressiveRollout{},
@@ -484,17 +480,20 @@ func FuzzValidateFlagPayload(f *testing.F) {
 		if err != nil {
 			return
 		}
-		_ = ValidateFlagPayload(dto)
+		errs := ValidateFlagPayload(dto)
 		after, _ := json.Marshal(dto)
 		assert.JSONEq(t, string(before), string(after), "ValidateFlagPayload must not mutate its input")
+		if len(errs) > 0 {
+			return
+		}
+		reparsed, err := ParseFlagPayload(after)
+		if assert.NoError(t, err, "a valid payload must round-trip") {
+			assert.Empty(t, ValidateFlagPayload(reparsed), "a valid payload must stay valid once round-tripped")
+		}
 	})
 }
 
 func TestFlagAt(t *testing.T) {
-	day := func(d int) *time.Time {
-		t := time.Date(2030, time.January, d, 0, 0, 0, 0, time.UTC)
-		return &t
-	}
 	// Two steps editing the same rule, so a merge that aliases the input's step
 	// rules shows up as a mutated input.
 	authored := func() flag.InternalFlag {
@@ -549,6 +548,11 @@ func TestFlagAt(t *testing.T) {
 }
 
 func any3(v any) *any { return &v }
+
+func day(d int) *time.Time {
+	t := time.Date(2030, time.January, d, 0, 0, 0, 0, time.UTC)
+	return &t
+}
 
 func withRules(vars map[string]*any, def *flag.Rule, queries ...string) coredto.DTO {
 	rules := make([]flag.Rule, len(queries))
