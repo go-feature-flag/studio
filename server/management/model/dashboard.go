@@ -95,18 +95,18 @@ func BuildTeamDashboard(rows []DashboardFlagRow, now time.Time, limit int) TeamD
 	d := TeamDashboard{Stale: []StaleFlag{}, Rollouts: []DashboardRollout{}}
 	staleBefore := now.Add(-StaleAfter)
 	for _, r := range rows {
-		f, lastStep, pending := evaluatedFlag(r.Payload, now)
+		f, lastStep, pending := evaluatedFlag(r.Payload, r.Disabled, now)
 		if pr := runningRollout(&f, now); pr != nil {
 			d.RolloutCount++
 			if len(d.Rollouts) < limit {
 				d.Rollouts = append(d.Rollouts, DashboardRollout{
-					ID: r.ID, FlagsetID: r.FlagsetID, Name: r.Name, Disabled: r.Disabled || f.IsDisable(),
+					ID: r.ID, FlagsetID: r.FlagsetID, Name: r.Name, Disabled: f.IsDisable(),
 					Initial: rolloutStep(pr.Initial), End: rolloutStep(pr.End),
 				})
 			}
 		}
 		stale := false
-		if !r.Disabled && !pending {
+		if !pending {
 			if variation, since, ok := servedToEveryone(&f, now); ok {
 				since = latest(r.DistributionChangedAt, lastStep, since)
 				if stale = !since.After(staleBefore); stale {
@@ -132,15 +132,20 @@ func BuildTeamDashboard(rows []DashboardFlagRow, now time.Time, limit int) TeamD
 }
 
 // evaluatedFlag parses payload and merges in the scheduled steps due at now,
-// as GO Feature Flag does before evaluating. lastStep is the latest due step's
+// as GO Feature Flag does before evaluating. Like the goff_flags view, the
+// flag's disabled state is the payload's disable, which a due step can
+// override. lastStep is the latest due step's
 // date; pending reports a step still to come. A payload that doesn't parse
 // (a flag without a version) yields an empty flag.
-func evaluatedFlag(payload json.RawMessage, now time.Time) (f flag.InternalFlag, lastStep time.Time, pending bool) {
+func evaluatedFlag(
+	payload json.RawMessage, disabled bool, now time.Time,
+) (f flag.InternalFlag, lastStep time.Time, pending bool) {
 	dto, err := ParseFlagPayload(payload)
 	if err != nil {
 		return f, lastStep, false
 	}
 	f = dto.Convert()
+	f.Disable = &disabled
 	// flagAt merges steps into the default rule, which validation requires.
 	if f.Scheduled == nil || f.DefaultRule == nil {
 		return f, lastStep, false
@@ -174,10 +179,15 @@ func runningRollout(f *flag.InternalFlag, now time.Time) *flag.ProgressiveRollou
 // context with a targeting key, and for a finished rollout the end date it has
 // done so since. It follows GO Feature Flag's selection: disabled targeting
 // rules are skipped, then the default rule's progressive rollout, percentages
-// or variation applies; every percentage above 0 gets a bucket, however small,
-// and a custom bucketing key fails the contexts that lack it. Studio is
-// stricter in one place: a flag with an experimentation window never counts,
-// as it stops serving once the window closes.
+// or variation applies, and a custom bucketing key fails the contexts that
+// lack it. A finished rollout serves its end percentage, so one variation when
+// that is 100% or both steps name the same variation.
+//
+// Studio is stricter than GO Feature Flag in two places. A flag with an
+// experimentation window never counts, as it stops serving once the window
+// closes. A split counts only with a single non-zero share: GO Feature Flag
+// truncates bucket bounds, so a tiny share can get no bucket at all, but
+// Studio doesn't re-derive that arithmetic.
 func servedToEveryone(f *flag.InternalFlag, now time.Time) (string, time.Time, bool) {
 	rule := f.GetDefaultRule()
 	if rule == nil || f.IsDisable() || f.Experimentation != nil || f.GetBucketingKey() != "" ||
@@ -188,7 +198,8 @@ func servedToEveryone(f *flag.InternalFlag, now time.Time) (string, time.Time, b
 	var since time.Time
 	switch pr := rule.ProgressiveRollout; {
 	case pr != nil:
-		if !rolloutEnded(pr, now) || !servesAllAtEnd(pr.End.Percentage) {
+		if !rolloutEnded(pr, now) ||
+			(!servesAllAtEnd(pr.End.Percentage) && *pr.Initial.Variation != *pr.End.Variation) {
 			return "", time.Time{}, false
 		}
 		variation, since = *pr.End.Variation, *pr.End.Date

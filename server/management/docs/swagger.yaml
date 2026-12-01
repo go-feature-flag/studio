@@ -3292,10 +3292,11 @@ paths:
     get:
       description: |-
         Counts every live flag of the team, as GO Feature Flag evaluates it now (due scheduled steps
-        applied). A flag is stale when it is enabled and has served one variation to every evaluation
-        context with a targeting key for 30 days: no active targeting rule, custom bucketing key or
-        experimentation, a default rule serving one variation (a single variation, a split with one
-        non-zero share, or a progressive rollout past its end date at 100%), no scheduled step still to
+        applied, so a due step can enable or disable it). A flag is stale when it is enabled and has
+        served one variation to every evaluation context with a targeting key for 30 days: no active
+        targeting rule, custom bucketing key or experimentation, a default rule serving one variation (a
+        single variation, a split with one non-zero share, or a progressive rollout past its end date at
+        100% or between the same variation), no scheduled step still to
         come, and no distribution change, due step or rollout end in the last 30 days. A distribution
         change is a saved version changing any payload field but metadata, trackEvents and version;
         enabling or disabling a flag isn't one. Rollouts are progressive rollouts not yet past their

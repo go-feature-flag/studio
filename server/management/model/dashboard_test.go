@@ -2,6 +2,8 @@ package model
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,7 +63,14 @@ func TestBuildTeamDashboard(t *testing.T) {
 			`"scheduledRollout":[{"date":"2026-05-22T00:00:00Z","defaultRule":{"variation":"off"}}]}`
 		stepApril = `{` + bool2 + `,"defaultRule":{"variation":"on"},` +
 			`"scheduledRollout":[{"date":"2026-04-01T00:00:00Z","defaultRule":{"variation":"off"}}]}`
-		stepDisables = `{` + bool2 + `,"defaultRule":{"variation":"on"},"scheduledRollout":[{"date":"2026-04-01T00:00:00Z","disable":true}]}`
+		stepDisables         = `{` + bool2 + `,"defaultRule":{"variation":"on"},"scheduledRollout":[{"date":"2026-04-01T00:00:00Z","disable":true}]}`
+		stepEnables          = `{` + bool2 + `,"defaultRule":{"variation":"on"},"scheduledRollout":[{"date":"2026-04-01T00:00:00Z","disable":false}]}`
+		rolloutEnabledByStep = `{` + bool2 + `,"defaultRule":{"progressiveRollout":{` +
+			`"initial":{"variation":"off","date":"2026-05-01T00:00:00Z"},"end":{"variation":"on","date":"2026-07-01T00:00:00Z"}}},` +
+			`"scheduledRollout":[{"date":"%s","disable":false}]}`
+		nearlyAll          = `{"variations":{"a":"x","z":"y"},"defaultRule":{"percentage":{"a":99.9995,"z":0.0005}}}`
+		endedSameVariation = `{` + bool2 + `,"defaultRule":{"progressiveRollout":{"initial":{"variation":"on","date":"2026-03-01T00:00:00Z"},` +
+			`"end":{"variation":"on","percentage":80,"date":"2026-04-01T00:00:00Z"}}}}`
 	)
 	disabled := row("disabled", single, old)
 	disabled.Disabled = true
@@ -73,6 +82,19 @@ func TestBuildTeamDashboard(t *testing.T) {
 	date := func(s string) *time.Time { d, _ := time.Parse(time.RFC3339, s); return &d }
 	str := func(s string) *string { return &s }
 	pct := func(f float64) *float64 { return &f }
+	disabledRow := func(id, payload string) DashboardFlagRow {
+		r := row(id, payload, longAgo)
+		r.Disabled = true
+		return r
+	}
+	enabledByStep := disabledRow("a", stepEnables)
+	steps := func(disabled bool) DashboardRollout {
+		return DashboardRollout{
+			ID: "a", FlagsetID: "fs", Name: "a", Disabled: disabled,
+			Initial: &RolloutStep{Variation: str("off"), Date: date("2026-05-01T00:00:00Z")},
+			End:     &RolloutStep{Variation: str("on"), Date: date("2026-07-01T00:00:00Z")},
+		}
+	}
 
 	tests := []struct {
 		name  string
@@ -182,6 +204,33 @@ func TestBuildTeamDashboard(t *testing.T) {
 		},
 		{name: "scheduled step disabling the flag", rows: []DashboardFlagRow{row("a", stepDisables, longAgo)}, limit: 5},
 		{
+			name:  "disabled flag enabled by a due scheduled step",
+			rows:  []DashboardFlagRow{enabledByStep},
+			limit: 5,
+			want:  TeamDashboard{StaleCount: 1, Stale: []StaleFlag{staleSince(enabledByStep, "on", april)}, AttentionCount: 1},
+		},
+		{
+			name:  "disabled rollout enabled by a due scheduled step",
+			rows:  []DashboardFlagRow{disabledRow("a", fmt.Sprintf(rolloutEnabledByStep, "2026-05-15T00:00:00Z"))},
+			limit: 5,
+			want:  TeamDashboard{RolloutCount: 1, Rollouts: []DashboardRollout{steps(false)}},
+		},
+		{
+			name:  "disabled rollout enabled by a pending scheduled step",
+			rows:  []DashboardFlagRow{disabledRow("a", fmt.Sprintf(rolloutEnabledByStep, "2026-06-15T00:00:00Z"))},
+			limit: 5,
+			want:  TeamDashboard{RolloutCount: 1, Rollouts: []DashboardRollout{steps(true)}},
+		},
+		{name: "every positive share counts, however small", rows: []DashboardFlagRow{row("a", nearlyAll, old)}, limit: 5},
+		{
+			name:  "rollout ended between the same variation",
+			rows:  []DashboardFlagRow{row("a", endedSameVariation, longAgo)},
+			limit: 5,
+			want: TeamDashboard{
+				StaleCount: 1, Stale: []StaleFlag{staleSince(row("a", endedSameVariation, longAgo), "on", april)}, AttentionCount: 1,
+			},
+		},
+		{
 			name: "lists the oldest stale flags and the first rollouts up to the limit",
 			rows: []DashboardFlagRow{
 				row("r1", rollout, recent), row("b", single, old.Add(-time.Hour)), row("r2", rollout, recent),
@@ -234,6 +283,12 @@ func FuzzBuildTeamDashboard(f *testing.F) {
 		`{"date":"2026-04-01T00:00:00Z","disable":true},{"date":"2099-01-01T00:00:00Z","defaultRule":{"progressiveRollout":{}}}]}`,
 		false, false)
 	f.Add(`{"scheduledRollout":[{"date":"2026-04-01T00:00:00Z","defaultRule":{"variation":"on"}}]}`, false, false)
+	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},`+
+		`"scheduledRollout":[{"date":"2026-04-01T00:00:00Z","disable":false}]}`, true, false)
+	f.Add(`{"variations":{"a":"x","z":"y"},"defaultRule":{"percentage":{"a":99.9995,"z":0.0005}}}`, false, false)
+	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"progressiveRollout":{`+
+		`"initial":{"variation":"on","date":"2026-03-01T00:00:00Z"},"end":{"variation":"on","percentage":80,"date":"2026-04-01T00:00:00Z"}}}}`,
+		false, false)
 	f.Add(`null`, false, true)
 	f.Add(``, false, false)
 	now := time.Now()
@@ -248,8 +303,8 @@ func FuzzBuildTeamDashboard(f *testing.F) {
 		assert.LessOrEqual(t, d.StaleCount, 2)
 		assert.LessOrEqual(t, d.RolloutCount, 2)
 		assert.Equal(t, max(d.StaleCount, d.UnownedCount), d.AttentionCount, "both rows are the same flag shape")
-		if disabled {
-			assert.Zero(t, d.StaleCount, "a disabled flag is never stale")
+		if disabled && !strings.Contains(payload, "scheduledRollout") {
+			assert.Zero(t, d.StaleCount, "a disabled flag no step enables is never stale")
 		}
 	})
 }
