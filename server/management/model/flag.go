@@ -660,7 +660,14 @@ func ValidateFlagPayload(p coredto.DTO) ValidationErrors {
 		// evaluated flag, but they are still parsed and stored.
 		stepErrs := validateTargetingCost(prefix, step.GetRules())
 		if len(stepErrs) == 0 {
-			at := flagAt(authored, *step.Date)
+			at, err := flagAt(authored, *step.Date)
+			if err != nil {
+				errs = append(errs, ValidationError{
+					Field:   prefix,
+					Message: "the scheduled steps due at this date cannot be applied: a step edits a rule that is incomplete",
+				})
+				continue
+			}
 			stepErrs = validateFlag(prefix, at)
 			if t := variationsType(at.GetVariations()); len(stepErrs) == 0 && t != flagType {
 				stepErrs = ValidationErrors{{
@@ -794,8 +801,16 @@ func validateProgressiveRollout(field string, pr flag.ProgressiveRollout) Valida
 // flagAt returns the flag as GOFF evaluates it at date. It mirrors core v0.8.2's
 // unexported InternalFlag.applyScheduledRolloutSteps, which core does not
 // export: keep it in sync when bumping the core module.
-func flagAt(f flag.InternalFlag, date time.Time) flag.InternalFlag {
-	at := cloneFlag(f)
+func flagAt(f flag.InternalFlag, date time.Time) (at flag.InternalFlag, err error) {
+	// Core's merge panics on some malformed steps (a step editing the
+	// progressiveRollout of a rule an earlier step added without initial or
+	// end). Core evaluation hits the same panic, so the flag is invalid, not a server error.
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("%v", r)
+		}
+	}()
+	at = cloneFlag(f)
 	// Steps come from the clone: merging aliases step rules into at.Rules and
 	// mutates them, which must not leak into the caller's flag.
 	var due []flag.ScheduledStep
@@ -833,7 +848,7 @@ func flagAt(f flag.InternalFlag, date time.Time) flag.InternalFlag {
 			}
 		}
 	}
-	return at
+	return at, nil
 }
 
 // cloneFlag deep-copies a flag through JSON, as GOFF does before applying
