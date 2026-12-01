@@ -27,14 +27,23 @@ can change what, and keep a history of every change.
 ## Try it
 
 The [`compose.yaml`](compose.yaml) at the root of this repository starts the
-published Studio image with PostgreSQL and a pre-configured Keycloak:
+published Studio image with PostgreSQL, a pre-configured Keycloak and a relay proxy:
 
 ```sh
 docker compose up -d
 ```
 
 Open http://localhost:8080 and log in as `admin@local` / `admin` (a super admin)
-or `user@local` / `user`. Run `docker compose down -v` to stop it and wipe the data.
+or `user@local` / `user`. The database starts with a demo company, flagset and flag,
+which the relay proxy serves at http://localhost:1031 with the API key `goff_demo_api_key`:
+
+```sh
+curl -X POST http://localhost:1031/ofrep/v1/evaluate/flags/my-first-feature-flag \
+  -H 'Authorization: Bearer goff_demo_api_key' -H 'Content-Type: application/json' \
+  -d '{"context":{"targetingKey":"user-1"}}'
+```
+
+Run `docker compose down -v` to stop it and wipe the data.
 These are demo settings, not for production.
 
 ## Requirements
