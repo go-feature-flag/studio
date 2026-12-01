@@ -42,12 +42,13 @@ const entries: AuditEntry[] = [
     action: "update",
     targetType: "flag",
     targetId: "flag-1",
+    targetName: "checkout-flag",
     flagsetId: "fs-1",
     before: { variation: "a" },
     after: { variation: "b" },
     metadata: { reason: "rollout", nested: { x: 1 } },
   }),
-  ev({ id: 5, actorEmail: "bob@acme.io", action: "update", targetType: "flag", targetId: "flag-1", after: { disabled: true } }),
+  ev({ id: 5, actorEmail: "bob@acme.io", action: "update", targetType: "flag", targetId: "flag-1", targetName: "checkout-flag", after: { disabled: true } }),
   ev({ id: 4, occurredAt: yesterday.toISOString(), actorEmail: null, action: "create", targetType: "api_key", targetId: "key-1", after: { label: "=ci-key" } }),
   ev({ id: 3, occurredAt: yesterday.toISOString(), actorEmail: "Carol@acme.io", action: "update", targetType: "team", targetId: "team-1" }),
   ev({ id: 2, occurredAt: "2025-01-15T12:00:00Z", actorEmail: "bob@acme.io", action: "create", targetType: "flagset", targetId: "fs-1" }),
@@ -57,14 +58,12 @@ const older = ev({ id: 0, occurredAt: "2025-01-14T10:00:00Z", action: "delete", 
 
 // Stable response objects per URL, so the page's effects see the same data
 // across re-renders like they would with react-query.
-// names: false leaves the flags/flagsets lookups unloaded.
+// names: false leaves the flagsets lookup unloaded.
 function mockApi({ isLoading = false, data = entries, total = data.length, names = true }: { isLoading?: boolean; data?: AuditEntry[]; total?: number; names?: boolean } = {}) {
   const page1 = { data: { data, total } };
   const page2 = { data: { data: [older], total } };
-  const flags = names ? { data: { data: [{ id: "flag-1", name: "checkout-flag" }] } } : undefined;
   const flagsets = names ? { data: [{ id: "fs-2", name: "zeta" }, { id: "fs-1", name: "payments" }] } : undefined;
   h.useCustom.mockImplementation(({ url }: { url: string }) => {
-    if (url.includes("/flags?")) return { query: { data: flags } };
     if (url.endsWith("/flagsets")) return { query: { data: flagsets } };
     if (isLoading) return { query: { isLoading: true, isFetching: true } };
     return { query: { data: url.includes("page=2") ? page2 : page1, isLoading: false, isFetching: false } };
@@ -161,11 +160,13 @@ describe("AuditLogPage stream", () => {
     }
   });
 
-  it("shows raw target ids until the flag and flagset names load", () => {
+  it("names flags from the audit entry and shows raw flagset ids until the flagsets load", () => {
     mockApi({ names: false });
     renderPage();
-    expect(rows()[0]).toHaveAccessibleName(/flag-1/);
+    expect(rows()[0]).toHaveAccessibleName(/checkout-flag/);
     expect(rows()[4]).toHaveAccessibleName(/fs-1/);
+    // Flag names come with the entries: no capped team flags list to miss them.
+    expect(h.useCustom.mock.calls.some(([a]) => (a as { url: string }).url.includes("/flags?"))).toBe(false);
   });
 
   const keyTargets = [

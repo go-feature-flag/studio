@@ -3813,6 +3813,10 @@ const docTemplate = `{
                 "targetId": {
                     "type": "string"
                 },
+                "targetName": {
+                    "description": "TargetName is the current name of a flag target, so clients can label\nevents without listing every flag of the team. Absent for other target\ntypes and once the flag is deleted. The flag must be in the entry's team,\nso it never names a flag the caller can't otherwise see.",
+                    "type": "string"
+                },
                 "targetType": {
                     "$ref": "#/definitions/model.AuditTargetType"
                 },

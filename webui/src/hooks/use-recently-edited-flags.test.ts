@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type PropsWithChildren } from "react";
 import type { AuditEntry } from "@/types/api";
 
-// useCustom responses keyed by URL path (audit scan / team flags); undefined = not loaded.
+// useCustom responses keyed by URL path; undefined = not loaded.
 const state = vi.hoisted(() => ({
   responses: {} as Record<string, unknown>,
   urls: [] as string[],
@@ -28,7 +28,17 @@ import {
   useRecentlyEditedFlags,
 } from "./use-recently-edited-flags";
 
-// Minimal AuditEntry factory — only the fields the selector reads matter.
+const names = new Map<string, string>([
+  ["f1", "flag-one"],
+  ["f2", "flag-two"],
+  ["f3", "flag-three"],
+  ["f4", "flag-four"],
+  ["f5", "flag-five"],
+  ["f6", "flag-six"],
+]);
+
+// Minimal AuditEntry factory — only the fields the selector reads matter. The
+// server names live flags (targetName); others ("unknown") are deleted.
 function entry(
   action: string,
   flagId: string | null,
@@ -42,17 +52,9 @@ function entry(
     flagId,
     targetType,
     targetId: flagId ?? "",
+    targetName: flagId ? names.get(flagId) : undefined,
   };
 }
-
-const names = new Map<string, string>([
-  ["f1", "flag-one"],
-  ["f2", "flag-two"],
-  ["f3", "flag-three"],
-  ["f4", "flag-four"],
-  ["f5", "flag-five"],
-  ["f6", "flag-six"],
-]);
 
 describe("selectRecentlyEditedFlags", () => {
   const tests: { name: string; entries: AuditEntry[]; want: string[] }[] = [
@@ -80,7 +82,7 @@ describe("selectRecentlyEditedFlags", () => {
       want: ["f2", "f1"],
     },
     {
-      name: "drops entries without a flagId and flags missing from the name map",
+      name: "drops entries without a flagId and deleted (unnamed) flags",
       entries: [entry("update", null), entry("update", "unknown"), entry("create", "f1")],
       want: ["f1"],
     },
@@ -93,7 +95,7 @@ describe("selectRecentlyEditedFlags", () => {
   ];
   for (const tt of tests) {
     it(tt.name, () => {
-      expect(selectRecentlyEditedFlags(tt.entries, names)).toEqual(
+      expect(selectRecentlyEditedFlags(tt.entries)).toEqual(
         tt.want.map((id) => ({ id, name: names.get(id) })),
       );
     });
@@ -101,7 +103,7 @@ describe("selectRecentlyEditedFlags", () => {
 });
 
 describe("useInvalidateRecentlyEditedFlags", () => {
-  it("invalidates the audit scan and the team-flags name map", () => {
+  it("invalidates the audit scan and the team flags lists", () => {
     const queryClient = new QueryClient();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     const wrapper = ({ children }: PropsWithChildren) =>
@@ -121,19 +123,12 @@ describe("useInvalidateRecentlyEditedFlags", () => {
 });
 
 describe("useRecentlyEditedFlags", () => {
-  const flags = [
-    { id: "f1", name: "flag-one" },
-    { id: "f2", name: "flag-two" },
-  ];
-  const tests: { name: string; audit?: AuditEntry[]; flags?: unknown[]; want: unknown[] }[] = [
-    { name: "audit not loaded", audit: undefined, flags, want: [] },
-    { name: "no audit activity", audit: [], flags, want: [] },
-    { name: "team flags not loaded", audit: [entry("update", "f1")], flags: undefined, want: [] },
-    { name: "team without flags", audit: [entry("update", "f1")], flags: [], want: [] },
+  const tests: { name: string; audit?: AuditEntry[]; want: unknown[] }[] = [
+    { name: "audit not loaded", audit: undefined, want: [] },
+    { name: "no audit activity", audit: [], want: [] },
     {
       name: "maps the user's edits to flag names",
       audit: [entry("update", "f2"), entry("create", "f1")],
-      flags,
       want: [
         { id: "f2", name: "flag-two" },
         { id: "f1", name: "flag-one" },
@@ -143,11 +138,11 @@ describe("useRecentlyEditedFlags", () => {
   for (const tt of tests) {
     it(tt.name, () => {
       state.urls = [];
-      state.responses = { audit: tt.audit, flags: tt.flags };
+      state.responses = { audit: tt.audit };
       const { result } = renderHook(() => useRecentlyEditedFlags());
       expect(result.current).toEqual(tt.want);
-      expect(state.urls[0]).toContain("/audit?teamId=t1&actorId=u1&");
-      expect(state.urls[1]).toContain("/teams/t1/flags?");
+      // Names come with the audit entries: no capped team flags list to miss them.
+      expect(state.urls).toEqual([expect.stringContaining("/audit?teamId=t1&actorId=u1&")]);
     });
   }
 });

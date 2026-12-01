@@ -86,6 +86,13 @@ definitions:
         type: string
       targetId:
         type: string
+      targetName:
+        description: |-
+          TargetName is the current name of a flag target, so clients can label
+          events without listing every flag of the team. Absent for other target
+          types and once the flag is deleted. The flag must be in the entry's team,
+          so it never names a flag the caller can't otherwise see.
+        type: string
       targetType:
         $ref: '#/definitions/model.AuditTargetType'
       teamId:

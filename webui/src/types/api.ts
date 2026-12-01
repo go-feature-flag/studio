@@ -284,6 +284,8 @@ export interface AuditEntry {
   before?: unknown;
   after?: unknown;
   metadata?: Record<string, unknown> | null;
+  // Current name of a flag target; absent for other targets and deleted flags.
+  targetName?: string | null;
 }
 
 export interface CompanyMembership {

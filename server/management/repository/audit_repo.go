@@ -130,7 +130,10 @@ func (r *AuditRepo) List(
 	listQ := fmt.Sprintf(`
 		SELECT a.id, a.occurred_at, a.actor_user_id, a.actor_email,
 		       a.company_id, a.team_id, a.flagset_id, a.flag_id, a.action, a.target_type, a.target_id,
-		       a.before, a.after, a.metadata
+		       a.before, a.after, a.metadata,
+		       (SELECT f.name FROM flags f JOIN flagsets fs ON fs.id = f.flagset_id
+		        WHERE a.target_type = 'flag' AND f.id = a.flag_id AND fs.team_id = a.team_id
+		          AND f.deleted_at IS NULL AND fs.deleted_at IS NULL) AS target_name
 		FROM audit_log a
 		%s
 		ORDER BY a.occurred_at DESC, a.id DESC
