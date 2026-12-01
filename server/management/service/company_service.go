@@ -26,20 +26,6 @@ func NewCompanyService(
 // company mode.
 var ErrMonoCompanyExists = newPublicError(ErrConflict, "a company already exists (mono company mode)")
 
-// ensureNoCompany fails with ErrMonoCompanyExists when a company exists.
-// ponytail: check-then-insert, two concurrent first creates can both pass;
-// add a DB-level guard if that ever matters.
-func ensureNoCompany(ctx context.Context, companies *repository.CompanyRepo) error {
-	c, err := companies.First(ctx)
-	if err != nil {
-		return err
-	}
-	if c != nil {
-		return ErrMonoCompanyExists
-	}
-	return nil
-}
-
 // Create adds a company with its first admin (super admin only), in one
 // transaction, so no company is ever admin-less. The admin must be an existing
 // user without a company. In mono company mode every other user without a
@@ -63,11 +49,6 @@ func (s *CompanyService) Create(
 	}
 	if admin.CompanyID != nil {
 		return nil, newPublicError(ErrConflict, "user with email "+req.AdminEmail+" already belongs to a company")
-	}
-	if s.mono {
-		if err := ensureNoCompany(ctx, s.companies); err != nil {
-			return nil, err
-		}
 	}
 	c, m, err := s.companies.CreateWithAdmin(ctx, req.DisplayName, req.Description, admin.ID, s.mono)
 	if err != nil {

@@ -273,19 +273,24 @@ func TestCompanyRepoCreateWithAdmin(t *testing.T) {
 	tests := []struct {
 		name    string
 		adminID string
+		mono    bool
+		wantErr error
 	}{
-		{"admin already in a company rolls the company back", founder.ID},
-		{"unknown admin rolls the company back", "00000000-0000-0000-0000-000000000000"},
+		{"admin already in a company rolls the company back", founder.ID, false, repository.ErrConflictOrNotFound},
+		{"unknown admin rolls the company back", "00000000-0000-0000-0000-000000000000", false,
+			repository.ErrConflictOrNotFound},
+		{"mono: a second company is refused", "", true, repository.ErrCompanyExists},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, _, err := repo.CreateWithAdmin(ctx, "Beta", "", tt.adminID, false)
-			assert.ErrorIs(t, err, repository.ErrConflictOrNotFound)
+			_, _, err := repo.CreateWithAdmin(ctx, "Beta", "", tt.adminID, tt.mono)
+			assert.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, 1, countCompanies(), "no company left behind")
 		})
 	}
 
-	t.Run("without an admin, users without a company join it", func(t *testing.T) {
+	t.Run("mono: without an admin, users without a company join it", func(t *testing.T) {
+		testutil.StartPostgres(t) // empties the tables: mono mode creates the first company
 		early := testutil.SeedUser(t, db, "early@acme.com", "E", false)
 		c, admin, err := repo.CreateWithAdmin(ctx, "Mono", "", "", true)
 		require.NoError(t, err)
@@ -295,9 +300,6 @@ func TestCompanyRepoCreateWithAdmin(t *testing.T) {
 		require.NotNil(t, mem, "a user who logged in before the company existed joins it")
 		assert.Equal(t, c.ID, mem.CompanyID)
 		assert.Equal(t, model.CompanyRoleMember, mem.Role)
-		founderMem, err := repo.Membership(ctx, founder.ID)
-		require.NoError(t, err)
-		assert.NotEqual(t, c.ID, founderMem.CompanyID, "a member of another company stays there")
 	})
 }
 

@@ -149,18 +149,31 @@ func (r *CompanyRepo) SetMember(
 		ErrConflictOrNotFound, companyID, role, userID)
 }
 
+// ErrCompanyExists is returned by CreateWithAdmin in mono company mode when a
+// company already exists.
+var ErrCompanyExists = errors.New("a company already exists")
+
 // CreateWithAdmin creates a company in one transaction and, unless adminID is
 // "", makes that user its admin, so a failed assignment leaves no empty
 // company behind. The admin must not belong to any company yet
-// (ErrConflictOrNotFound otherwise). attachUnassigned also makes every user
-// without a company a member: in mono company mode everyone belongs to the
-// single company, including those who logged in before it existed.
+// (ErrConflictOrNotFound otherwise). In mono company mode it fails with
+// ErrCompanyExists when a company exists, and makes every user without a
+// company a member: everyone belongs to the single company, including those
+// who logged in before it existed.
 func (r *CompanyRepo) CreateWithAdmin(
-	ctx context.Context, displayName, description, adminID string, attachUnassigned bool,
+	ctx context.Context, displayName, description, adminID string, mono bool,
 ) (*model.Company, *model.CompanyMember, error) {
 	var c model.Company
 	var admin *model.CompanyMember
-	err := pgx.BeginFunc(ctx, r.db.Pool, func(tx pgx.Tx) error {
+	// READ COMMITTED: ensureNoCompany must see a company committed while it
+	// waited on the lock, and the users updates below re-check company_id
+	// against concurrent commits instead of failing to serialize.
+	err := pgx.BeginTxFunc(ctx, r.db.Pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if mono {
+			if err := ensureNoCompany(ctx, tx); err != nil {
+				return err
+			}
+		}
 		err := scanCompany(tx.QueryRow(ctx,
 			`INSERT INTO companies (display_name, description) VALUES ($1, $2) RETURNING `+companyCols,
 			displayName, description), &c)
@@ -182,7 +195,7 @@ func (r *CompanyRepo) CreateWithAdmin(
 			}
 			admin = &m
 		}
-		if attachUnassigned {
+		if mono {
 			_, err = tx.Exec(ctx, `UPDATE users SET company_id = $1, company_role = 'member', updated_at = NOW()
 				WHERE company_id IS NULL`, c.ID)
 		}
@@ -192,6 +205,24 @@ func (r *CompanyRepo) CreateWithAdmin(
 		return nil, nil, err
 	}
 	return &c, admin, nil
+}
+
+// ensureNoCompany fails with ErrCompanyExists when a company exists. The
+// advisory lock serializes mono company creates; the check is a separate
+// statement so its snapshot is taken once the lock is held.
+func ensureNoCompany(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('goff-studio:mono-company', 0))`)
+	if err != nil {
+		return err
+	}
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM companies)`).Scan(&exists); err != nil {
+		return err
+	}
+	if exists {
+		return ErrCompanyExists
+	}
+	return nil
 }
 
 // UpdateMemberRole sets an existing member's role and returns the previous one.
