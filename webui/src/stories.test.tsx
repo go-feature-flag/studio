@@ -4,7 +4,7 @@ import {
   composeStory,
   setProjectAnnotations,
 } from "@storybook/react-vite";
-import { act, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import {
   type ComponentType,
   lazy,
@@ -37,7 +37,8 @@ const cases = Object.entries(modules).flatMap(([file, mod]) =>
 const realSetTimeout = globalThis.setTimeout;
 
 const STEP_MS = 50;
-// Longer than any delay in the app (the flag search debounce is 300ms).
+// Longer than any delay before a story reaches its loaded state (the longest,
+// the flag search debounce, is 300ms).
 const QUIET_MS = 1000;
 const LIMIT_MS = 10_000;
 
@@ -75,6 +76,10 @@ function suspended(): boolean {
 // render schedule their timers before the next step. A lazy import resolves
 // on real module loading instead, so a suspended step also waits 10ms of real
 // time: up to 2s in all before failing.
+// ponytail: a story is still checked while loading if a timer over QUIET_MS
+// precedes its loaded state, or if it waits on a real-time promise outside
+// Suspense (fetch, a delayed module). No story does today; if one must, give
+// it a play function or a `ready` assertion that waits for its loaded content.
 async function waitForStory(story: string) {
   let last = document.body.innerHTML;
   let quiet = 0;
@@ -163,20 +168,51 @@ function NeverSettles() {
   return <p>{n}</p>;
 }
 
+// Leaves an animation frame pending after unmount, as recharts' Animate can.
+function Animating() {
+  useEffect(() => {
+    const frame = () => requestAnimationFrame(frame);
+    frame();
+  }, []);
+  return <p>animating</p>;
+}
+
+function NextFrame() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setReady(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+  return loaded(ready);
+}
+
 const probe = (component: ComponentType) =>
   composeStory({}, { title: "Probe", component }) as ComponentType;
 
 describe("stories", () => {
   let consoleError: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
-    // Only timers: Date stays real so fixtures' relative dates render as usual.
+    // Date stays real so fixtures' relative dates render as usual. Animation
+    // frames and performance.now() share the fake clock: jsdom backs real
+    // frames with a setInterval that restoring real timers would drop while
+    // a frame is still pending, stalling frames in every later story.
     vi.useFakeTimers({
-      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
     });
     consoleError = vi.spyOn(console, "error");
   });
   afterEach(() => {
     consoleError.mockRestore();
+    // Unmount while the clock is still fake, so cleanup timers are dropped with it.
+    cleanup();
     vi.useRealTimers();
   });
 
@@ -209,6 +245,20 @@ describe("stories", () => {
       );
     },
   );
+
+  // Two tests in a row: an animation left running by one story must not stop
+  // animation frames in the next.
+  it("leaves an animation running", async () => {
+    const Story = probe(Animating);
+    render(<Story />);
+    await waitForStory("Animating");
+  });
+  it("still runs animation frames in the next story", async () => {
+    const Story = probe(NextFrame);
+    render(<Story />);
+    await waitForStory("NextFrame");
+    expect(screen.getByText("loaded")).toBeInTheDocument();
+  });
 
   it.each(cases)(
     "%s renders",
