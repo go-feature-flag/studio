@@ -13,6 +13,7 @@ export interface APIResponse<T = unknown> {
 // UIConfig is the public deployment config served by GET /config.
 export interface UIConfig {
   monoCompany: boolean;
+  defaultTrackEvents: boolean;
 }
 
 export interface PaginatedResponse<T> {

@@ -31,6 +31,8 @@ type ServerConfig struct {
 	// MultiCompany enables multi-tenancy. Off by default: a mono-company
 	// install holds a single company that every user joins on login.
 	MultiCompany bool `koanf:"multiCompany"`
+	// DefaultTrackEvents is what the flag wizard preselects for trackEvents on new flags.
+	DefaultTrackEvents bool `koanf:"defaultTrackEvents"`
 	// TrustedProxies lists the CIDR ranges of the reverse proxies in front of
 	// the server (GOFF_STUDIO_SERVER_TRUSTEDPROXIES=10.0.0.0/8,172.16.0.0/12).
 	// When set, the client IP (rate limits, logs) is the nearest
@@ -102,9 +104,10 @@ func Default() Config {
 		UI:  true,
 		API: true,
 		Server: ServerConfig{
-			Port:            8080,
-			ShutdownTimeout: 15 * time.Second,
-			EnableSwagger:   false,
+			Port:               8080,
+			ShutdownTimeout:    15 * time.Second,
+			EnableSwagger:      false,
+			DefaultTrackEvents: true,
 		},
 		DB: DBConfig{
 			MaxConns:        20,

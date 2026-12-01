@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/msw-server";
-import { isMonoCompany, loadUIConfig } from "./ui-config";
+import { defaultTrackEvents, isMonoCompany, loadUIConfig } from "./ui-config";
 import { API_URL } from "./constants";
 
 const configEndpoint = `${API_URL}/config`;
@@ -11,6 +11,7 @@ describe("ui-config", () => {
     server.use(http.get(configEndpoint, () => HttpResponse.error()));
     await loadUIConfig();
     expect(isMonoCompany()).toBe(false);
+    expect(defaultTrackEvents()).toBe(true);
   });
 
   it("reads monoCompany from /config", async () => {
@@ -21,6 +22,19 @@ describe("ui-config", () => {
     );
     await loadUIConfig();
     expect(isMonoCompany()).toBe(true);
+    expect(defaultTrackEvents()).toBe(true);
+  });
+
+  it("reads defaultTrackEvents from /config", async () => {
+    server.use(
+      http.get(configEndpoint, () =>
+        HttpResponse.json({
+          data: { monoCompany: true, defaultTrackEvents: false },
+        }),
+      ),
+    );
+    await loadUIConfig();
+    expect(defaultTrackEvents()).toBe(false);
   });
 
   it("keeps the current config when /config has no data", async () => {

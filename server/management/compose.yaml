@@ -1,7 +1,7 @@
 # Local dev infrastructure, started by scripts/dev.sh.
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: goff
       POSTGRES_PASSWORD: goff

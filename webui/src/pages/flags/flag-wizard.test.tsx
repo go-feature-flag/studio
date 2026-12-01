@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   invalidate: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  defaultTrackEvents: true,
 }));
 
 vi.mock("@refinedev/core", async () => {
@@ -37,6 +38,10 @@ vi.mock("@refinedev/core", async () => {
 
 vi.mock("@/hooks/use-recently-edited-flags", () => ({
   useInvalidateRecentlyEditedFlags: () => h.invalidate,
+}));
+
+vi.mock("@/providers/ui-config", () => ({
+  defaultTrackEvents: () => h.defaultTrackEvents,
 }));
 
 vi.mock("sonner", () => ({
@@ -84,6 +89,7 @@ async function toReview(user: User, name = "my-flag") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.defaultTrackEvents = true;
   h.flagsets = [
     { id: "fs-1", name: "default" },
     { id: "fs-2", name: "payments" },
@@ -219,6 +225,7 @@ describe("FlagWizard navigation and validation", () => {
   });
 
   it("previews the payload as YAML or JSON keyed by the trimmed flag name", async () => {
+    h.defaultTrackEvents = false;
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     renderWizard();
     await openWizard(user);
@@ -234,7 +241,7 @@ describe("FlagWizard navigation and validation", () => {
       "my-flag": {
         variations: { enabled: true, disabled: false },
         defaultRule: { variation: "enabled" },
-        trackEvents: true,
+        trackEvents: false,
       },
     });
   });
