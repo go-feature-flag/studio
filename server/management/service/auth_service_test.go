@@ -516,6 +516,22 @@ func TestAuthenticateSessionCache(t *testing.T) {
 		assert.NotErrorIs(t, err, ErrUnauthenticated, "a server failure, not a logout")
 	})
 
+	t.Run("failed login clears the cache", func(t *testing.T) {
+		s, _ := newService(`{"sub":"c4","email":"c4@acme.com","email_verified":true}`)
+		token := login(s)
+		c, err := s.ParseJWT(token)
+		require.NoError(t, err)
+		// The upsert may have committed before the error, for a user we can't name.
+		broken, err := repository.NewDB(ctx, config.DBConfig{URL: db.Pool.Config().ConnString()})
+		require.NoError(t, err)
+		broken.Close()
+		s.users = repository.NewUserRepo(broken)
+		_, _, err = s.Exchange(ctx, "code", "verifier", testNonce)
+		require.Error(t, err)
+		got, _ := s.sessions.get(c.UserID, c.SessionVersion)
+		assert.Nil(t, got)
+	})
+
 	t.Run("login on this replica applies at once", func(t *testing.T) {
 		s, _ := newService(`{"sub":"c3","email":"c3@acme.com","email_verified":true}`)
 		s.adminEmails = map[string]struct{}{"c3@acme.com": {}}
@@ -553,6 +569,20 @@ func TestSessionCache(t *testing.T) {
 			advance(time.Nanosecond)
 			got, _ = c.get("u1", 1)
 			assert.Nil(t, got)
+		}},
+		{"the TTL counts from the start of the read", func(t *testing.T, c *sessionCache, advance func(time.Duration)) {
+			_, gen := c.get("u1", 1)
+			advance(2 * time.Second) // a slow database read
+			c.put(user("u1", 1), gen)
+			advance(ttl - 2*time.Second)
+			got, _ := c.get("u1", 1)
+			assert.Nil(t, got)
+		}},
+		{"a read slower than the TTL isn't stored", func(t *testing.T, c *sessionCache, advance func(time.Duration)) {
+			_, gen := c.get("u1", 1)
+			advance(ttl)
+			c.put(user("u1", 1), gen)
+			assert.Empty(t, c.entries)
 		}},
 		{"another session version misses", func(t *testing.T, c *sessionCache, _ func(time.Duration)) {
 			_, gen := c.get("u1", 1)
@@ -604,8 +634,8 @@ func TestSessionCache(t *testing.T) {
 	}
 }
 
-// TestSessionCacheConcurrent is for -race: once the last invalidate returns,
-// no earlier read can bring the entry back.
+// TestSessionCacheConcurrent only exists for -race; the invalidation fence is
+// covered by TestSessionCache.
 func TestSessionCacheConcurrent(t *testing.T) {
 	c := newSessionCache(time.Minute)
 	var wg sync.WaitGroup

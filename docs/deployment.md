@@ -97,7 +97,7 @@ The server validates the whole configuration at startup and reports every proble
 | `oidc.scopes` | `openid,profile,email` | Must include `openid`. |
 | `auth.jwtSecret` | **required** | At least 32 characters; signs the session tokens. Rotating it logs everyone out. |
 | `auth.sessionMaxAge` | `24h` | |
-| `auth.sessionCacheTTL` | `5s` | How long each server reuses a user row to authenticate requests, `0` (read it on every request) or `1s` to `1m`. See [Sessions and cookies](#sessions-and-cookies). |
+| `auth.sessionCacheTTL` | `0` (off) | How long each server reuses a user row to authenticate requests: `0` or `1s` to `1m`. See [Sessions and cookies](#sessions-and-cookies). |
 | `auth.cookieSecure` | `true` | Only turn off for local http development. |
 | `auth.cookieDomain` | (none) | See [Sessions and cookies](#sessions-and-cookies). |
 | `auth.adminEmails` | (none) | Super admins, matched case-insensitively on the verified login email. |
@@ -161,13 +161,13 @@ in an `HttpOnly` cookie, valid for `auth.sessionMaxAge`. Logging out ends every 
 that user, including copies of the token. Privileges and email come from the user's
 database row, not the token, so a demotion or a deleted user applies to live sessions.
 
-To spare the database one read per request, each server reuses that row for
-`auth.sessionCacheTTL` (default `5s`). A logout or login applies at once on the server that
-handled it. Other replicas, and changes made directly in the database, apply within
-`auth.sessionCacheTTL`. While the database is unreachable, a session read within that window
-keeps working; after it, requests fail with 500. `auth.sessionCacheTTL=0` reads the row on
-every request: with a single replica that only costs database reads, with several it makes a
-logout apply on every replica at once.
+By default every request reads that row, so all of this applies immediately on every replica.
+If that read shows up in your database load, set `auth.sessionCacheTTL` (`5s` is a good
+start): each server then reuses the row for that long. A logout or login still applies
+immediately on the server that handled it, but other replicas and changes made directly in
+the database apply within `auth.sessionCacheTTL`. While the database is unreachable, a
+session read within that window keeps working; after it, requests fail with 500. With a
+single replica, only changes made directly in the database are delayed.
 
 Cookie names depend on the deployment:
 

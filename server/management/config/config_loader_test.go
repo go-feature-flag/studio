@@ -154,10 +154,10 @@ func TestLoad(t *testing.T) {
 			},
 		},
 		{
-			name: "session cache can be turned off from env",
-			env:  map[string]string{"GOFF_STUDIO_AUTH_SESSIONCACHETTL": "0"},
+			name: "session cache can be turned on from env",
+			env:  map[string]string{"GOFF_STUDIO_AUTH_SESSIONCACHETTL": "5s"},
 			want: func(c *Config) {
-				c.Auth.SessionCacheTTL = 0
+				c.Auth.SessionCacheTTL = 5 * time.Second
 			},
 		},
 		{

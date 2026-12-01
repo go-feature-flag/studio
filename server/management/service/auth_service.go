@@ -74,8 +74,9 @@ type Claims struct {
 	Email  string `json:"email"`
 	Name   string `json:"name"`
 	// IsSuperAdmin is never read from the token: Authenticate derives it from
-	// the user row (cached for at most auth.sessionCacheTTL) and adminEmails
-	// config, so a demotion applies within seconds, not when the session expires.
+	// the user row and adminEmails config, so a demotion applies within
+	// auth.sessionCacheTTL (immediately when the cache is off), not when the
+	// session expires.
 	IsSuperAdmin bool `json:"-"`
 	// SessionVersion must match the user's: logout bumps it, revoking every
 	// session issued before, copied tokens included.
@@ -109,8 +110,12 @@ func (s *AuthService) Authenticate(ctx context.Context, token string) (*Claims, 
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnauthenticated, err)
 	}
-	u, gen := s.sessions.get(c.UserID, c.SessionVersion)
+	u, fill := s.sessions.get(c.UserID, c.SessionVersion)
 	if u == nil {
+		// ponytail: concurrent misses for one user each read the row (N reads per
+		// user per TTL, not per request). Coalescing them (singleflight) would
+		// share the first caller's context, so one client going away would fail
+		// the others; add it with a detached, deadline-bound context if needed.
 		u, err = s.users.GetByID(ctx, c.UserID)
 		if errors.Is(err, repository.ErrNotFound) {
 			return nil, fmt.Errorf("%w: user not found", ErrUnauthenticated)
@@ -121,7 +126,7 @@ func (s *AuthService) Authenticate(ctx context.Context, token string) (*Claims, 
 		if c.SessionVersion != u.SessionVersion {
 			return nil, fmt.Errorf("%w: session revoked", ErrUnauthenticated)
 		}
-		s.sessions.put(u, gen)
+		s.sessions.put(u, fill)
 	}
 	c.Email, c.Name = u.Email, u.Name
 	c.IsSuperAdmin = u.IsSuperAdmin && s.isAdminEmail(u.Email)
@@ -190,6 +195,14 @@ func (s *AuthService) Exchange(ctx context.Context, code, verifier, nonce string
 		Email: claims.Email, Name: claims.Name, AvatarURL: claims.Picture, Sub: claims.Sub,
 		SuperAdmin: verified && s.isAdminEmail(claims.Email),
 	})
+	// The login may have changed the email or revoked super admin without a new
+	// session version, so a cached row would hide that. On an error the write
+	// may still have committed, for a user we can't name: drop every entry.
+	if err != nil {
+		s.sessions.invalidateAll()
+	} else {
+		s.sessions.invalidate(u.ID)
+	}
 	if errors.Is(err, repository.ErrMissingIdentity) {
 		return nil, "", fmt.Errorf("%w: %w", ErrLoginRejected, err)
 	}
@@ -199,9 +212,6 @@ func (s *AuthService) Exchange(ctx context.Context, code, verifier, nonce string
 	if err != nil {
 		return nil, "", err
 	}
-	// The login may have changed the email or revoked super admin, and the
-	// session version doesn't change, so a cached row would hide that.
-	s.sessions.invalidate(u.ID)
 
 	if u.CompanyID == nil && s.companies != nil {
 		// Failing the login beats issuing a session without the company: the
@@ -313,40 +323,50 @@ func newSessionCache(ttl time.Duration) *sessionCache {
 	return &sessionCache{ttl: ttl, now: time.Now, entries: map[string]sessionEntry{}}
 }
 
-// get returns the cached row for a session at version, or nil, and the
-// generation to pass to put after reading the row from the database.
-func (c *sessionCache) get(userID string, version int) (*model.User, uint64) {
-	if c == nil {
-		return nil, 0
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	e, ok := c.entries[userID]
-	if !ok || e.user.SessionVersion != version || !c.now().Before(e.expires) {
-		return nil, c.gen
-	}
-	u := e.user
-	return &u, c.gen
+// sessionFill is what put needs from the get that missed: the generation and
+// time the database read started.
+type sessionFill struct {
+	gen   uint64
+	start time.Time
 }
 
-// put stores u unless an invalidation happened since get returned gen. It drops
-// expired entries at most once per ttl, so the map only holds users seen within
-// the last two ttls.
-func (c *sessionCache) put(u *model.User, gen uint64) {
+// get returns the cached row for a session at version, or nil and the fill to
+// pass to put after reading the row from the database.
+func (c *sessionCache) get(userID string, version int) (*model.User, sessionFill) {
+	if c == nil {
+		return nil, sessionFill{}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.now()
+	e, ok := c.entries[userID]
+	if !ok || e.user.SessionVersion != version || !now.Before(e.expires) {
+		return nil, sessionFill{gen: c.gen, start: now}
+	}
+	u := e.user
+	return &u, sessionFill{}
+}
+
+// put stores u unless an invalidation happened since the get that returned
+// fill. The entry expires ttl after the read started, not after it returned,
+// so a slow read can't stretch how long a row revoked meanwhile is trusted. It
+// drops expired entries at most once per ttl, so the map only holds users seen
+// within the last two ttls.
+func (c *sessionCache) put(u *model.User, fill sessionFill) {
 	if c == nil {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if gen != c.gen {
+	now, expires := c.now(), fill.start.Add(c.ttl)
+	if fill.gen != c.gen || !now.Before(expires) {
 		return
 	}
-	now := c.now()
 	if !now.Before(c.nextSweep) {
 		maps.DeleteFunc(c.entries, func(_ string, e sessionEntry) bool { return !now.Before(e.expires) })
 		c.nextSweep = now.Add(c.ttl)
 	}
-	c.entries[u.ID] = sessionEntry{user: *u, expires: now.Add(c.ttl)}
+	c.entries[u.ID] = sessionEntry{user: *u, expires: expires}
 }
 
 func (c *sessionCache) invalidate(userID string) {
@@ -356,5 +376,15 @@ func (c *sessionCache) invalidate(userID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.entries, userID)
+	c.gen++
+}
+
+func (c *sessionCache) invalidateAll() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.entries)
 	c.gen++
 }
