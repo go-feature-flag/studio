@@ -9,16 +9,50 @@ import { cn } from "@/lib/utils";
 // trigger; the root tracks open state so the content can close it.
 const CloseMenuContext = React.createContext<(() => void) | null>(null);
 
-const TABBABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+// Elements the browser can stop on with Tab; filtered further in tabOrder.
+const FOCUSABLE = [
+  "a[href]",
+  "area[href]",
+  "button",
+  'input:not([type="hidden"])',
+  "select",
+  "textarea",
+  "iframe",
+  "audio[controls]",
+  "video[controls]",
+  "details > summary:first-of-type",
+  '[contenteditable]:not([contenteditable="false"])',
+  "[tabindex]",
+].join(",");
 
-// ponytail: DOM order only; positive tabindex values are ignored.
-function focusNextTabbable(from: Element | null, backwards: boolean) {
-  const all = [...document.querySelectorAll<HTMLElement>(TABBABLE)].filter(
-    (el) => el === from || (el.checkVisibility?.() ?? true),
+function tabIndexOf(el: Element) {
+  const n = Number.parseInt(el.getAttribute("tabindex") ?? "", 10);
+  return Number.isNaN(n) ? 0 : n;
+}
+
+// The browser's sequential focus order: positive tabindex ascending (ties in
+// DOM order), then everything else in DOM order.
+function tabOrder(from: Element | null) {
+  const candidates = [
+    ...document.querySelectorAll<HTMLElement>(FOCUSABLE),
+  ].filter(
+    (el) =>
+      el === from ||
+      (tabIndexOf(el) >= 0 &&
+        !el.matches(":disabled") &&
+        !el.closest("[inert]") &&
+        (el.checkVisibility?.({ visibilityProperty: true }) ?? true)),
   );
-  const i = all.indexOf(from as HTMLElement);
-  if (i !== -1) all[i + (backwards ? -1 : 1)]?.focus();
+  const positive = candidates
+    .filter((el) => tabIndexOf(el) > 0)
+    .sort((a, b) => tabIndexOf(a) - tabIndexOf(b));
+  return [...positive, ...candidates.filter((el) => tabIndexOf(el) <= 0)];
+}
+
+function focusNextTabbable(from: Element | null, backwards: boolean) {
+  const order = tabOrder(from);
+  const i = order.indexOf(from as HTMLElement);
+  if (i !== -1) order[i + (backwards ? -1 : 1)]?.focus();
 }
 
 function DropdownMenu({
