@@ -85,16 +85,26 @@ const EVALUATION = {
   cacheable: true,
 };
 
+// Requests the data provider has yet to answer, LOADING ones aside: the
+// stories smoke test waits for 0 so it checks each story's loaded state.
+let unanswered = 0;
+export const unansweredRequests = () => unanswered;
+
+function track<T>(response: Promise<T>): Promise<T> {
+  unanswered++;
+  return response.finally(() => unanswered--);
+}
+
 function respond(url: string, overrides: DataRoutes) {
   for (const routes of [overrides, ROUTES]) {
     const suffix = Object.keys(routes).find((s) => url.endsWith(s));
     if (suffix === undefined) continue;
     const data = routes[suffix];
     if (data === LOADING) return new Promise<never>(() => {});
-    if (data === FAILED) return Promise.reject(new Error(`story: ${url} failed`));
-    return Promise.resolve({ data } as never);
+    if (data === FAILED) return track(Promise.reject(new Error(`story: ${url} failed`)));
+    return track(Promise.resolve({ data } as never));
   }
-  return notUsed();
+  return track(notUsed());
 }
 
 /**
@@ -114,7 +124,7 @@ const storyDataProvider = (overrides: DataRoutes = {}): DataProvider => ({
   update: notUsed,
   deleteOne: notUsed,
   custom: ({ url, method }) => {
-    if (url.endsWith("/evaluate")) return Promise.resolve({ data: EVALUATION } as never);
+    if (url.endsWith("/evaluate")) return track(Promise.resolve({ data: EVALUATION } as never));
     return method === "get" ? respond(url, overrides) : notUsed();
   },
 });

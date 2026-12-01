@@ -3,7 +3,7 @@ import { act, render } from "@testing-library/react";
 import type { ComponentType } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import preview from "../.storybook/preview";
+import preview, { unansweredRequests } from "../.storybook/preview";
 
 // Smoke-render every story with the real preview decorators (theme, Refine,
 // i18n), so a story broken by a component change fails CI instead of rotting.
@@ -23,18 +23,26 @@ const cases = Object.entries(modules).flatMap(([file, mod]) =>
   ),
 );
 
-// Wait until the DOM stops changing, so async work (identity, data-provider
-// fixtures) settles and the loaded state renders, not just the first frame.
-// ponytail: heuristic; a story that loads slower than one quiet tick slips
-// through. Switch to per-story play assertions if that ever matters.
-async function settle() {
+const TIMEOUT_MS = 3000;
+
+// Story data comes only from the preview's data provider. Done once it had
+// answered every request (LOADING ones never are) before a tick and the DOM
+// didn't change during it: React Query renders an answer a setTimeout(0)
+// later, inside that tick, and a request the render starts (a chained one)
+// is unanswered at the next check.
+async function waitForData(story: string) {
+  const deadline = Date.now() + TIMEOUT_MS;
   let last = "";
-  for (let i = 0; i < 200; i++) {
+  while (Date.now() < deadline) {
+    const answered = unansweredRequests() === 0;
     await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
     const html = document.body.innerHTML;
-    if (html === last) return;
+    if (answered && html === last) return;
     last = html;
   }
+  throw new Error(
+    `${story}: ${unansweredRequests()} data request(s) still unanswered after ${TIMEOUT_MS}ms`,
+  );
 }
 
 describe("stories", () => {
@@ -50,9 +58,9 @@ describe("stories", () => {
     expect(cases.length).toBeGreaterThan(0);
   });
 
-  it.each(cases)("%s renders", async (_, Story) => {
+  it.each(cases)("%s renders", async (name, Story) => {
     render(<Story />);
-    await settle();
+    await waitForData(name);
     // React reports bad keys, invalid DOM nesting, etc. via console.error.
     expect(consoleError).not.toHaveBeenCalled();
   });
