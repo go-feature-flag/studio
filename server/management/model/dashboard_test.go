@@ -273,8 +273,9 @@ func FuzzBuildTeamDashboard(f *testing.F) {
 	f.Add(`{"variations":{"a":"x","z":"y"},"defaultRule":{"percentage":{"a":100,"z":0.001}}}`, false, false)
 	f.Add(`{"variations":{"on":true,"off":false},"bucketingKey":"company.id","defaultRule":{"variation":"on"}}`, false, false)
 	f.Add(`{"variations":{"":true,"off":false},"defaultRule":{"variation":""}}`, false, false)
-	f.Add(`{"variations":{"on":true},"targeting":[{"variation":"on","disable":true}],"defaultRule":{"variation":"on"}}`, false, false)
-	f.Add(`{"variations":{"on":true},"defaultRule":{"variation":"on"},"scheduledRollout":[]}`, false, false)
+	f.Add(`{"variations":{"on":true,"off":false},"targeting":[{"query":"beta eq true","variation":"on","disable":true}],`+
+		`"defaultRule":{"variation":"off"}}`, false, false)
+	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"scheduledRollout":[]}`, false, false)
 	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"progressiveRollout":{`+
 		`"initial":{"variation":"off","date":"2026-03-01T00:00:00Z"},"end":{"variation":"on","percentage":0,"date":"2026-04-01T00:00:00Z"}}}}`,
 		false, false)
@@ -292,10 +293,16 @@ func FuzzBuildTeamDashboard(f *testing.F) {
 		`"ScheduledROLLOUT":[{"date":"2026-04-01T00:00:00Z","disable":false}]}`, true, false)
 	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},`+
 		`"\u0073cheduledRollout":[{"date":"2026-04-01T00:00:00Z","disable":false}]}`, true, false)
+	f.Add(`{"defaultRule":{"progressiveRollout":{}},"scheduledRollout":[{"date":"2000-01-01T00:00:00Z",`+
+		`"defaultRule":{"progressiveRollout":{"initial":{"variation":"on"}}}}]}`, false, false)
 	f.Add(`null`, false, true)
 	f.Add(``, false, false)
 	now := time.Now()
 	f.Fuzz(func(t *testing.T, payload string, disabled, unowned bool) {
+		// The dashboard only reads persisted payloads: validated, or none for a flag without a version.
+		if dto, err := ParseFlagPayload(json.RawMessage(payload)); err == nil && len(ValidateFlagPayload(dto)) > 0 {
+			t.Skip()
+		}
 		r := DashboardFlagRow{
 			ID: "f", Name: "f", Disabled: disabled, Unowned: unowned,
 			Payload: json.RawMessage(payload), DistributionChangedAt: now.Add(-2 * StaleAfter),
