@@ -2,9 +2,8 @@ package service_test
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/gofeatureflag/flag-management-system/server/management/internal/testutil"
@@ -301,21 +300,68 @@ func TestCompanyServiceMembers(t *testing.T) {
 		co := testutil.SeedCompany(t, db, "Race")
 		a := testutil.SeedUser(t, db, "race-a@acme.com", "A", false)
 		b := testutil.SeedUser(t, db, "race-b@acme.com", "B", false)
-		// The race window is a round trip, so repeat to make a check-then-act guard lose.
-		for range 20 {
-			testutil.SetCompanyMember(t, db, co.ID, a.ID, model.CompanyRoleAdmin)
-			testutil.SetCompanyMember(t, db, co.ID, b.ID, model.CompanyRoleAdmin)
-			errs := make([]error, 2)
-			var wg sync.WaitGroup
-			wg.Go(func() { errs[0] = svc.UpdateMember(ctx, actor.ID, co.ID, a.ID, model.CompanyRoleMember) })
-			wg.Go(func() { errs[1] = svc.RemoveMember(ctx, actor.ID, co.ID, b.ID) })
-			wg.Wait()
-			require.ErrorIs(t, errors.Join(errs...), service.ErrConflict)
-			var admins int
-			require.NoError(t, db.Pool.QueryRow(ctx,
-				`SELECT COUNT(*) FROM users WHERE company_id = $1 AND company_role = 'admin'`, co.ID).Scan(&admins))
-			require.Equal(t, 1, admins)
+		testutil.SetCompanyMember(t, db, co.ID, a.ID, model.CompanyRoleAdmin)
+		testutil.SetCompanyMember(t, db, co.ID, b.ID, model.CompanyRoleAdmin)
+		// Locking both admins' rows holds each write after its last-admin check,
+		// where a check-then-act guard lets both through.
+		release := holdLock(t, db, `SELECT 1 FROM users WHERE id IN ($1, $2) FOR NO KEY UPDATE`, a.ID, b.ID)
+		demote := start(t, db, func() error {
+			return svc.UpdateMember(ctx, actor.ID, co.ID, a.ID, model.CompanyRoleMember)
+		})
+		remove := start(t, db, func() error { return svc.RemoveMember(ctx, actor.ID, co.ID, b.ID) })
+		release()
+		require.NoError(t, demote())
+		require.ErrorIs(t, remove(), service.ErrConflict)
+		var admins int
+		require.NoError(t, db.Pool.QueryRow(ctx,
+			`SELECT COUNT(*) FROM users WHERE company_id = $1 AND company_role = 'admin'`, co.ID).Scan(&admins))
+		assert.Equal(t, 1, admins)
+	})
+
+	// The writes below once deadlocked (500) when the guard locked admin rows of
+	// users before the company row.
+	t.Run("removing a member doesn't deadlock with a team add", func(t *testing.T) {
+		teams := newTeamService(db)
+		co := testutil.SeedCompany(t, db, "Deadlock")
+		team := testutil.SeedTeam(t, db, co.ID, "Platform")
+		var admins [3]*model.User
+		for i := range admins {
+			admins[i] = testutil.SeedUser(t, db, fmt.Sprintf("dl-%d@acme.com", i), "A", false)
+			testutil.SetCompanyMember(t, db, co.ID, admins[i].ID, model.CompanyRoleAdmin)
 		}
+		a, b := admins[0], admins[1]
+		testutil.AddTeamMember(t, db, team.ID, a.ID, model.RoleAdmin)
+		release := holdLock(t, db, `SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2 FOR NO KEY UPDATE`,
+			team.ID, a.ID)
+		add := start(t, db, func() error {
+			_, _, err := teams.AddMember(ctx, actor.ID, team.ID, &model.AddMemberRequest{Email: b.Email, Role: model.RoleEditor})
+			return err
+		})
+		remove := start(t, db, func() error { return svc.RemoveMember(ctx, actor.ID, co.ID, a.ID) })
+		release()
+		assert.NoError(t, add())
+		assert.NoError(t, remove())
+	})
+
+	t.Run("deleting a company doesn't deadlock with an add", func(t *testing.T) {
+		co := testutil.SeedCompany(t, db, "Doomed")
+		admin := testutil.SeedUser(t, db, "doomed-admin@acme.com", "A", false)
+		testutil.SetCompanyMember(t, db, co.ID, admin.ID, model.CompanyRoleAdmin)
+		joiner := testutil.SeedUser(t, db, "doomed-joiner@acme.com", "J", false)
+		release := holdLock(t, db, `SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE`, joiner.ID)
+		add := start(t, db, func() error {
+			_, _, err := svc.AddMember(ctx, actor.ID, co.ID, &model.AddCompanyMemberRequest{
+				Email: joiner.Email, Role: model.CompanyRoleMember,
+			})
+			return err
+		})
+		del := start(t, db, func() error { return svc.Delete(ctx, actor.ID, co.ID) })
+		release()
+		assert.NoError(t, add())
+		assert.NoError(t, del())
+		m, err := svc.Membership(ctx, joiner.ID)
+		require.NoError(t, err)
+		assert.Nil(t, m, "detached by the delete that ran after the add")
 	})
 }
 

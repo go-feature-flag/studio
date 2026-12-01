@@ -102,9 +102,9 @@ func (r *CompanyRepo) Update(ctx context.Context, id string, displayName, descri
 // transaction.
 func (r *CompanyRepo) Delete(ctx context.Context, id string) error {
 	err := pgx.BeginFunc(ctx, r.db.Pool, func(tx pgx.Tx) error {
-		// Locking the company first makes a concurrent SetMember's foreign-key
-		// check wait for the delete and then fail, instead of slipping a member
-		// in between the detach and the delete.
+		// Locking the company first makes a concurrent membership write wait
+		// for the delete and then fail, instead of slipping a member in
+		// between the detach and the delete.
 		if err := tx.QueryRow(ctx, `SELECT id FROM companies WHERE id = $1 FOR UPDATE`, id).Scan(&id); err != nil {
 			return err
 		}

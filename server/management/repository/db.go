@@ -104,37 +104,45 @@ func (d *DB) execOne(ctx context.Context, q string, args ...any) error {
 	return nil
 }
 
-// adminGuard is the last-admin check of a company or team: query returns the
-// ids of its admins, locked, and err is returned when the user is the only one.
+// adminGuard serializes the membership writes of a company or team: lock
+// locks its row, admins returns its admin ids, and err is returned when a
+// demotion or removal targets the only one.
 type adminGuard struct {
-	query string
-	err   error
+	lock, admins string
+	err          error
 }
 
 var (
 	companyAdmins = adminGuard{
-		query: `SELECT id FROM users WHERE company_id = $1 AND company_role = 'admin' ORDER BY id FOR UPDATE`,
-		err:   ErrLastCompanyAdmin,
+		lock:   `SELECT 1 FROM companies WHERE id = $1 FOR NO KEY UPDATE`,
+		admins: `SELECT id FROM users WHERE company_id = $1 AND company_role = 'admin'`,
+		err:    ErrLastCompanyAdmin,
 	}
 	teamAdmins = adminGuard{
-		query: `SELECT user_id FROM team_members WHERE team_id = $1 AND role = 'admin' ORDER BY user_id FOR UPDATE`,
-		err:   ErrLastTeamAdmin,
+		lock:   `SELECT 1 FROM teams WHERE id = $1 FOR NO KEY UPDATE`,
+		admins: `SELECT user_id FROM team_members WHERE team_id = $1 AND role = 'admin'`,
+		err:    ErrLastTeamAdmin,
 	}
 )
 
-// write runs fn in a transaction, after checking that userID is not the only
-// admin of scopeID when demote is set. Locking the admin rows makes a
-// concurrent demotion or removal wait for this transaction, then re-check the
-// rows it changed (READ COMMITTED skips those no longer admin), so two admins
-// can't demote each other and leave none. A conditional UPDATE alone would
-// still race. ORDER BY takes the locks in the same order everywhere, so two
-// guards can't deadlock.
+// write runs fn in a transaction that first locks the company or team row,
+// so its membership writes (promotions included) run one at a time and the
+// admin read next sees every earlier one: READ COMMITTED takes a new snapshot
+// per statement. Locking only the admin rows would miss an admin promoted
+// after the read started. When demote is set, it fails with g.err if userID
+// is the only admin. FOR NO KEY UPDATE leaves foreign-key checks (KEY SHARE)
+// on the row free, and the parent is locked before users or team_members rows,
+// in the same order as CompanyRepo.Delete and the team delete cascade.
 func (g adminGuard) write(
 	ctx context.Context, db *DB, demote bool, scopeID, userID string, fn func(pgx.Tx) error,
 ) error {
 	return pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
+		// No row (an unknown or deleted parent) is left to fn's write to report.
+		if _, err := tx.Exec(ctx, g.lock, scopeID); err != nil {
+			return err
+		}
 		if demote {
-			rows, _ := tx.Query(ctx, g.query, scopeID)
+			rows, _ := tx.Query(ctx, g.admins, scopeID)
 			admins, err := pgx.CollectRows(rows, pgx.RowTo[string])
 			if err != nil {
 				return err

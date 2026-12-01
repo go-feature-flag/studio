@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/gofeatureflag/flag-management-system/server/management/model"
 	"github.com/gofeatureflag/flag-management-system/server/management/repository"
@@ -56,4 +57,36 @@ func companyReq(name, adminEmail string) *model.CreateCompanyWithAdminRequest {
 	return &model.CreateCompanyWithAdminRequest{
 		CreateCompanyRequest: model.CreateCompanyRequest{DisplayName: name}, AdminEmail: adminEmail,
 	}
+}
+
+// holdLock runs q (a SELECT ... FOR ...) in a transaction kept open until
+// release is called, so concurrent writes can be lined up behind it.
+func holdLock(t *testing.T, db *repository.DB, q string, args ...any) (release func()) {
+	t.Helper()
+	tx, err := db.Pool.Begin(t.Context())
+	require.NoError(t, err)
+	release = func() { _ = tx.Rollback(context.Background()) }
+	t.Cleanup(release)
+	_, err = tx.Exec(t.Context(), q, args...)
+	require.NoError(t, err)
+	return release
+}
+
+// start runs op in the background and returns once op has finished or waits
+// on a lock, so concurrent writes reach the database in a known order. wait
+// returns op's error.
+func start(t *testing.T, db *repository.DB, op func() error) (wait func() error) {
+	t.Helper()
+	waiting := func() int {
+		var n int
+		_ = db.Pool.QueryRow(context.Background(),
+			`SELECT COUNT(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'`).Scan(&n)
+		return n
+	}
+	before := waiting()
+	done := make(chan error, 1)
+	go func() { done <- op() }()
+	require.Eventually(t, func() bool { return len(done) > 0 || waiting() > before },
+		10*time.Second, 5*time.Millisecond, "op neither finished nor waited on a lock")
+	return func() error { return <-done }
 }
