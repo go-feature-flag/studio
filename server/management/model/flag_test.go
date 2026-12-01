@@ -324,9 +324,11 @@ func TestValidateFlagPayload(t *testing.T) {
 			field: "payload.scheduledRollout[0]", msg: "all variations should have the same type",
 		},
 		{
-			name: "scheduled step disables the flag and starts an experimentation",
+			name: "scheduled step disables the flag, starts an experimentation and sets trackEvents and version",
 			dto: scheduled(defaultRule, step(day(1), flag.InternalFlag{
 				Disable:         new(true),
+				TrackEvents:     new(false),
+				Version:         new("2"),
 				Experimentation: &flag.ExperimentationRollout{Start: day(3), End: day(4)},
 			})),
 		},
@@ -361,6 +363,35 @@ func TestValidateFlagPayload(t *testing.T) {
 				},
 			},
 			field: "payload.scheduledRollout[1]", msg: "third does not exist",
+		},
+		{
+			name: "scheduled step edits a rule added by an earlier step",
+			dto: scheduled(defaultRule,
+				step(day(1), flag.InternalFlag{Rules: &[]flag.Rule{
+					{Name: new("beta"), Query: new(`beta eq true`), VariationResult: new("on")},
+				}}),
+				step(day(2), flag.InternalFlag{Rules: &[]flag.Rule{{Name: new("beta"), VariationResult: new("off")}}}),
+			),
+		},
+		{
+			name: "scheduled step percentages merge into an earlier step's rule",
+			dto: scheduled(defaultRule,
+				step(day(1), flag.InternalFlag{Rules: &[]flag.Rule{{
+					Name: new("beta"), Query: new(`beta eq true`),
+					Percentages: &map[string]float64{"on": 50, "off": 50},
+				}}}),
+				step(day(2), flag.InternalFlag{Rules: &[]flag.Rule{
+					{Name: new("beta"), Percentages: &map[string]float64{"on": 80}},
+				}}),
+			),
+			field: "payload.scheduledRollout[1].targeting[0].percentage", msg: "must sum to 100, got 130.00",
+		},
+		{
+			name: "scheduled steps declared out of date order apply by date",
+			dto: scheduled(&flag.Rule{Percentages: &map[string]float64{"on": 50, "off": 50}},
+				step(day(2), flag.InternalFlag{DefaultRule: &flag.Rule{Percentages: &map[string]float64{"on": 100, "off": -1}}}),
+				step(day(1), flag.InternalFlag{DefaultRule: &flag.Rule{Percentages: &map[string]float64{"off": 50}}}),
+			),
 		},
 		{
 			name: "scheduled step adds a third boolean variation",

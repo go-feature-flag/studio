@@ -791,27 +791,36 @@ func validateProgressiveRollout(field string, pr flag.ProgressiveRollout) Valida
 	return errs
 }
 
-// flagAt returns the flag as GOFF evaluates it at date: every scheduled step
-// dated at or before date merged in, in order. It mirrors core v0.7.1's
-// unexported InternalFlag.applyScheduledRolloutSteps, including merging each
-// step's targeting into the authored rules rather than the previous step's
-// result. Keep it in sync when bumping the core module.
+// flagAt returns the flag as GOFF evaluates it at date. It mirrors core v0.8.2's
+// unexported InternalFlag.applyScheduledRolloutSteps, which core does not
+// export: keep it in sync when bumping the core module.
 func flagAt(f flag.InternalFlag, date time.Time) flag.InternalFlag {
 	at := cloneFlag(f)
-	for _, step := range *f.Scheduled {
-		if step.Date == nil || step.Date.After(date) {
-			continue
+	// Steps come from the clone: merging aliases step rules into at.Rules and
+	// mutates them, which must not leak into the caller's flag.
+	var due []flag.ScheduledStep
+	for _, step := range *at.Scheduled {
+		if step.Date != nil && !step.Date.After(date) {
+			due = append(due, step)
 		}
-		// Merge into a fresh copy: MergeSetOfRules mutates the rules it is given.
-		authored := cloneFlag(f)
-		at.Rules = flag.MergeSetOfRules(authored.GetRules(), step.GetRules())
+	}
+	// Stable, so steps sharing a date apply in declaration order and the last wins.
+	slices.SortStableFunc(due, func(a, b flag.ScheduledStep) int { return a.Date.Compare(*b.Date) })
+	for _, step := range due {
+		at.Rules = flag.MergeSetOfRules(at.GetRules(), step.GetRules())
 		if step.Disable != nil {
 			at.Disable = step.Disable
+		}
+		if step.TrackEvents != nil {
+			at.TrackEvents = step.TrackEvents
 		}
 		if step.DefaultRule != nil {
 			at.DefaultRule.MergeRules(*step.DefaultRule)
 		}
 		maps.Copy(at.GetVariations(), step.GetVariations())
+		if step.Version != nil {
+			at.Version = step.Version
+		}
 		if x := step.Experimentation; x != nil {
 			if at.Experimentation == nil {
 				at.Experimentation = &flag.ExperimentationRollout{}
