@@ -4,9 +4,8 @@
 
 import { useTranslate } from "@refinedev/core";
 import { UploadIcon } from "lucide-react";
+import { EXPORTER_KINDS } from "@/config/exporters";
 import type { Exporter, ExporterKind } from "@/types/api";
-import { ExporterDialog, ExporterLogo } from "./exporter-dialog";
-import { EXPORTER_KINDS, EXPORTER_KIND_ORDER } from "./exporter-kinds";
 import { RelayProxyListTab } from "./relay-proxy-list-tab";
 import type { ListBlock } from "./relay-proxy-list-tab";
 
@@ -24,14 +23,13 @@ export function ExportersTab({
   const t = useTranslate();
   const label = (k: ExporterKind) => t(`flagset.settings.exporters.${k}.label`);
   // The kind cards in the alphabetical order of their names, as read.
-  const kinds = [...EXPORTER_KIND_ORDER].sort((a, b) => label(a).localeCompare(label(b)));
+  const kinds = (Object.keys(EXPORTER_KINDS) as ExporterKind[]).sort((a, b) => label(a).localeCompare(label(b)));
   const blocks: ListBlock<Exporter, ExporterKind>[] = [
     // An exporter without eventType gets the relay proxy's default: feature.
     { key: "feature", kinds, includes: (e) => !isTracking(e) },
     {
       key: "tracking",
-      // The OpenTelemetry exporter drops everything but flag evaluations.
-      kinds: kinds.filter((k) => k !== "opentelemetry"),
+      kinds: kinds.filter((k) => !EXPORTER_KINDS[k].featureOnly),
       includes: isTracking,
       defaults: { eventType: "tracking" },
     },
@@ -43,9 +41,7 @@ export function ExportersTab({
       canManage={canManage}
       blocks={blocks}
       icon={<UploadIcon className="size-5" />}
-      Logo={ExporterLogo}
-      Dialog={ExporterDialog}
-      target={(e) => EXPORTER_KINDS[e.kind]?.target(e)}
+      kinds={EXPORTER_KINDS}
       onSaved={onSaved}
     />
   );

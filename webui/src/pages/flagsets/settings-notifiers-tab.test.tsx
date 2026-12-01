@@ -40,7 +40,6 @@ vi.mock("sonner", () => ({
 }));
 
 import { NotifiersTab } from "./settings-notifiers-tab";
-import { isHttpUrl } from "./notifier-dialog";
 
 const slack: Notifier = { name: "#flags", kind: "slack", enabled: true, webhookUrl: "https://hooks.slack.com/x" };
 const hook: Notifier = {
@@ -212,7 +211,7 @@ describe("NotifiersTab saving", () => {
   }
 });
 
-describe("NotifierDialog add", () => {
+describe("notifier dialog add", () => {
   // Kind cards come in order: slack, discord, microsoftteams, webhook.
   const addKind = async (u: ReturnType<typeof user>, i: number) => {
     await u.click(screen.getAllByRole("button", { name: T("addKind") })[i]);
@@ -231,9 +230,9 @@ describe("NotifierDialog add", () => {
     const add = within(dialog).getByRole("button", { name: T("add") });
     expect(add).toBeDisabled();
 
-    const url = within(dialog).getByLabelText(T("webhookUrl"));
+    const url = within(dialog).getByLabelText(T("fields.webhookUrl.label"));
     await u.type(url, "not a url");
-    expect(within(dialog).getByText(T("urlInvalid"))).toBeInTheDocument();
+    expect(within(dialog).getByText(T("invalid.url"))).toBeInTheDocument();
     expect(add).toBeDisabled();
 
     await u.clear(url);
@@ -265,15 +264,15 @@ describe("NotifierDialog add", () => {
     const u = user();
     render(<NotifiersTab flagsetId="fs-1" canManage />);
     const dialog = await addKind(u, 3);
-    await u.type(within(dialog).getByLabelText(T("endpointUrl")), "https://x.example/hook");
-    const secret = within(dialog).getByLabelText(new RegExp(T("secret")));
+    await u.type(within(dialog).getByLabelText(T("fields.endpointUrl.label")), "https://x.example/hook");
+    const secret = within(dialog).getByLabelText(new RegExp(T("fields.secret.label")));
     // The browser must not fill in the user's saved Studio password.
     expect(secret).toHaveAttribute("autocomplete", "new-password");
     await u.type(secret, "k");
-    await u.click(within(dialog).getByRole("button", { name: T("addHeader") }));
-    await u.click(within(dialog).getByRole("button", { name: T("addHeader") }));
-    await u.type(within(dialog).getAllByLabelText(T("headerName"))[0], "X-Team");
-    await u.type(within(dialog).getAllByLabelText(T("headerValue"))[0], "web");
+    await u.click(within(dialog).getByRole("button", { name: T("fields.headers.add") }));
+    await u.click(within(dialog).getByRole("button", { name: T("fields.headers.add") }));
+    await u.type(within(dialog).getAllByLabelText(T("fields.headers.name"))[0], "X-Team");
+    await u.type(within(dialog).getAllByLabelText(T("fields.headers.value"))[0], "web");
     await u.click(within(dialog).getByRole("button", { name: T("add") }));
     expect(saved()).toEqual([
       {
@@ -291,7 +290,7 @@ describe("NotifierDialog add", () => {
     const u = user();
     render(<NotifiersTab flagsetId="fs-1" canManage />);
     const dialog = await addKind(u, 3);
-    await u.type(within(dialog).getByLabelText(T("endpointUrl")), "https://x.example/hook");
+    await u.type(within(dialog).getByLabelText(T("fields.endpointUrl.label")), "https://x.example/hook");
     await u.click(within(dialog).getByRole("button", { name: T("add") }));
     expect(saved()).toEqual([
       { name: T("webhook.label"), kind: "webhook", enabled: true, endpointUrl: "https://x.example/hook" },
@@ -299,7 +298,7 @@ describe("NotifierDialog add", () => {
   });
 });
 
-describe("NotifierDialog edit", () => {
+describe("notifier dialog edit", () => {
   const openEdit = async (u: ReturnType<typeof user>, row: number) => {
     render(<NotifiersTab flagsetId="fs-1" canManage />);
     await u.click(screen.getAllByRole("button", { name: T("edit") })[row]);
@@ -310,9 +309,9 @@ describe("NotifierDialog edit", () => {
     h.notifiers = [slack, hook];
     const u = user();
     const dialog = await openEdit(u, 1);
-    expect(within(dialog).getByLabelText(T("endpointUrl"))).toHaveValue("https://audit.example/goff");
-    expect(within(dialog).getAllByLabelText(T("headerName"))[0]).toHaveValue("Authorization");
-    await u.click(within(dialog).getByRole("button", { name: T("removeHeader") }));
+    expect(within(dialog).getByLabelText(T("fields.endpointUrl.label"))).toHaveValue("https://audit.example/goff");
+    expect(within(dialog).getAllByLabelText(T("fields.headers.name"))[0]).toHaveValue("Authorization");
+    await u.click(within(dialog).getByRole("button", { name: T("fields.headers.remove") }));
     await u.click(within(dialog).getByRole("button", { name: T("save") }));
     expect(saved()).toEqual([slack, { name: "Audit", kind: "webhook", enabled: false, endpointUrl: "https://audit.example/goff", secret: "s3cret" }]);
   });
@@ -339,18 +338,4 @@ describe("NotifierDialog edit", () => {
     await u.clear(within(dialog).getByLabelText(T("name")));
     expect(within(dialog).getByRole("button", { name: T("save") })).toBeDisabled();
   });
-});
-
-describe("isHttpUrl", () => {
-  const tests = [
-    { in: "https://hooks.slack.com/x", want: true },
-    { in: " http://localhost:8080/hook ", want: true },
-    { in: "ftp://x.example", want: false },
-    { in: "hooks.slack.com/x", want: false },
-    { in: "", want: false },
-    { in: undefined, want: false },
-  ];
-  for (const tt of tests) {
-    it(`${JSON.stringify(tt.in)} -> ${tt.want}`, () => expect(isHttpUrl(tt.in)).toBe(tt.want));
-  }
 });

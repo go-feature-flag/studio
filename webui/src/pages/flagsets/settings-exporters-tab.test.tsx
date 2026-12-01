@@ -125,7 +125,7 @@ describe("ExportersTab", () => {
   });
 });
 
-describe("ExporterDialog add", () => {
+describe("exporter dialog add", () => {
   it("s3: can't be added before its bucket is filled, and saves only what was filled, renamed", async () => {
     h.exporters = [lake];
     const u = user();
@@ -274,7 +274,7 @@ describe("ExporterDialog add", () => {
   });
 });
 
-describe("ExporterDialog edit", () => {
+describe("exporter dialog edit", () => {
   const openEdit = async (u: ReturnType<typeof user>, row: number) => {
     render(<ExportersTab flagsetId="fs-1" canManage />);
     await u.click(screen.getAllByRole("button", { name: T("edit") })[row]);

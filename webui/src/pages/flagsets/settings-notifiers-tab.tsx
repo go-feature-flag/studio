@@ -2,11 +2,9 @@
 
 import { useTranslate } from "@refinedev/core";
 import { BellIcon } from "lucide-react";
+import { NOTIFIER_KINDS } from "@/config/notifiers";
 import type { Notifier, NotifierKind } from "@/types/api";
-import { NotifierDialog, NotifierLogo } from "./notifier-dialog";
 import { RelayProxyListTab } from "./relay-proxy-list-tab";
-
-const NOTIFIER_KINDS: NotifierKind[] = ["slack", "discord", "microsoftteams", "webhook"];
 
 export function NotifiersTab({
   flagsetId,
@@ -23,11 +21,9 @@ export function NotifiersTab({
       resource="notifiers"
       flagsetId={flagsetId}
       canManage={canManage}
-      blocks={[{ key: "", kinds: NOTIFIER_KINDS, includes: () => true }]}
+      blocks={[{ key: "", kinds: Object.keys(NOTIFIER_KINDS) as NotifierKind[], includes: () => true }]}
       icon={<BellIcon className="size-5" />}
-      Logo={NotifierLogo}
-      Dialog={NotifierDialog}
-      target={(n) => (n.kind === "webhook" ? n.endpointUrl : n.webhookUrl)}
+      kinds={NOTIFIER_KINDS}
       missingTarget={t("flagset.settings.notifiers.noUrl")}
       onSaved={onSaved}
     />

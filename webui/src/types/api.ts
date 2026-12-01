@@ -121,14 +121,14 @@ export type ExporterKind =
   | "opentelemetry";
 
 // A relay proxy exporter of a flagset. Each kind uses a few of the optional
-// fields (see pages/flagsets/exporter-kinds.ts); the server drops the others.
+// fields (see config/exporters.ts); the server drops the others.
 export interface Exporter {
   name: string;
   kind: ExporterKind;
   enabled: boolean;
   // Unset keeps the relay proxy's default. eventType "tracking" sends the
   // events the application tracks instead of flag evaluations; the buffer
-  // settings are for the bulk kinds only (see exporter-kinds.ts).
+  // settings are for the bulk kinds only (see config/exporters.ts).
   eventType?: "feature" | "tracking";
   flushInterval?: number;
   maxEventInMemory?: number;

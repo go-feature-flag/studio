@@ -1,94 +1,94 @@
-// ExporterDialog adds or edits one exporter of a flagset. The kind is chosen
-// before it opens (the tab's kind cards) and decides the form, which is
-// rendered from the kind's fields in exporter-kinds.ts.
+// KindDialog adds or edits one exporter or notifier of a flagset. The kind is
+// chosen before it opens (the tab's kind cards) and decides the form, which is
+// rendered from the kind's fields (config/exporters.ts, config/notifiers.ts).
 
 import { useState } from "react";
 import { useTranslate } from "@refinedev/core";
-import { ChevronDownIcon, FolderIcon, ScrollTextIcon, WebhookIcon } from "lucide-react";
+import { ChevronDownIcon, WebhookIcon } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import azureLogo from "@/assets/exporters/azureBlobStorage.png";
-import bigqueryLogo from "@/assets/exporters/bigquery.png";
-import gcsLogo from "@/assets/exporters/googleStorage.png";
-import kafkaLogo from "@/assets/exporters/kafka.png";
-import kinesisLogo from "@/assets/exporters/kinesis.png";
-import otelLogo from "@/assets/exporters/opentelemetry.png";
-import pubsubLogo from "@/assets/exporters/pubsub.png";
-import s3Logo from "@/assets/exporters/s3.png";
-import sqsLogo from "@/assets/exporters/sqs.png";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import type { Exporter, ExporterKind } from "@/types/api";
-import { canSave, fieldProblem, fieldsOf, fromValues, isShown, rows, toValues } from "./exporter-kinds";
-import type { ExporterField, FieldKey, FieldValue, FieldValues } from "./exporter-kinds";
+import { canSave, fieldProblem, fromValues, isShown, rows, toValues } from "./kind-form";
+import type { Field, FieldKey, FieldValue, FieldValues, Item, KindDef } from "./kind-form";
 import { KeyValueRows } from "./key-value-rows";
 import { ItemDialog } from "./relay-proxy-item-dialog";
-import type { ItemDialogProps } from "./relay-proxy-list-tab";
 import { Setting } from "./setting";
 
-const LOGOS: Partial<Record<ExporterKind, string>> = {
-  s3: s3Logo,
-  googleStorage: gcsLogo,
-  azureBlobStorage: azureLogo,
-  bigquery: bigqueryLogo,
-  kafka: kafkaLogo,
-  kinesis: kinesisLogo,
-  sqs: sqsLogo,
-  pubsub: pubsubLogo,
-  opentelemetry: otelLogo,
-};
-const ICONS: Partial<Record<ExporterKind, LucideIcon>> = { file: FolderIcon, log: ScrollTextIcon };
+export type Resource = "notifiers" | "exporters";
 
-// ExporterLogo shows the brand's own logo; the generic kinds get an icon.
-export function ExporterLogo({ kind, className }: { kind: ExporterKind; className?: string }) {
-  const src = LOGOS[kind];
-  if (src) return <img src={src} alt="" className={cn("object-contain", className)} />;
-  const Icon = ICONS[kind] ?? WebhookIcon;
+// KindLogo shows the brand's own logo, or the generic kind's icon.
+export function KindLogo({ logo = WebhookIcon, className }: { logo?: string | LucideIcon; className?: string }) {
+  if (typeof logo === "string") return <img src={logo} alt="" className={cn("object-contain", className)} />;
+  const Icon = logo;
   return <Icon aria-hidden className={className} />;
 }
 
-const T = "flagset.settings.exporters";
 // Radix Select has no empty value: this one stands for "leave it to the relay proxy".
 const DEFAULT = "default";
 
-export function ExporterDialog({ initial, isNew, saving, onSave, onRemove, onClose }: ItemDialogProps<Exporter>) {
-  const t = useTranslate();
+export function KindDialog<T extends Item>({
+  resource,
+  def,
+  initial,
+  isNew,
+  saving,
+  onSave,
+  onRemove,
+  onClose,
+}: {
+  // Names the translations (flagset.settings.<resource>) and the field ids.
+  resource: Resource;
+  def: KindDef<T>;
+  // The item to edit, or the blank one to add when isNew.
+  initial: T;
+  isNew: boolean;
+  saving: boolean;
+  onSave: (item: T) => void;
+  onRemove: () => void;
+  onClose: () => void;
+}) {
+  const translate = useTranslate();
+  const t = (key: string) => translate(`flagset.settings.${resource}.${key}`);
   const [name, setName] = useState(initial.name);
-  const [values, setValues] = useState<FieldValues>(() => toValues(initial));
-  const set = (key: FieldKey, value: FieldValue) => setValues((v) => ({ ...v, [key]: value }));
+  const [values, setValues] = useState<FieldValues<T>>(() => toValues(def, initial));
+  const set = (key: FieldKey<T>, value: FieldValue) => setValues((v) => ({ ...v, [key]: value }));
 
-  const fields = fieldsOf(initial.kind).filter((f) => isShown(f, values));
+  const fields = def.fields.filter((f) => isShown(f, values));
   const advanced = fields.filter((f) => f.advanced);
-  // Open from the start when the exporter already sets one of them.
+  // Open from the start when the item already sets one of them.
   const [more, setMore] = useState(() => advanced.some((f) => initial[f.key] !== undefined));
-  const field = (f: ExporterField) => (
-    <ExporterFieldInput key={f.key} field={f} values={values} onChange={(v) => set(f.key, v)} />
+  const field = (f: Field<T>) => (
+    <FieldInput
+      key={f.key}
+      resource={resource}
+      kind={initial.kind}
+      field={f}
+      values={values}
+      onChange={(v) => set(f.key, v)}
+    />
   );
+  const nameId = `${resource}-name`;
 
   return (
     <ItemDialog
-      resource="exporters"
+      resource={resource}
       kind={initial.kind}
-      logo={<ExporterLogo kind={initial.kind} className="size-6" />}
+      logo={<KindLogo logo={def.logo} className="size-6" />}
       name={initial.name}
       isNew={isNew}
       saving={saving}
-      canSave={canSave(initial.kind, name, values)}
-      onSave={() => onSave(fromValues({ ...initial, name }, values))}
+      canSave={canSave(def, name, values)}
+      onSave={() => onSave(fromValues(def, { ...initial, name }, values))}
       onRemove={onRemove}
       onClose={onClose}
     >
       <div className="flex flex-col gap-4">
-        <Setting id="exporter-name" label={t(`${T}.name`)} hint={t(`${T}.nameHint`)}>
-          <Input
-            id="exporter-name"
-            aria-describedby="exporter-name-hint"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
+        <Setting id={nameId} label={t("name")} hint={t("nameHint")}>
+          <Input id={nameId} aria-describedby={`${nameId}-hint`} value={name} onChange={(e) => setName(e.target.value)} />
         </Setting>
         {fields.filter((f) => !f.advanced).map(field)}
 
@@ -97,7 +97,7 @@ export function ExporterDialog({ initial, isNew, saving, onSave, onRemove, onClo
           <Collapsible open={more} onOpenChange={setMore} className="group flex flex-col gap-4">
             <CollapsibleTrigger className="flex items-center gap-1.5 self-start text-sm font-medium text-muted-foreground hover:text-foreground">
               <ChevronDownIcon className="size-4 transition-transform duration-200 group-data-[state=open]:rotate-180" />
-              {t(`${T}.moreOptions`)}
+              {t("moreOptions")}
             </CollapsibleTrigger>
             <CollapsibleContent className="flex flex-col gap-4">{advanced.map(field)}</CollapsibleContent>
           </Collapsible>
@@ -107,21 +107,28 @@ export function ExporterDialog({ initial, isNew, saving, onSave, onRemove, onClo
   );
 }
 
-function ExporterFieldInput({
+function FieldInput<T>({
+  resource,
+  kind,
   field: f,
   values,
   onChange,
 }: {
-  field: ExporterField;
-  values: FieldValues;
+  resource: Resource;
+  kind: string;
+  field: Field<T>;
+  values: FieldValues<T>;
   onChange: (v: FieldValue) => void;
 }) {
-  const t = useTranslate();
-  const id = `exporter-${f.key}`;
+  const translate = useTranslate();
+  const T = `flagset.settings.${resource}`;
+  const id = `${resource}-${f.key}`;
   const value = values[f.key];
   const text = typeof value === "string" ? value : "";
-  const tf = (key: string) => t(`${T}.fields.${f.key}.${key}`);
-  const label = f.required || f.type === "switch" ? tf("label") : `${tf("label")} · ${t("common.optional")}`;
+  // A hint may name the kind, e.g. "Create an incoming webhook in Slack".
+  const tf = (key: string) => translate(`${T}.fields.${f.key}.${key}`, { kind: translate(`${T}.${kind}.label`) });
+  const label =
+    f.required || f.type === "switch" ? tf("label") : `${tf("label")} · ${translate("common.optional")}`;
 
   if (f.type === "pairs") {
     return (
@@ -143,7 +150,7 @@ function ExporterFieldInput({
   }
 
   const invalid = fieldProblem(f, values) === "invalid";
-  const hint = invalid ? <span className="text-destructive">{t(`${T}.invalid.${f.type}`)}</span> : tf("hint");
+  const hint = invalid ? <span className="text-destructive">{translate(`${T}.invalid.${f.type}`)}</span> : tf("hint");
   const common = {
     id,
     "aria-describedby": `${id}-hint`,
@@ -162,7 +169,7 @@ function ExporterFieldInput({
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={DEFAULT}>{t(`${T}.defaultOption`, { value: f.placeholder })}</SelectItem>
+          <SelectItem value={DEFAULT}>{translate(`${T}.defaultOption`, { value: f.placeholder })}</SelectItem>
           {f.options?.map((o) => (
             <SelectItem key={o} value={o}>
               {o}

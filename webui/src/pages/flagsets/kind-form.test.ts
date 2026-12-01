@@ -1,15 +1,12 @@
 import { describe, it, expect } from "vitest";
-import type { Exporter, ExporterKind } from "@/types/api";
-import {
-  EXPORTER_KINDS,
-  EXPORTER_KIND_ORDER,
-  canSave,
-  fieldProblem,
-  fieldsOf,
-  fromValues,
-  toValues,
-} from "./exporter-kinds";
-import type { ExporterField, FieldValues } from "./exporter-kinds";
+import { EXPORTER_KINDS } from "@/config/exporters";
+import { NOTIFIER_KINDS } from "@/config/notifiers";
+import type { Exporter, ExporterKind, Notifier, NotifierKind } from "@/types/api";
+import { canSave, fieldProblem, fromValues, isHttpUrl, toValues } from "./kind-form";
+import type { Field, FieldValues } from "./kind-form";
+
+const EXPORTER_KIND_ORDER = Object.keys(EXPORTER_KINDS) as ExporterKind[];
+const fieldsOf = (kind: ExporterKind) => EXPORTER_KINDS[kind].fields;
 
 // One exporter per kind with every field the kind takes.
 const full: Record<ExporterKind, Exporter> = {
@@ -79,16 +76,21 @@ describe("exporter kinds", () => {
 
     it(`${kind}: the form gives back the exporter it was filled from`, () => {
       const e = full[kind];
-      const values = toValues(e);
-      expect(canSave(kind, e.name, values)).toBe(true);
-      expect(fromValues(e, values)).toEqual(e);
+      const values = toValues(EXPORTER_KINDS[kind], e);
+      expect(canSave(EXPORTER_KINDS[kind], e.name, values)).toBe(true);
+      expect(fromValues(EXPORTER_KINDS[kind], e, values)).toEqual(e);
     });
 
     it(`${kind}: a blank form saves only when the kind requires nothing`, () => {
-      const blank = toValues({ name: "x", kind, enabled: true });
-      const needsNothing = !EXPORTER_KINDS[kind].anyOf && fieldsOf(kind).every((f) => !f.required);
-      expect(canSave(kind, "x", blank)).toBe(needsNothing);
-      expect(canSave(kind, " ", toValues(full[kind]))).toBe(false);
+      const def = EXPORTER_KINDS[kind];
+      const blank = toValues(def, { name: "x", kind, enabled: true });
+      const needsNothing = !def.anyOf && def.fields.every((f) => !f.required);
+      expect(canSave(def, "x", blank)).toBe(needsNothing);
+      expect(canSave(def, " ", toValues(def, full[kind]))).toBe(false);
+    });
+
+    it(`${kind}: ${kind === "opentelemetry" ? "feature events only" : "offered for tracking events too"}`, () => {
+      expect(EXPORTER_KINDS[kind].featureOnly === true).toBe(kind === "opentelemetry");
     });
   }
 
@@ -112,8 +114,46 @@ describe("exporter kinds", () => {
   }
 });
 
+// One notifier per kind with every field the kind takes.
+const notifiers: Record<NotifierKind, Notifier> = {
+  slack: { name: "#flags", kind: "slack", enabled: true, webhookUrl: "https://hooks.slack.com/x" },
+  discord: { name: "Discord", kind: "discord", enabled: false, webhookUrl: "https://discord.com/api/webhooks/x" },
+  microsoftteams: { name: "Teams", kind: "microsoftteams", enabled: true, webhookUrl: "https://x.webhook.office.com/y" },
+  webhook: {
+    name: "Audit",
+    kind: "webhook",
+    enabled: true,
+    endpointUrl: "https://audit.example/goff",
+    secret: " s3cret ",
+    headers: { Authorization: "Bearer t" },
+  },
+};
+
+describe("notifier kinds", () => {
+  for (const kind of Object.keys(NOTIFIER_KINDS) as NotifierKind[]) {
+    const def = NOTIFIER_KINDS[kind];
+    const n = notifiers[kind];
+    it(`${kind}: the form gives back the notifier it was filled from`, () => {
+      const values = toValues(def, n);
+      expect(canSave(def, n.name, values)).toBe(true);
+      expect(fromValues(def, n, values)).toEqual(n);
+    });
+    it(`${kind}: a blank form can't be saved, it needs a URL`, () => {
+      expect(canSave(def, "x", toValues(def, { name: "x", kind, enabled: true }))).toBe(false);
+    });
+    it(`${kind}: target is its URL`, () => expect(def.target(n)).toBe(n.webhookUrl ?? n.endpointUrl));
+  }
+
+  it("a chat kind keeps only its webhook URL", () => {
+    expect(fromValues(NOTIFIER_KINDS.slack, notifiers.slack, { webhookUrl: " https://x.example ", secret: "k" })).toEqual({
+      ...notifiers.slack,
+      webhookUrl: "https://x.example",
+    });
+  });
+});
+
 describe("fromValues", () => {
-  const tests: { name: string; base: Exporter; values: FieldValues; want: Exporter }[] = [
+  const tests: { name: string; base: Exporter; values: FieldValues<Exporter>; want: Exporter }[] = [
     {
       name: "trims text, keeps a secret and a template as typed, drops what is empty",
       base: { name: " Azure ", kind: "azureBlobStorage", enabled: true },
@@ -167,13 +207,13 @@ describe("fromValues", () => {
     },
   ];
   for (const tt of tests) {
-    it(tt.name, () => expect(fromValues(tt.base, tt.values)).toEqual(tt.want));
+    it(tt.name, () => expect(fromValues(EXPORTER_KINDS[tt.base.kind], tt.base, tt.values)).toEqual(tt.want));
   }
 });
 
 describe("fieldProblem", () => {
-  const field = (kind: ExporterKind, key: string) => fieldsOf(kind).find((f) => f.key === key) as ExporterField;
-  const tests: { name: string; kind: ExporterKind; key: string; values: FieldValues; want: "required" | "invalid" | undefined }[] = [
+  const field = (kind: ExporterKind, key: string) => fieldsOf(kind).find((f) => f.key === key) as Field<Exporter>;
+  const tests: { name: string; kind: ExporterKind; key: string; values: FieldValues<Exporter>; want: "required" | "invalid" | undefined }[] = [
     { name: "required text left blank", kind: "s3", key: "bucket", values: { bucket: " " }, want: "required" },
     { name: "optional text left blank", kind: "s3", key: "path", values: { path: "" }, want: undefined },
     { name: "relative URL", kind: "sqs", key: "queueUrl", values: { queueUrl: "queue" }, want: "invalid" },
@@ -224,8 +264,23 @@ describe("fieldProblem", () => {
   }
 
   it("kinesis needs its stream name or its ARN", () => {
-    expect(canSave("kinesis", "s", { streamName: "", streamArn: " " })).toBe(false);
-    expect(canSave("kinesis", "s", { streamName: "events" })).toBe(true);
-    expect(canSave("kinesis", "s", { streamArn: "arn:aws:kinesis:eu-west-1:1:stream/s" })).toBe(true);
+    const kinesis = EXPORTER_KINDS.kinesis;
+    expect(canSave(kinesis, "s", { streamName: "", streamArn: " " })).toBe(false);
+    expect(canSave(kinesis, "s", { streamName: "events" })).toBe(true);
+    expect(canSave(kinesis, "s", { streamArn: "arn:aws:kinesis:eu-west-1:1:stream/s" })).toBe(true);
   });
+});
+
+describe("isHttpUrl", () => {
+  const tests = [
+    { in: "https://hooks.slack.com/x", want: true },
+    { in: " http://localhost:8080/hook ", want: true },
+    { in: "ftp://x.example", want: false },
+    { in: "hooks.slack.com/x", want: false },
+    { in: "", want: false },
+    { in: undefined, want: false },
+  ];
+  for (const tt of tests) {
+    it(`${JSON.stringify(tt.in)} -> ${tt.want}`, () => expect(isHttpUrl(tt.in)).toBe(tt.want));
+  }
 });

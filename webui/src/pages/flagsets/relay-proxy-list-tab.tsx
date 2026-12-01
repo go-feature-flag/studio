@@ -5,7 +5,7 @@
 // (PUT /flagsets/:id/<resource>), whichever block it comes from.
 
 import { useState } from "react";
-import type { ComponentType, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useCustom, useCustomMutation, useTranslate } from "@refinedev/core";
 import { toast } from "sonner";
 import { InfoIcon, PencilIcon, PlusIcon, RotateCwIcon, Trash2Icon } from "lucide-react";
@@ -26,23 +26,10 @@ import { Switch } from "@/components/ui/switch";
 import { API_URL } from "@/providers/constants";
 import { errMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { KindDialog, KindLogo } from "./kind-dialog";
+import type { Resource } from "./kind-dialog";
+import type { Item, KindDef } from "./kind-form";
 import { RemoveConfirm } from "./relay-proxy-item-dialog";
-
-interface Item<K extends string> {
-  name: string;
-  kind: K;
-  enabled: boolean;
-}
-
-export interface ItemDialogProps<T> {
-  // The item to edit, or the blank one to add when isNew.
-  initial: T;
-  isNew: boolean;
-  saving: boolean;
-  onSave: (item: T) => void;
-  onRemove: () => void;
-  onClose: () => void;
-}
 
 export interface ListBlock<T, K> {
   // Prefixes the block's translations (flagset.settings.<resource>.<key>.title,
@@ -65,9 +52,7 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
   resource,
   blocks,
   icon,
-  Logo,
-  Dialog,
-  target,
+  kinds,
   missingTarget,
   onSaved,
 }: {
@@ -75,14 +60,12 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
   canManage: boolean;
   // Names the API path, the request body key and the translations
   // (flagset.settings.<resource>).
-  resource: "notifiers" | "exporters";
+  resource: Resource;
   blocks: ListBlock<T, K>[];
   // Shown in the empty states.
   icon: ReactNode;
-  Logo: ComponentType<{ kind: K; className?: string }>;
-  Dialog: ComponentType<ItemDialogProps<T>>;
-  // Where the item sends to, shown under its name.
-  target: (item: T) => string | undefined;
+  // Logo, form and target of each kind (config/exporters.ts, config/notifiers.ts).
+  kinds: Record<K, KindDef<T>>;
   // Warning shown instead when an item must have a target and has none.
   missingTarget?: string;
   // Changes reach relay proxies only on restart; the page says so.
@@ -185,7 +168,7 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
                         disabled={!ready}
                         onClick={() => setDialog({ index: null, kind: k, block: b })}
                       >
-                        <Logo kind={k} className="size-6" />
+                        <KindLogo logo={kinds[k].logo} className="size-6" />
                         <span className="min-w-0 flex-1 truncate text-left">{label(k)}</span>
                         <PlusIcon className="text-muted-foreground" />
                       </Button>
@@ -215,7 +198,8 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
               ) : (
                 <ul className="divide-y overflow-hidden rounded-lg border bg-background">
                   {shown.map(({ n, i }) => {
-                    const sendsTo = target(n);
+                    // A kind this Studio doesn't know gets the generic logo and no target.
+                    const sendsTo = kinds[n.kind]?.target(n);
                     return (
                       <li key={i} className="flex items-center gap-3 py-3 pr-3 pl-4">
                         <span
@@ -224,7 +208,7 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
                             !n.enabled && "opacity-55 grayscale",
                           )}
                         >
-                          <Logo kind={n.kind} className="size-5" />
+                          <KindLogo logo={kinds[n.kind]?.logo} className="size-5" />
                         </span>
                         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                           <div className="flex min-w-0 items-center gap-2">
@@ -290,7 +274,9 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
       />
 
       {dialog && (
-        <Dialog
+        <KindDialog<T>
+          resource={resource}
+          def={kinds[dialog.index === null ? dialog.kind : items[dialog.index].kind]}
           isNew={dialog.index === null}
           initial={
             dialog.index === null
