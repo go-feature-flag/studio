@@ -30,9 +30,8 @@ func NewFlagService(
 
 // Create creates the flag (off when req.Disabled) with its first version,
 // current pointer and tag mirror in one transaction, audited in the same
-// transaction. The repository
-// locks the live flagset, so a flag can't be created under a flagset being
-// deleted (ErrNotFound).
+// transaction. The repository locks the live flagset, so a flag can't be
+// created under a flagset being deleted (ErrNotFound).
 func (s *FlagService) Create(
 	ctx context.Context, actorID, flagsetID string, req *model.CreateFlagRequest,
 ) (*model.Flag, error) {
