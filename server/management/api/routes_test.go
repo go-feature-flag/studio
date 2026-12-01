@@ -429,7 +429,10 @@ func routesServer(t *testing.T) (*echo.Echo, *service.AuthService) {
 		Config:     handler.NewConfigHandler(cfg),
 		Ready:      db.Pool.Ping,
 	}
-	s := api.Services{Auth: authSvc, Companies: companySvc, Teams: teamSvc, Flagsets: flagsetSvc, Flags: flagSvc}
+	s := api.Services{
+		Auth: authSvc, Companies: companySvc, Teams: teamSvc, Flagsets: flagsetSvc, Flags: flagSvc,
+		RateLimits: repository.NewRateLimitRepo(db),
+	}
 	return api.New(cfg, slog.New(slog.DiscardHandler), h, s), authSvc
 }
 

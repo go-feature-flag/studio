@@ -13,7 +13,10 @@ import (
 	"github.com/gofeatureflag/flag-management-system/server/management/api/middleware"
 	"github.com/gofeatureflag/flag-management-system/server/management/config"
 	"github.com/gofeatureflag/flag-management-system/server/management/handler"
+	"github.com/gofeatureflag/flag-management-system/server/management/internal/testutil"
 	"github.com/gofeatureflag/flag-management-system/server/management/internal/version"
+	"github.com/gofeatureflag/flag-management-system/server/management/repository"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,9 +28,13 @@ const platformWebui = "http://goff.local:5173"
 // these tests reach are wired; the rest are bound as nil method values and
 // never called.
 func platformServer(cfg config.Config) *echo.Echo {
+	return platformServerWith(cfg, api.Services{})
+}
+
+func platformServerWith(cfg config.Config, s api.Services) *echo.Echo {
 	cfg.API = true
 	h := api.Handlers{Auth: handler.NewAuthHandler(cfg, nil, nil, nil, nil), Config: handler.NewConfigHandler(cfg)}
-	return api.New(cfg, slog.New(slog.DiscardHandler), h, api.Services{})
+	return api.New(cfg, slog.New(slog.DiscardHandler), h, s)
 }
 
 func platformWebuiConfig() config.Config {
@@ -267,20 +274,47 @@ func TestSwaggerOffByDefaultAndRequiresSession(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
 }
 
+// The login limit holds for the whole deployment: replicas share the bucket
+// through Postgres. Requests alternate between the replicas.
 func TestLoginIsRateLimited(t *testing.T) {
-	e := platformServer(config.Config{})
-	for i := range 5 {
-		rec := platformServe(e, httptest.NewRequest(http.MethodGet, "/auth/callback", nil))
-		assert.NotEqual(t, http.StatusTooManyRequests, rec.Code, "request %d", i+1)
+	tests := []struct {
+		name     string
+		replicas func(t *testing.T) []*echo.Echo
+	}{
+		{"one replica, in memory", func(*testing.T) []*echo.Echo {
+			return []*echo.Echo{platformServer(config.Config{})}
+		}},
+		{"replicas share the bucket in Postgres", func(t *testing.T) []*echo.Echo {
+			s := api.Services{RateLimits: repository.NewRateLimitRepo(testutil.StartPostgres(t))}
+			return []*echo.Echo{platformServerWith(config.Config{}, s), platformServerWith(config.Config{}, s)}
+		}},
+		{"database down: fails open to the replica's own limit", func(t *testing.T) []*echo.Echo {
+			pool, err := pgxpool.New(t.Context(), "postgres://u:p@127.0.0.1:1/db?connect_timeout=1")
+			require.NoError(t, err)
+			t.Cleanup(pool.Close)
+			s := api.Services{RateLimits: repository.NewRateLimitRepo(&repository.DB{Pool: pool})}
+			return []*echo.Echo{platformServerWith(config.Config{}, s)}
+		}},
 	}
-	rec := platformServe(e, httptest.NewRequest(http.MethodGet, "/auth/login", nil))
-	assert.Equal(t, http.StatusTooManyRequests, rec.Code)
-	assert.Contains(t, rec.Body.String(), "too many requests")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			replicas := tt.replicas(t)
+			for i := range 5 {
+				rec := platformServe(replicas[i%len(replicas)], httptest.NewRequest(http.MethodGet, "/auth/callback", nil))
+				assert.NotEqual(t, http.StatusTooManyRequests, rec.Code, "request %d", i+1)
+			}
+			for _, e := range replicas {
+				rec := platformServe(e, httptest.NewRequest(http.MethodGet, "/auth/login", nil))
+				assert.Equal(t, http.StatusTooManyRequests, rec.Code)
+				assert.Contains(t, rec.Body.String(), "too many requests")
+			}
 
-	// Another client is not affected.
-	req := httptest.NewRequest(http.MethodGet, "/auth/callback", nil)
-	req.RemoteAddr = "198.51.100.7:1234"
-	assert.NotEqual(t, http.StatusTooManyRequests, platformServe(e, req).Code)
+			// Another client is not affected.
+			req := httptest.NewRequest(http.MethodGet, "/auth/callback", nil)
+			req.RemoteAddr = "198.51.100.7:1234"
+			assert.NotEqual(t, http.StatusTooManyRequests, platformServe(replicas[0], req).Code)
+		})
+	}
 }
 
 // Behind a reverse proxy the login limit must key on the client, read from

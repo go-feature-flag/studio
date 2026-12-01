@@ -126,6 +126,11 @@ UI calls the API on its own origin, so put both behind one host and route `/api/
 to the API processes and everything else to the UI processes. `auth.postLoginRedirect` then
 stays `/`.
 
+API replicas share the rate limits (login: 5 requests/s per client IP; flag evaluation:
+20 requests/s per user) through the `rate_limits` table in Postgres, so the limits hold for
+the deployment, not per replica, and survive restarts. If the database can't be reached, each
+replica falls back to applying the limit on its own.
+
 ## Database migrations
 
 The schema migrations are embedded in the binary and applied at startup, before the server
@@ -143,8 +148,9 @@ goose -dir server/management/db/migrations postgres "$GOFF_STUDIO_DB_URL" up
 
 Terminate TLS at the proxy and forward to the server over http.
 
-- **Client IP.** Login is rate limited per client IP (5 requests/s), and logs record it.
-  Behind a proxy the socket address is the proxy's, so every user would share one bucket.
+- **Client IP.** Login is rate limited per client IP (5 requests/s across all replicas), and
+  logs record it. Behind a proxy the socket address is the proxy's, so every user would share
+  one bucket.
   List the proxy ranges in `server.trustedProxies`; the server then reads the client from
   `X-Forwarded-For`, trusting only hops inside those ranges.
 - **Scheme and host.** Preserve the original `Host` and overwrite `X-Forwarded-Proto`

@@ -1,0 +1,61 @@
+package repository
+
+import (
+	"context"
+	"sync/atomic"
+	"time"
+)
+
+// RateLimitRepo keeps the API's token buckets in Postgres, so every replica
+// draws from the same bucket.
+type RateLimitRepo struct {
+	db *DB
+	// nextCleanup is when this process next deletes idle buckets (unix nanos).
+	nextCleanup atomic.Int64
+}
+
+func NewRateLimitRepo(db *DB) *RateLimitRepo { return &RateLimitRepo{db: db} }
+
+// rateLimitIdle is how long a bucket stays after its last request. A bucket
+// refilled to burst is the same as no row, and the API's limits (burst =
+// rate) refill in about a second, so a minute is far past that.
+const rateLimitIdle = time.Minute
+
+// Take spends one token of key's bucket, which holds at most burst tokens
+// and refills at rate per second, and reports whether there was one.
+//
+// One statement, so concurrent requests serialize on the row lock and each
+// sees the tokens the previous one left. The database clock is the only one
+// read, so replicas whose clocks drift still agree. A denied request writes
+// nothing: the refill is computed from updated_at on the next request.
+func (r *RateLimitRepo) Take(ctx context.Context, key string, rate float64, burst int) (bool, error) {
+	if err := r.deleteIdle(ctx); err != nil {
+		return false, err
+	}
+	// GREATEST(0, …): a statement that started before the row's last update
+	// (now() is the statement's start) refills nothing rather than going back.
+	ct, err := r.db.Pool.Exec(ctx, `
+		INSERT INTO rate_limits AS b (key, tokens, updated_at) VALUES ($1, $3::float8 - 1, now())
+		ON CONFLICT (key) DO UPDATE
+		SET tokens = LEAST($3, b.tokens + $2 * GREATEST(0, EXTRACT(EPOCH FROM now() - b.updated_at)::float8)) - 1,
+		    updated_at = GREATEST(b.updated_at, now())
+		WHERE LEAST($3, b.tokens + $2 * GREATEST(0, EXTRACT(EPOCH FROM now() - b.updated_at)::float8)) >= 1`,
+		key, rate, float64(burst))
+	if err != nil {
+		return false, err
+	}
+	return ct.RowsAffected() == 1, nil
+}
+
+// deleteIdle drops idle buckets at most once per rateLimitIdle per process,
+// so the table only holds the clients seen in the last minute or so.
+func (r *RateLimitRepo) deleteIdle(ctx context.Context) error {
+	next := r.nextCleanup.Load()
+	now := time.Now()
+	if now.UnixNano() < next || !r.nextCleanup.CompareAndSwap(next, now.Add(rateLimitIdle).UnixNano()) {
+		return nil
+	}
+	_, err := r.db.Pool.Exec(ctx, `DELETE FROM rate_limits WHERE updated_at < now() - $1 * interval '1 second'`,
+		rateLimitIdle.Seconds())
+	return err
+}
