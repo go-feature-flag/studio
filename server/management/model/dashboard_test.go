@@ -28,9 +28,41 @@ func TestBuildTeamDashboard(t *testing.T) {
 	row := func(id, payload string, changedAt time.Time) DashboardFlagRow {
 		return DashboardFlagRow{ID: id, FlagsetID: "fs", Name: id, Payload: json.RawMessage(payload), DistributionChangedAt: changedAt}
 	}
-	stale := func(r DashboardFlagRow, variation string) StaleFlag {
-		return StaleFlag{ID: r.ID, FlagsetID: "fs", Name: r.Name, Variation: variation, DistributionChangedAt: r.DistributionChangedAt}
+	staleSince := func(r DashboardFlagRow, variation string, since time.Time) StaleFlag {
+		return StaleFlag{ID: r.ID, FlagsetID: "fs", Name: r.Name, Variation: variation, ServedSince: since}
 	}
+	stale := func(r DashboardFlagRow, variation string) StaleFlag {
+		return staleSince(r, variation, r.DistributionChangedAt)
+	}
+	// Payloads of the cases checked against GO Feature Flag core's evaluation.
+	longAgo := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	april := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	const (
+		bool2       = `"variations":{"on":true,"off":false}`
+		stepRollout = `{` + bool2 + `,"defaultRule":{"variation":"on"},"scheduledRollout":[{"date":"2026-05-01T00:00:00Z",` +
+			`"defaultRule":{"progressiveRollout":{"initial":{"variation":"off","date":"2026-05-01T00:00:00Z"},` +
+			`"end":{"variation":"on","date":"2026-07-01T00:00:00Z"}}}}]}`
+		tinySplit     = `{"variations":{"a":"x","z":"y"},"defaultRule":{"percentage":{"a":100,"z":0.001}}}`
+		customBucket  = `{` + bool2 + `,"bucketingKey":"company.id","defaultRule":{"variation":"on"}}`
+		emptyBucket   = `{` + bool2 + `,"bucketingKey":"","defaultRule":{"variation":"on"}}`
+		emptyName     = `{"variations":{"":true,"off":false},"defaultRule":{"variation":""}}`
+		unknownName   = `{` + bool2 + `,"defaultRule":{"variation":"missing"}}`
+		disabledRule  = `{` + bool2 + `,"targeting":[{"query":"beta eq true","variation":"on","disable":true}],"defaultRule":{"variation":"off"}}`
+		emptySchedule = `{` + bool2 + `,"defaultRule":{"variation":"on"},"scheduledRollout":[]}`
+		endedRollout  = `{` + bool2 + `,"defaultRule":{"progressiveRollout":{"initial":{"variation":"off","date":"2026-03-01T00:00:00Z"},` +
+			`"end":{"variation":"on","date":"2026-04-01T00:00:00Z"}}}}`
+		endedAtZero = `{` + bool2 + `,"defaultRule":{"progressiveRollout":{"initial":{"variation":"off","date":"2026-03-01T00:00:00Z"},` +
+			`"end":{"variation":"on","percentage":0,"date":"2026-04-01T00:00:00Z"}}}}`
+		endedAt80 = `{` + bool2 + `,"defaultRule":{"progressiveRollout":{"initial":{"variation":"off","date":"2026-03-01T00:00:00Z"},` +
+			`"end":{"variation":"on","percentage":80,"date":"2026-04-01T00:00:00Z"}}}}`
+		endedRecently = `{` + bool2 + `,"defaultRule":{"progressiveRollout":{"initial":{"variation":"off","date":"2026-05-01T00:00:00Z"},` +
+			`"end":{"variation":"on","date":"2026-05-22T00:00:00Z"}}}}`
+		stepRecent = `{` + bool2 + `,"defaultRule":{"variation":"on"},` +
+			`"scheduledRollout":[{"date":"2026-05-22T00:00:00Z","defaultRule":{"variation":"off"}}]}`
+		stepApril = `{` + bool2 + `,"defaultRule":{"variation":"on"},` +
+			`"scheduledRollout":[{"date":"2026-04-01T00:00:00Z","defaultRule":{"variation":"off"}}]}`
+		stepDisables = `{` + bool2 + `,"defaultRule":{"variation":"on"},"scheduledRollout":[{"date":"2026-04-01T00:00:00Z","disable":true}]}`
+	)
 	disabled := row("disabled", single, old)
 	disabled.Disabled = true
 	unownedStale := row("unowned-stale", single, old)
@@ -85,6 +117,71 @@ func TestBuildTeamDashboard(t *testing.T) {
 			}}},
 		},
 		{
+			name:  "a due scheduled step starting a progressive rollout",
+			rows:  []DashboardFlagRow{row("a", stepRollout, longAgo)},
+			limit: 5,
+			want: TeamDashboard{RolloutCount: 1, Rollouts: []DashboardRollout{{
+				ID: "a", FlagsetID: "fs", Name: "a",
+				Initial: &RolloutStep{Variation: str("off"), Date: date("2026-05-01T00:00:00Z")},
+				End:     &RolloutStep{Variation: str("on"), Date: date("2026-07-01T00:00:00Z")},
+			}}},
+		},
+		{name: "a tiny second percentage still gets a bucket", rows: []DashboardFlagRow{row("a", tinySplit, old)}, limit: 5},
+		{name: "custom bucketing key", rows: []DashboardFlagRow{row("a", customBucket, old)}, limit: 5},
+		{
+			name:  "empty bucketing key falls back to the targeting key",
+			rows:  []DashboardFlagRow{row("a", emptyBucket, old)},
+			limit: 5,
+			want:  TeamDashboard{StaleCount: 1, Stale: []StaleFlag{stale(row("a", emptyBucket, old), "on")}, AttentionCount: 1},
+		},
+		{
+			name:  "variation with an empty name",
+			rows:  []DashboardFlagRow{row("a", emptyName, old)},
+			limit: 5,
+			want:  TeamDashboard{StaleCount: 1, Stale: []StaleFlag{stale(row("a", emptyName, old), "")}, AttentionCount: 1},
+		},
+		{name: "unknown variation", rows: []DashboardFlagRow{row("a", unknownName, old)}, limit: 5},
+		{
+			name:  "disabled targeting rule",
+			rows:  []DashboardFlagRow{row("a", disabledRule, old)},
+			limit: 5,
+			want:  TeamDashboard{StaleCount: 1, Stale: []StaleFlag{stale(row("a", disabledRule, old), "off")}, AttentionCount: 1},
+		},
+		{
+			name:  "empty scheduled rollout",
+			rows:  []DashboardFlagRow{row("a", emptySchedule, old)},
+			limit: 5,
+			want:  TeamDashboard{StaleCount: 1, Stale: []StaleFlag{stale(row("a", emptySchedule, old), "on")}, AttentionCount: 1},
+		},
+		{
+			name:  "rollout ended at 100% over 30 days ago serves its end variation",
+			rows:  []DashboardFlagRow{row("a", endedRollout, longAgo)},
+			limit: 5,
+			want: TeamDashboard{
+				StaleCount: 1, Stale: []StaleFlag{staleSince(row("a", endedRollout, longAgo), "on", april)}, AttentionCount: 1,
+			},
+		},
+		{
+			name:  "rollout ended at 0% reads as 100%",
+			rows:  []DashboardFlagRow{row("a", endedAtZero, longAgo)},
+			limit: 5,
+			want: TeamDashboard{
+				StaleCount: 1, Stale: []StaleFlag{staleSince(row("a", endedAtZero, longAgo), "on", april)}, AttentionCount: 1,
+			},
+		},
+		{name: "rollout ended at 80% is a split", rows: []DashboardFlagRow{row("a", endedAt80, longAgo)}, limit: 5},
+		{name: "rollout ended 10 days ago", rows: []DashboardFlagRow{row("a", endedRecently, longAgo)}, limit: 5},
+		{name: "scheduled step due 10 days ago", rows: []DashboardFlagRow{row("a", stepRecent, longAgo)}, limit: 5},
+		{
+			name:  "scheduled step due over 30 days ago",
+			rows:  []DashboardFlagRow{row("a", stepApril, longAgo)},
+			limit: 5,
+			want: TeamDashboard{
+				StaleCount: 1, Stale: []StaleFlag{staleSince(row("a", stepApril, longAgo), "off", april)}, AttentionCount: 1,
+			},
+		},
+		{name: "scheduled step disabling the flag", rows: []DashboardFlagRow{row("a", stepDisables, longAgo)}, limit: 5},
+		{
 			name: "lists the oldest stale flags and the first rollouts up to the limit",
 			rows: []DashboardFlagRow{
 				row("r1", rollout, recent), row("b", single, old.Add(-time.Hour)), row("r2", rollout, recent),
@@ -125,6 +222,18 @@ func FuzzBuildTeamDashboard(f *testing.F) {
 	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"percentage":{"on":0,"off":100}}}`, false, false)
 	f.Add(`{"defaultRule":{"progressiveRollout":{"initial":{},"end":null}}}`, true, false)
 	f.Add(`{"targeting":[{"variation":"on"}],"defaultRule":{"variation":"on"}}`, false, false)
+	f.Add(`{"variations":{"a":"x","z":"y"},"defaultRule":{"percentage":{"a":100,"z":0.001}}}`, false, false)
+	f.Add(`{"variations":{"on":true,"off":false},"bucketingKey":"company.id","defaultRule":{"variation":"on"}}`, false, false)
+	f.Add(`{"variations":{"":true,"off":false},"defaultRule":{"variation":""}}`, false, false)
+	f.Add(`{"variations":{"on":true},"targeting":[{"variation":"on","disable":true}],"defaultRule":{"variation":"on"}}`, false, false)
+	f.Add(`{"variations":{"on":true},"defaultRule":{"variation":"on"},"scheduledRollout":[]}`, false, false)
+	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"progressiveRollout":{`+
+		`"initial":{"variation":"off","date":"2026-03-01T00:00:00Z"},"end":{"variation":"on","percentage":0,"date":"2026-04-01T00:00:00Z"}}}}`,
+		false, false)
+	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"scheduledRollout":[`+
+		`{"date":"2026-04-01T00:00:00Z","disable":true},{"date":"2099-01-01T00:00:00Z","defaultRule":{"progressiveRollout":{}}}]}`,
+		false, false)
+	f.Add(`{"scheduledRollout":[{"date":"2026-04-01T00:00:00Z","defaultRule":{"variation":"on"}}]}`, false, false)
 	f.Add(`null`, false, true)
 	f.Add(``, false, false)
 	now := time.Now()

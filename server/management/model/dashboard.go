@@ -30,10 +30,11 @@ type DashboardFlagRow struct {
 
 // TeamDashboard summarizes a team's live flags for the home dashboard.
 type TeamDashboard struct {
-	// StaleCount counts the enabled flags serving one variation to everyone (no
-	// targeting rule, scheduled rollout or experimentation, and a default rule
-	// with a single variation or one at 100%) whose distribution hasn't changed
-	// for 30 days.
+	// StaleCount counts the enabled flags that have served one variation to
+	// every evaluation context with a targeting key for 30 days: no distribution
+	// change, due scheduled step or rollout end in that time, and no scheduled
+	// step still to come. A finished progressive rollout serving its end
+	// variation to everyone counts. See servedToEveryone for the rule.
 	StaleCount int `json:"staleCount"`
 	// Stale lists the first stale flags, unchanged the longest first.
 	Stale []StaleFlag `json:"stale"`
@@ -41,7 +42,8 @@ type TeamDashboard struct {
 	UnownedCount int `json:"unownedCount"`
 	// AttentionCount counts the flags that are stale, unowned or both.
 	AttentionCount int `json:"attentionCount"`
-	// RolloutCount counts the flags whose default rule is a progressive rollout.
+	// RolloutCount counts the flags whose default rule, with its due scheduled
+	// steps, is a progressive rollout that hasn't reached its end date.
 	RolloutCount int `json:"rolloutCount"`
 	// Rollouts lists the first of those flags, most recently updated first.
 	Rollouts []DashboardRollout `json:"rollouts"`
@@ -53,8 +55,10 @@ type StaleFlag struct {
 	FlagsetID string `json:"flagsetId"`
 	Name      string `json:"name"`
 	// Variation is the variation served to everyone.
-	Variation             string    `json:"variation"`
-	DistributionChangedAt time.Time `json:"distributionChangedAt"`
+	Variation string `json:"variation"`
+	// ServedSince is when the flag started serving it to everyone, as far as
+	// Studio knows: the last distribution change, due scheduled step or rollout end.
+	ServedSince time.Time `json:"servedSince"`
 }
 
 // DashboardRollout is a flag whose default rule is a progressive rollout.
@@ -84,36 +88,33 @@ func rolloutStep(s *flag.ProgressiveRolloutStep) *RolloutStep {
 	return &RolloutStep{Variation: s.Variation, Percentage: s.Percentage, Date: s.Date}
 }
 
-// BuildTeamDashboard summarizes rows (most recently updated first) at now,
-// listing at most limit stale flags and rollouts. Payloads are read with GO
-// Feature Flag's own types, so rule precedence matches evaluation.
+// BuildTeamDashboard summarizes rows (most recently updated first) as GO
+// Feature Flag evaluates them at now, listing at most limit stale flags and
+// running rollouts.
 func BuildTeamDashboard(rows []DashboardFlagRow, now time.Time, limit int) TeamDashboard {
 	d := TeamDashboard{Stale: []StaleFlag{}, Rollouts: []DashboardRollout{}}
 	staleBefore := now.Add(-StaleAfter)
 	for _, r := range rows {
-		var f flag.InternalFlag
-		if dto, err := ParseFlagPayload(r.Payload); err == nil {
-			f = dto.Convert()
-		}
-		if rule := f.GetDefaultRule(); rule != nil && rule.ProgressiveRollout != nil {
+		f, lastStep, pending := evaluatedFlag(r.Payload, now)
+		if pr := runningRollout(&f, now); pr != nil {
 			d.RolloutCount++
 			if len(d.Rollouts) < limit {
-				pr := rule.ProgressiveRollout
 				d.Rollouts = append(d.Rollouts, DashboardRollout{
-					ID: r.ID, FlagsetID: r.FlagsetID, Name: r.Name, Disabled: r.Disabled,
+					ID: r.ID, FlagsetID: r.FlagsetID, Name: r.Name, Disabled: r.Disabled || f.IsDisable(),
 					Initial: rolloutStep(pr.Initial), End: rolloutStep(pr.End),
 				})
 			}
 		}
-		variation, stale := "", false
-		if !r.Disabled && !r.DistributionChangedAt.After(staleBefore) {
-			variation, stale = servedToEveryone(&f)
-		}
-		if stale {
-			d.Stale = append(d.Stale, StaleFlag{
-				ID: r.ID, FlagsetID: r.FlagsetID, Name: r.Name, Variation: variation,
-				DistributionChangedAt: r.DistributionChangedAt,
-			})
+		stale := false
+		if !r.Disabled && !pending {
+			if variation, since, ok := servedToEveryone(&f, now); ok {
+				since = latest(r.DistributionChangedAt, lastStep, since)
+				if stale = !since.After(staleBefore); stale {
+					d.Stale = append(d.Stale, StaleFlag{
+						ID: r.ID, FlagsetID: r.FlagsetID, Name: r.Name, Variation: variation, ServedSince: since,
+					})
+				}
+			}
 		}
 		if r.Unowned {
 			d.UnownedCount++
@@ -124,25 +125,115 @@ func BuildTeamDashboard(rows []DashboardFlagRow, now time.Time, limit int) TeamD
 	}
 	d.StaleCount = len(d.Stale)
 	slices.SortStableFunc(d.Stale, func(a, b StaleFlag) int {
-		return cmp.Or(a.DistributionChangedAt.Compare(b.DistributionChangedAt), cmp.Compare(a.Name, b.Name))
+		return cmp.Or(a.ServedSince.Compare(b.ServedSince), cmp.Compare(a.Name, b.Name))
 	})
 	d.Stale = d.Stale[:min(limit, len(d.Stale))]
 	return d
 }
 
-// servedToEveryone returns the variation f serves to every evaluation context,
-// if any. GO Feature Flag applies a default rule's percentages before its
-// variation, and IsDynamic is false only when no percentage split applies.
-func servedToEveryone(f *flag.InternalFlag) (string, bool) {
-	rule := f.GetDefaultRule()
-	if rule == nil || rule.IsDynamic() || len(f.GetRules()) > 0 || f.Scheduled != nil || f.Experimentation != nil {
-		return "", false
+// evaluatedFlag parses payload and merges in the scheduled steps due at now,
+// as GO Feature Flag does before evaluating. lastStep is the latest due step's
+// date; pending reports a step still to come. A payload that doesn't parse
+// (a flag without a version) yields an empty flag.
+func evaluatedFlag(payload json.RawMessage, now time.Time) (f flag.InternalFlag, lastStep time.Time, pending bool) {
+	dto, err := ParseFlagPayload(payload)
+	if err != nil {
+		return f, lastStep, false
 	}
-	for name, pct := range rule.GetPercentages() {
-		if pct == 100 {
-			return name, true
+	f = dto.Convert()
+	// flagAt merges steps into the default rule, which validation requires.
+	if f.Scheduled == nil || f.DefaultRule == nil {
+		return f, lastStep, false
+	}
+	for _, step := range *f.Scheduled {
+		switch {
+		case step.Date == nil:
+		case step.Date.After(now):
+			pending = true
+		default:
+			lastStep = latest(lastStep, *step.Date)
 		}
 	}
-	v := rule.GetVariationResult()
-	return v, v != ""
+	return flagAt(f, now), lastStep, pending
+}
+
+// runningRollout returns f's default progressive rollout unless its end date
+// has passed: from then on GO Feature Flag serves the end percentage.
+func runningRollout(f *flag.InternalFlag, now time.Time) *flag.ProgressiveRollout {
+	rule := f.GetDefaultRule()
+	if rule == nil || rule.ProgressiveRollout == nil {
+		return nil
+	}
+	if end := rule.ProgressiveRollout.End; end != nil && end.Date != nil && !now.Before(*end.Date) {
+		return nil
+	}
+	return rule.ProgressiveRollout
+}
+
+// servedToEveryone returns the variation f serves at now to every evaluation
+// context with a targeting key, and for a finished rollout the end date it has
+// done so since. It follows GO Feature Flag's selection: disabled targeting
+// rules are skipped, then the default rule's progressive rollout, percentages
+// or variation applies; every percentage above 0 gets a bucket, however small,
+// and a custom bucketing key fails the contexts that lack it. Studio is
+// stricter in one place: a flag with an experimentation window never counts,
+// as it stops serving once the window closes.
+func servedToEveryone(f *flag.InternalFlag, now time.Time) (string, time.Time, bool) {
+	rule := f.GetDefaultRule()
+	if rule == nil || f.IsDisable() || f.Experimentation != nil || f.GetBucketingKey() != "" ||
+		slices.ContainsFunc(f.GetRules(), func(r flag.Rule) bool { return !r.IsDisable() }) {
+		return "", time.Time{}, false
+	}
+	var variation string
+	var since time.Time
+	switch pr := rule.ProgressiveRollout; {
+	case pr != nil:
+		if !rolloutEnded(pr, now) || !servesAllAtEnd(pr.End.Percentage) {
+			return "", time.Time{}, false
+		}
+		variation, since = *pr.End.Variation, *pr.End.Date
+	case len(rule.GetPercentages()) > 0:
+		var ok bool
+		if variation, ok = onlyShare(rule.GetPercentages()); !ok {
+			return "", time.Time{}, false
+		}
+	case rule.VariationResult != nil:
+		variation = *rule.VariationResult
+	default:
+		return "", time.Time{}, false
+	}
+	if _, known := f.GetVariations()[variation]; !known {
+		return "", time.Time{}, false
+	}
+	return variation, since, true
+}
+
+// rolloutEnded reports whether pr is complete enough for GO Feature Flag to
+// evaluate (it errors otherwise) and its end date has passed.
+func rolloutEnded(pr *flag.ProgressiveRollout, now time.Time) bool {
+	i, e := pr.Initial, pr.End
+	return i != nil && i.Date != nil && i.Variation != nil && e != nil && e.Date != nil && e.Variation != nil &&
+		e.Date.After(*i.Date) && !now.Before(*e.Date)
+}
+
+// servesAllAtEnd mirrors GO Feature Flag reading a missing, 0 or over-100 end
+// percentage as 100.
+func servesAllAtEnd(pct *float64) bool {
+	return pct == nil || *pct == 0 || *pct >= 100
+}
+
+// onlyShare returns the single variation with a non-zero share of a split.
+func onlyShare(pcts map[string]float64) (string, bool) {
+	name, n := "", 0
+	for v, p := range pcts {
+		if p != 0 {
+			name, n = v, n+1
+		}
+	}
+	return name, n == 1 && pcts[name] > 0
+}
+
+// latest returns the latest of dates.
+func latest(dates ...time.Time) time.Time {
+	return slices.MaxFunc(dates, time.Time.Compare)
 }

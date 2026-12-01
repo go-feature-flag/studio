@@ -3278,7 +3278,7 @@
         },
         "/teams/{teamId}/dashboard": {
             "get": {
-                "description": "Counts every live flag of the team. A flag is stale when it is enabled, serves one variation\nto everyone (no targeting rule, scheduled rollout or experimentation, and a default rule with a\nsingle variation or one at 100%) and its distribution hasn't changed for 30 days. A distribution\nchange is a saved version changing any payload field but metadata, trackEvents and version;\nenabling or disabling a flag isn't one. Lists at most 5 stale flags (unchanged the longest\nfirst) and 5 progressive rollouts (most recently updated first).",
+                "description": "Counts every live flag of the team, as GO Feature Flag evaluates it now (due scheduled steps\napplied). A flag is stale when it is enabled and has served one variation to every evaluation\ncontext with a targeting key for 30 days: no active targeting rule, custom bucketing key or\nexperimentation, a default rule serving one variation (a single variation, a split with one\nnon-zero share, or a progressive rollout past its end date at 100%), no scheduled step still to\ncome, and no distribution change, due step or rollout end in the last 30 days. A distribution\nchange is a saved version changing any payload field but metadata, trackEvents and version;\nenabling or disabling a flag isn't one. Rollouts are progressive rollouts not yet past their\nend date. Lists at most 5 stale flags (serving the longest first) and 5 rollouts (most recently\nupdated first).",
                 "produces": [
                     "application/json"
                 ],
@@ -5120,9 +5120,6 @@
         "model.StaleFlag": {
             "type": "object",
             "properties": {
-                "distributionChangedAt": {
-                    "type": "string"
-                },
                 "flagsetId": {
                     "type": "string"
                 },
@@ -5130,6 +5127,10 @@
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "servedSince": {
+                    "description": "ServedSince is when the flag started serving it to everyone, as far as\nStudio knows: the last distribution change, due scheduled step or rollout end.",
                     "type": "string"
                 },
                 "variation": {
@@ -5169,7 +5170,7 @@
                     "type": "integer"
                 },
                 "rolloutCount": {
-                    "description": "RolloutCount counts the flags whose default rule is a progressive rollout.",
+                    "description": "RolloutCount counts the flags whose default rule, with its due scheduled\nsteps, is a progressive rollout that hasn't reached its end date.",
                     "type": "integer"
                 },
                 "rollouts": {
@@ -5187,7 +5188,7 @@
                     }
                 },
                 "staleCount": {
-                    "description": "StaleCount counts the enabled flags serving one variation to everyone (no\ntargeting rule, scheduled rollout or experimentation, and a default rule\nwith a single variation or one at 100%) whose distribution hasn't changed\nfor 30 days.",
+                    "description": "StaleCount counts the enabled flags that have served one variation to\nevery evaluation context with a targeting key for 30 days: no distribution\nchange, due scheduled step or rollout end in that time, and no scheduled\nstep still to come. A finished progressive rollout serving its end\nvariation to everyone counts. See servedToEveryone for the rule.",
                     "type": "integer"
                 },
                 "unownedCount": {

@@ -278,13 +278,14 @@ export interface TeamDashboard {
   rollouts: DashboardRollout[];
 }
 
-// StaleFlag has served one variation to everyone, unchanged, for 30+ days.
+// StaleFlag has served one variation to everyone, unchanged, for 30+ days
+// (since servedSince).
 export interface StaleFlag {
   id: string;
   flagsetId: string;
   name: string;
   variation: string;
-  distributionChangedAt: string;
+  servedSince: string;
 }
 
 // DashboardRollout is a flag whose default rule is a progressive rollout.

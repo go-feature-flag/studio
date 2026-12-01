@@ -53,7 +53,7 @@ const rollSteps: Steps = {
 // The counts cover every flag of the team, beyond the flags list page.
 const summary = (steps: Steps = rollSteps, disabled = false): TeamDashboard => ({
   staleCount: 12,
-  stale: [{ id: "f-stale", flagsetId: "fs-1", name: "stale-flag", variation: "off", distributionChangedAt: iso(-40 * DAY) }],
+  stale: [{ id: "f-stale", flagsetId: "fs-1", name: "stale-flag", variation: "off", servedSince: iso(-40 * DAY) }],
   unownedCount: 1,
   attentionCount: 13,
   rolloutCount: 3,

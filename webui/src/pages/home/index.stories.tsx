@@ -37,7 +37,7 @@ const data = {
         flagsetId: "fs-web",
         name: "cart-max-items",
         variation: "high",
-        distributionChangedAt: iso(-200 * DAY),
+        servedSince: iso(-200 * DAY),
       },
     ],
     unownedCount: 1,

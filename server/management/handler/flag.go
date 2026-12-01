@@ -193,12 +193,16 @@ func parseTags(raw string) []string {
 
 // Dashboard godoc
 // @Summary  Summarize a team's flags for the home dashboard
-// @Description Counts every live flag of the team. A flag is stale when it is enabled, serves one variation
-// @Description to everyone (no targeting rule, scheduled rollout or experimentation, and a default rule with a
-// @Description single variation or one at 100%) and its distribution hasn't changed for 30 days. A distribution
+// @Description Counts every live flag of the team, as GO Feature Flag evaluates it now (due scheduled steps
+// @Description applied). A flag is stale when it is enabled and has served one variation to every evaluation
+// @Description context with a targeting key for 30 days: no active targeting rule, custom bucketing key or
+// @Description experimentation, a default rule serving one variation (a single variation, a split with one
+// @Description non-zero share, or a progressive rollout past its end date at 100%), no scheduled step still to
+// @Description come, and no distribution change, due step or rollout end in the last 30 days. A distribution
 // @Description change is a saved version changing any payload field but metadata, trackEvents and version;
-// @Description enabling or disabling a flag isn't one. Lists at most 5 stale flags (unchanged the longest
-// @Description first) and 5 progressive rollouts (most recently updated first).
+// @Description enabling or disabling a flag isn't one. Rollouts are progressive rollouts not yet past their
+// @Description end date. Lists at most 5 stale flags (serving the longest first) and 5 rollouts (most recently
+// @Description updated first).
 // @Tags     flags
 // @Produce  json
 // @Param    teamId path string true "team id"
