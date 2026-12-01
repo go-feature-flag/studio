@@ -194,6 +194,12 @@ definitions:
       comment:
         example: initial rollout
         type: string
+      disabled:
+        description: |-
+          Disabled creates the flag off in the same transaction, so it is never
+          served enabled, not even between two requests.
+        example: false
+        type: boolean
       name:
         example: new-checkout
         type: string

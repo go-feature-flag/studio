@@ -73,7 +73,23 @@ func TestFlagServiceCreate(t *testing.T) {
 
 		// flagType metadata injected into stored payload
 		assert.Contains(t, string(stored.Payload), "flagType")
+		assert.False(t, stored.Disabled)
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionCreate, model.AuditTargetFlag))
+	})
+
+	t.Run("disabled creates the flag off, audited as created off", func(t *testing.T) {
+		f, err := svc.Create(ctx, actor.ID, fs.ID, &model.CreateFlagRequest{
+			Name: "off-flag", Payload: json.RawMessage(testutil.DefaultFlagPayload), Disabled: true,
+		})
+		require.NoError(t, err)
+		assert.True(t, f.Disabled)
+		stored, err := svc.Get(ctx, f.ID)
+		require.NoError(t, err)
+		assert.True(t, stored.Disabled)
+		var auditDisabled bool
+		require.NoError(t, db.Pool.QueryRow(ctx, `SELECT (after->>'disabled')::bool FROM audit_log
+			WHERE target_id = $1 AND action = $2`, f.ID, model.AuditActionCreate).Scan(&auditDisabled))
+		assert.True(t, auditDisabled)
 	})
 
 	validation := []struct {

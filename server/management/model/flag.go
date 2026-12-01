@@ -49,6 +49,9 @@ type CreateFlagRequest struct {
 	Name    string          `json:"name" validate:"required" example:"new-checkout"`
 	Comment string          `json:"comment,omitempty" example:"initial rollout"`
 	Payload json.RawMessage `json:"payload" swaggertype:"object" validate:"required"`
+	// Disabled creates the flag off in the same transaction, so it is never
+	// served enabled, not even between two requests.
+	Disabled bool `json:"disabled,omitempty" example:"false"`
 }
 
 type UpdateFlagRequest struct {
