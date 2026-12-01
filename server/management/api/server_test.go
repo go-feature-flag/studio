@@ -283,8 +283,8 @@ func TestLoginIsRateLimited(t *testing.T) {
 	tests := []struct {
 		name string
 		// replicas returns the servers and a func that stops the shared bucket
-		// refilling, so a slow run can't earn the probe a token (nil: no
-		// shared bucket).
+		// refilling, so a slow run can't earn a token back (nil: no shared
+		// bucket).
 		replicas func(t *testing.T) ([]*echo.Echo, func())
 	}{
 		{"one replica, in memory", func(*testing.T) ([]*echo.Echo, func()) {
@@ -310,12 +310,14 @@ func TestLoginIsRateLimited(t *testing.T) {
 			replicas, freeze := tt.replicas(t)
 			for i := range 5 {
 				rec := platformServe(replicas[i%len(replicas)], httptest.NewRequest(http.MethodGet, "/auth/callback", nil))
+				if i == 0 && freeze != nil {
+					// Once the row exists: from then on it refills nothing, so
+					// the remaining requests must drain it.
+					freeze()
+				}
 				assert.NotEqual(t, http.StatusTooManyRequests, rec.Code, "request %d", i+1)
 				assert.Equal(t, "5", rec.Header().Get(emw.HeaderXRateLimitLimit))
 				assert.NotEmpty(t, rec.Header().Get(emw.HeaderXRateLimitRemaining))
-			}
-			if freeze != nil {
-				freeze()
 			}
 			// With two replicas each local bucket still has tokens: the 429 and
 			// its headers come from the shared one.
