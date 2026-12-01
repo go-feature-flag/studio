@@ -4622,6 +4622,9 @@ const docTemplate = `{
         "model.UIConfig": {
             "type": "object",
             "properties": {
+                "defaultTrackEvents": {
+                    "type": "boolean"
+                },
                 "monoCompany": {
                     "type": "boolean"
                 }

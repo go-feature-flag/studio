@@ -85,6 +85,7 @@ The server validates the whole configuration at startup and reports every proble
 | `server.shutdownTimeout` | `15s` | |
 | `server.enableSwagger` | `false` | Serves `/swagger/index.html`; still requires a session. |
 | `server.multiCompany` | `false` | See [Companies](#companies). |
+| `server.defaultTrackEvents` | `true` | Whether new flags created in the wizard start with `trackEvents` on. Existing flags are unchanged. |
 | `server.trustedProxies` | (none) | CIDR ranges of your reverse proxies. See [Behind a reverse proxy](#behind-a-reverse-proxy). |
 | `db.url` | **required** | PostgreSQL DSN, e.g. `postgres://user:pass@host:5432/goff?sslmode=require`. |
 | `db.maxConns` / `db.minConns` | `20` / `2` | Connection pool size. |
