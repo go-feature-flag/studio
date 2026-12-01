@@ -562,7 +562,7 @@
       "keysEmpty": "No API keys yet.",
       "revoke": "Revoke",
       "revokeTitle": "Revoke API key?",
-      "revokeDesc": "Revoke \"{{label}}\"? Relay proxies apply key changes on polling. If settings or notifier changes are pending, restart them to apply the revocation. If this removes the company's final keyed flagset, stop the relay proxies: they retain their previous keys until a non-empty configuration is available.",
+      "revokeDesc": "Revoke \"{{label}}\"? Relay proxies stop accepting it on their next poll.",
       "revoked": "API key revoked",
       "revokeError": "Failed to revoke API key",
       "codeSampleNoKey": "This flagset has no API key yet. Create one in the API keys tab and it will appear in the sample.",
@@ -817,7 +817,7 @@
   "company": {
     "relayProxy": {
       "title": "Relay proxy configuration",
-      "description": "Relay proxies (v1.59.0 or later) load every flagset of this company and their flags from Studio, authenticated with the company's secret.",
+      "description": "Relay proxies (v1.59.2 or later) load every flagset of this company and their flags from Studio, authenticated with the company's secret.",
       "error": "Failed to load the relay proxy secret.",
       "noSecret": "Generate a secret to connect relay proxies to Studio.",
       "generate": "Generate secret",

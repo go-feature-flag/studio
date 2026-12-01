@@ -9,12 +9,7 @@ Known follow-ups, most important first. Each item is tagged with the area it tou
 
 ## P0 — Security holes and deploy blockers
 
-- [ ] **[Relay proxy] Require the relay proxy release that fixes key revocation.** Up to v1.59.1, a running relay proxy keeps a revoked API key working in three cases:
-  - Studio sends `{"flagSets":[]}` (last keyed flagset removed or last key revoked), and the relay proxy rejects it and keeps the previous flagsets and keys.
-  - A settings, notifier or exporter change is pending (applied only on restart), and the API-key changes of that flagset are rejected with it.
-  - A webhook exporter has sent events: it writes into the configuration's `meta` and `headers` maps, so every later reload of that flagset looks like a settings change and its key changes are rejected.
-
-  Fixed upstream on go-feature-flag branch `fix/relayproxy-studio-reload` (one commit each), not yet released. The "revoked keys stop working" subtest of `api/relay_proxy_integration_test.go` covers all three; it skips on v1.59.1 and older and passes against a relay proxy built from that branch, so it runs by itself once a fixed release is `latest` (and fails if that release lacks the fixes). Once released: require the fixed version in `docs/deployment.md` and drop the limitation notes there. Until then, restart affected relay proxies before relying on a revocation.
+_Nothing open._
 
 ## P1 — Correctness bugs
 

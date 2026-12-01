@@ -181,8 +181,9 @@ origin is the only one allowed to call the API with credentials (CORS) and to se
 
 ## Connecting relay proxies
 
-GO Feature Flag relay proxies (v1.59.0 or later) can load their flagsets from Studio, so
-flag changes reach them without a configuration file to maintain.
+GO Feature Flag relay proxies (v1.59.2 or later) can load their flagsets from Studio, so
+flag changes reach them without a configuration file to maintain. Older ones (from v1.59.0)
+connect too, but can keep accepting an API key after you revoke it.
 
 1. As a company admin, open **Company → Relay proxy**. Onboarding already generated the
    company's relay proxy secret; generate one there otherwise
@@ -205,17 +206,9 @@ the relay proxy can reach (a service or network name works), and keep `/api/v1/r
 reachable through your reverse proxy.
 
 Flag changes reach relay proxies on their next poll of each flagset. A running relay proxy
-also applies new or removed flagsets and API keys, with two current relay-proxy limitations:
-
-- A change to a flagset's settings, notifiers or exporters only applies after restart. While such a
-  change is pending, API-key updates for that flagset are also ignored, including revocations.
-  The same happens to a flagset with a webhook exporter once it has sent events. Restart affected
-  relay proxies before relying on those key changes.
-- An empty flagset list is rejected. Removing the company's final keyed flagset, or revoking
-  its final API key, leaves running proxies using their previous configuration and keys.
-  Stop those proxies to prevent further evaluations; they cannot start from Studio again
-  until it has at least one flagset with an API key. The same startup requirement applies
-  to a new company.
+also applies new or removed flagsets and API keys, revocations included, when it next reloads
+its configuration from Studio. A change to a flagset's settings, notifiers or exporters only
+applies after restart.
 
 To rotate the secret without downtime, choose how long the current one stays valid (up to 30
 days) when you click **Rotate secret**. Both secrets work during that time, so update each relay

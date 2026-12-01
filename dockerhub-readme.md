@@ -6,7 +6,7 @@ solution built on [OpenFeature](https://openfeature.dev).
 GO Feature Flag already lets you evaluate flags from a file through the relay proxy and the
 OpenFeature SDKs. The Studio adds the place where humans manage those flags: create and edit them
 in a UI, organize them by team, control who can change what, and keep a history of every change.
-Relay proxies (v1.59.0 or later) load their flagsets straight from Studio.
+Relay proxies (v1.59.2 or later) load their flagsets straight from Studio.
 
 > 🚧 **Work in progress.** Studio is under active development: features, APIs and the data model
 > can change at any time, and it is not ready for production use yet. Feedback is welcome on
