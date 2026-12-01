@@ -250,10 +250,8 @@ func (r *FlagRepo) ListTeamOwners(ctx context.Context, teamID string) ([]model.F
 }
 
 // servingPayload is a version's payload without the fields that don't change
-// what the flag serves, NULL when jsonb can't hold it (\u0000); it must match
-// migration 0008's backfill.
-const servingPayload = `CASE WHEN pg_input_is_valid(payload::text, 'jsonb')
-	THEN payload::jsonb - '{metadata,trackEvents,version}'::text[] END`
+// what the flag serves; it must match migration 0008's backfill.
+const servingPayload = `payload::jsonb - '{metadata,trackEvents,version}'::text[]`
 
 // ListDashboardRows returns every live flag of a team, most recently updated
 // first, with what model.BuildTeamDashboard needs. The payload goes through
@@ -286,8 +284,8 @@ func (r *FlagRepo) UpdateCurrentVersion(
 		updated_by_name = (SELECT NULLIF(u.name, '') FROM flag_versions v
 			JOIN users u ON u.id = v.created_by WHERE v.id = $2),
 		distribution_changed_at = CASE
-			WHEN (SELECT `+servingPayload+` FROM flag_versions WHERE id = $2)
-			     = (SELECT `+servingPayload+` FROM flag_versions WHERE id = flags.current_version_id)
+			WHEN (SELECT `+servingPayload+` FROM flag_versions WHERE id = flags.current_version_id)
+			     IS NOT DISTINCT FROM (SELECT `+servingPayload+` FROM flag_versions WHERE id = $2)
 			THEN distribution_changed_at ELSE NOW() END
 		WHERE id = $1 AND deleted_at IS NULL RETURNING updated_at`, flagID, versionID).Scan(&updatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {

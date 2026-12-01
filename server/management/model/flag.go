@@ -364,8 +364,8 @@ func dedupeTags(raw []json.RawMessage) []string {
 }
 
 // ValidatePayloadText rejects a \u0000 in any key or string of a flag
-// payload: flag_versions stores json, which accepts it, but the relay proxy
-// reads payloads through jsonb, which can't hold it.
+// payload: jsonb can't hold it, so the save would fail on the audit entry
+// (and the relay proxy couldn't read the flag) with a 500 instead of a 400.
 func ValidatePayloadText(payload json.RawMessage) ValidationErrors {
 	dec := json.NewDecoder(bytes.NewReader(payload))
 	for {
