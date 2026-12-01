@@ -154,6 +154,13 @@ func TestLoad(t *testing.T) {
 			},
 		},
 		{
+			name: "session cache can be turned off from env",
+			env:  map[string]string{"GOFF_STUDIO_AUTH_SESSIONCACHETTL": "0"},
+			want: func(c *Config) {
+				c.Auth.SessionCacheTTL = 0
+			},
+		},
+		{
 			name: "lists and durations from file",
 			yaml: listsAndDurationsYAML,
 			want: func(c *Config) {

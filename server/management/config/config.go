@@ -92,6 +92,10 @@ type AuthConfig struct {
 	// (for IdPs that omit the claim). Off by default: the email identifies the
 	// account and drives adminEmails, so an unverified one could impersonate.
 	AllowUnverifiedEmail bool `koanf:"allowUnverifiedEmail"`
+	// SessionCacheTTL is how long a replica trusts a user row it read to
+	// authenticate a session: logouts and demotions made on another replica
+	// apply up to this late. 0 reads the row on every request.
+	SessionCacheTTL time.Duration `koanf:"sessionCacheTTL"`
 }
 
 type LogConfig struct {
@@ -120,6 +124,7 @@ func Default() Config {
 		},
 		Auth: AuthConfig{
 			SessionMaxAge:     24 * time.Hour,
+			SessionCacheTTL:   5 * time.Second,
 			CookieSecure:      true,
 			PostLoginRedirect: "/",
 		},

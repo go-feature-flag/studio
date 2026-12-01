@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -424,6 +425,8 @@ func TestLogoutRevokesSessions(t *testing.T) {
 	users := repository.NewUserRepo(db)
 	s := authServiceForJWT(strings.Repeat("x", 32), time.Hour)
 	s.users = users
+	// A long TTL: only invalidation can make the revocation apply at once.
+	s.sessions = newSessionCache(time.Hour)
 	ctx := t.Context()
 	u := testutil.SeedUser(t, db, "u@acme.com", "U", false)
 	issue := func() string {
@@ -435,6 +438,10 @@ func TestLogoutRevokesSessions(t *testing.T) {
 		return tok
 	}
 	laptop, phone := issue(), issue()
+	for _, tok := range []string{laptop, phone} {
+		_, err := s.Authenticate(ctx, tok)
+		require.NoError(t, err, "warms the session cache")
+	}
 
 	require.NoError(t, s.Logout(ctx, laptop))
 	for _, tok := range []string{laptop, phone} {
@@ -454,6 +461,173 @@ func TestLogoutRevokesSessions(t *testing.T) {
 	assert.ErrorIs(t, s.Logout(ctxDone, fresh), context.Canceled)
 }
 
+// TestAuthenticateSessionCache: within the TTL a session is served from the
+// cache, even if the database is down or another replica revoked it; a login
+// on this replica applies at once; past the TTL the row is read again.
+// TestAuthenticateRevocation runs without the cache, so it can't host these.
+func TestAuthenticateSessionCache(t *testing.T) {
+	db := testutil.StartPostgres(t)
+	users := repository.NewUserRepo(db)
+	ctx := t.Context()
+	newService := func(idClaims string) (*AuthService, *time.Time) {
+		s := authExchangeService(t, users, idClaims)
+		s.sessions = newSessionCache(5 * time.Second)
+		now := time.Now()
+		s.sessions.now = func() time.Time { return now }
+		return s, &now
+	}
+	login := func(s *AuthService) string {
+		_, token, err := s.Exchange(ctx, "code", "verifier", testNonce)
+		require.NoError(t, err)
+		_, err = s.Authenticate(ctx, token)
+		require.NoError(t, err, "warms the session cache")
+		return token
+	}
+
+	t.Run("revoked on another replica: served until the TTL", func(t *testing.T) {
+		s, now := newService(`{"sub":"c1","email":"c1@acme.com","email_verified":true}`)
+		token := login(s)
+		c, err := s.ParseJWT(token)
+		require.NoError(t, err)
+		require.NoError(t, users.RevokeSessions(ctx, c.UserID, c.SessionVersion))
+
+		*now = now.Add(5*time.Second - time.Nanosecond)
+		_, err = s.Authenticate(ctx, token)
+		require.NoError(t, err)
+		*now = now.Add(time.Nanosecond)
+		_, err = s.Authenticate(ctx, token)
+		assert.ErrorContains(t, err, "session revoked")
+	})
+
+	t.Run("database down: served until the TTL, never after", func(t *testing.T) {
+		s, now := newService(`{"sub":"c2","email":"c2@acme.com","email_verified":true}`)
+		token := login(s)
+		broken, err := repository.NewDB(ctx, config.DBConfig{URL: db.Pool.Config().ConnString()})
+		require.NoError(t, err)
+		broken.Close()
+		s.users = repository.NewUserRepo(broken)
+
+		c, err := s.Authenticate(ctx, token)
+		require.NoError(t, err)
+		assert.Equal(t, "c2@acme.com", c.Email)
+		*now = now.Add(5 * time.Second)
+		_, err = s.Authenticate(ctx, token)
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, ErrUnauthenticated, "a server failure, not a logout")
+	})
+
+	t.Run("login on this replica applies at once", func(t *testing.T) {
+		s, _ := newService(`{"sub":"c3","email":"c3@acme.com","email_verified":true}`)
+		s.adminEmails = map[string]struct{}{"c3@acme.com": {}}
+		token := login(s)
+		c, err := s.Authenticate(ctx, token)
+		require.NoError(t, err)
+		require.True(t, c.IsSuperAdmin)
+
+		// An unverified login clears is_super_admin without a new session version.
+		s.oauth = authExchangeService(t, users, `{"sub":"c3","email":"c3@acme.com","email_verified":false}`).oauth
+		s.cfg.Auth.AllowUnverifiedEmail = true
+		_, _, err = s.Exchange(ctx, "code", "verifier", testNonce)
+		require.NoError(t, err)
+		c, err = s.Authenticate(ctx, token)
+		require.NoError(t, err)
+		assert.False(t, c.IsSuperAdmin)
+	})
+}
+
+func TestSessionCache(t *testing.T) {
+	const ttl = 5 * time.Second
+	user := func(id string, version int) *model.User { return &model.User{ID: id, SessionVersion: version} }
+	tests := []struct {
+		name string
+		// run gets a cache whose clock it moves with advance.
+		run func(t *testing.T, c *sessionCache, advance func(time.Duration))
+	}{
+		{"hit until the TTL, miss at it", func(t *testing.T, c *sessionCache, advance func(time.Duration)) {
+			_, gen := c.get("u1", 1)
+			c.put(user("u1", 1), gen)
+			advance(ttl - time.Nanosecond)
+			got, _ := c.get("u1", 1)
+			require.NotNil(t, got)
+			assert.Equal(t, "u1", got.ID)
+			advance(time.Nanosecond)
+			got, _ = c.get("u1", 1)
+			assert.Nil(t, got)
+		}},
+		{"another session version misses", func(t *testing.T, c *sessionCache, _ func(time.Duration)) {
+			_, gen := c.get("u1", 1)
+			c.put(user("u1", 1), gen)
+			got, _ := c.get("u1", 2)
+			assert.Nil(t, got)
+		}},
+		{"invalidate drops the entry", func(t *testing.T, c *sessionCache, _ func(time.Duration)) {
+			_, gen := c.get("u1", 1)
+			c.put(user("u1", 1), gen)
+			c.invalidate("u1")
+			got, _ := c.get("u1", 1)
+			assert.Nil(t, got)
+		}},
+		{"a read that raced an invalidate isn't stored", func(t *testing.T, c *sessionCache, _ func(time.Duration)) {
+			_, gen := c.get("u1", 1)
+			c.invalidate("u1") // a logout lands while the row is being read
+			c.put(user("u1", 1), gen)
+			got, _ := c.get("u1", 1)
+			assert.Nil(t, got)
+		}},
+		{"expired entries are swept", func(t *testing.T, c *sessionCache, advance func(time.Duration)) {
+			for _, id := range []string{"u1", "u2", "u3"} {
+				_, gen := c.get(id, 1)
+				c.put(user(id, 1), gen)
+			}
+			advance(ttl)
+			_, gen := c.get("u4", 1)
+			c.put(user("u4", 1), gen)
+			assert.Len(t, c.entries, 1)
+		}},
+		{"nil cache is off", func(t *testing.T, _ *sessionCache, _ func(time.Duration)) {
+			var c *sessionCache
+			_, gen := c.get("u1", 1)
+			c.put(user("u1", 1), gen)
+			c.invalidate("u1")
+			got, _ := c.get("u1", 1)
+			assert.Nil(t, got)
+			assert.Nil(t, newSessionCache(0))
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newSessionCache(ttl)
+			now := time.Now()
+			c.now = func() time.Time { return now }
+			tt.run(t, c, func(d time.Duration) { now = now.Add(d) })
+		})
+	}
+}
+
+// TestSessionCacheConcurrent is for -race: once the last invalidate returns,
+// no earlier read can bring the entry back.
+func TestSessionCacheConcurrent(t *testing.T) {
+	c := newSessionCache(time.Minute)
+	var wg sync.WaitGroup
+	for i := range 16 {
+		wg.Go(func() {
+			for range 200 {
+				u, gen := c.get("u1", 1)
+				if u == nil {
+					c.put(&model.User{ID: "u1", SessionVersion: 1}, gen)
+				}
+				if i%4 == 0 {
+					c.invalidate("u1")
+				}
+			}
+		})
+	}
+	wg.Wait()
+	c.invalidate("u1")
+	got, _ := c.get("u1", 1)
+	assert.Nil(t, got)
+}
+
 func TestNewAuthService(t *testing.T) {
 	var issuer string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -470,7 +644,14 @@ func TestNewAuthService(t *testing.T) {
 	}
 	s, err := NewAuthService(t.Context(), cfg, nil, nil)
 	require.NoError(t, err)
+	assert.Nil(t, s.sessions, "auth.sessionCacheTTL 0 turns the cache off")
 	assert.True(t, s.isAdminEmail("root@acme.com"), "admin emails are case-insensitive")
+
+	cfg.Auth.SessionCacheTTL = 5 * time.Second
+	s, err = NewAuthService(t.Context(), cfg, nil, nil)
+	require.NoError(t, err)
+	require.NotNil(t, s.sessions)
+	assert.Equal(t, 5*time.Second, s.sessions.ttl)
 	assert.True(t, strings.HasPrefix(s.AuthURL("st", "v", "n"), issuer+"/auth?"))
 
 	cfg.OIDC.Issuer = "http://127.0.0.1:1"

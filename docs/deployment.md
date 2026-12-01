@@ -97,6 +97,7 @@ The server validates the whole configuration at startup and reports every proble
 | `oidc.scopes` | `openid,profile,email` | Must include `openid`. |
 | `auth.jwtSecret` | **required** | At least 32 characters; signs the session tokens. Rotating it logs everyone out. |
 | `auth.sessionMaxAge` | `24h` | |
+| `auth.sessionCacheTTL` | `5s` | How long each server reuses a user row to authenticate requests, `0` (read it on every request) or `1s` to `1m`. See [Sessions and cookies](#sessions-and-cookies). |
 | `auth.cookieSecure` | `true` | Only turn off for local http development. |
 | `auth.cookieDomain` | (none) | See [Sessions and cookies](#sessions-and-cookies). |
 | `auth.adminEmails` | (none) | Super admins, matched case-insensitively on the verified login email. |
@@ -157,8 +158,16 @@ Terminate TLS at the proxy and forward to the server over http.
 
 Login goes through `GET /auth/login` and `GET /auth/callback`. The session is a signed token
 in an `HttpOnly` cookie, valid for `auth.sessionMaxAge`. Logging out ends every session of
-that user, including copies of the token. Privileges and email are re-read from the database
-on every request, so a demotion or a deleted user takes effect immediately.
+that user, including copies of the token. Privileges and email come from the user's
+database row, not the token, so a demotion or a deleted user applies to live sessions.
+
+To spare the database one read per request, each server reuses that row for
+`auth.sessionCacheTTL` (default `5s`). A logout or login applies at once on the server that
+handled it. Other replicas, and changes made directly in the database, apply within
+`auth.sessionCacheTTL`. While the database is unreachable, a session read within that window
+keeps working; after it, requests fail with 500. `auth.sessionCacheTTL=0` reads the row on
+every request: with a single replica that only costs database reads, with several it makes a
+logout apply on every replica at once.
 
 Cookie names depend on the deployment:
 

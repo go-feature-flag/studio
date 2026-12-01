@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -25,6 +27,7 @@ type AuthService struct {
 	provider    *oidc.Provider
 	verifier    *oidc.IDTokenVerifier
 	adminEmails map[string]struct{}
+	sessions    *sessionCache
 }
 
 func NewAuthService(
@@ -48,6 +51,7 @@ func NewAuthService(
 	}
 	return &AuthService{
 		cfg: cfg, users: users, companies: companies, oauth: o, provider: provider, verifier: v, adminEmails: adm,
+		sessions: newSessionCache(cfg.Auth.SessionCacheTTL),
 	}, nil
 }
 
@@ -70,8 +74,8 @@ type Claims struct {
 	Email  string `json:"email"`
 	Name   string `json:"name"`
 	// IsSuperAdmin is never read from the token: Authenticate derives it from
-	// the current DB row and adminEmails config on every request, so a
-	// demotion takes effect immediately instead of when the session expires.
+	// the user row (cached for at most auth.sessionCacheTTL) and adminEmails
+	// config, so a demotion applies within seconds, not when the session expires.
 	IsSuperAdmin bool `json:"-"`
 	// SessionVersion must match the user's: logout bumps it, revoking every
 	// session issued before, copied tokens included.
@@ -96,22 +100,28 @@ func rejected(reason string) error { return fmt.Errorf("%w: %s", ErrLoginRejecte
 var ErrUnauthenticated = errors.New("unauthenticated")
 
 // Authenticate validates a session token and resolves the caller from the
-// current user row: identity and privileges, so a demotion or an email change
-// applies to live sessions. A deleted user is rejected.
+// user row: identity and privileges, so a demotion or an email change applies
+// to live sessions. A deleted user is rejected. The row may come from the
+// session cache, so a change made outside this process (another replica, SQL)
+// applies within auth.sessionCacheTTL.
 func (s *AuthService) Authenticate(ctx context.Context, token string) (*Claims, error) {
 	c, err := s.ParseJWT(token)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnauthenticated, err)
 	}
-	u, err := s.users.GetByID(ctx, c.UserID)
-	if errors.Is(err, repository.ErrNotFound) {
-		return nil, fmt.Errorf("%w: user not found", ErrUnauthenticated)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if c.SessionVersion != u.SessionVersion {
-		return nil, fmt.Errorf("%w: session revoked", ErrUnauthenticated)
+	u, gen := s.sessions.get(c.UserID, c.SessionVersion)
+	if u == nil {
+		u, err = s.users.GetByID(ctx, c.UserID)
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, fmt.Errorf("%w: user not found", ErrUnauthenticated)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if c.SessionVersion != u.SessionVersion {
+			return nil, fmt.Errorf("%w: session revoked", ErrUnauthenticated)
+		}
+		s.sessions.put(u, gen)
 	}
 	c.Email, c.Name = u.Email, u.Name
 	c.IsSuperAdmin = u.IsSuperAdmin && s.isAdminEmail(u.Email)
@@ -122,7 +132,10 @@ func (s *AuthService) Authenticate(ctx context.Context, token string) (*Claims, 
 // already revoked token has nothing left to revoke.
 func (s *AuthService) Logout(ctx context.Context, token string) error {
 	if c, err := s.ParseJWT(token); err == nil {
-		return s.users.RevokeSessions(ctx, c.UserID, c.SessionVersion)
+		err = s.users.RevokeSessions(ctx, c.UserID, c.SessionVersion)
+		// Even on error: the UPDATE may have committed before the failure.
+		s.sessions.invalidate(c.UserID)
+		return err
 	}
 	return nil
 }
@@ -186,6 +199,9 @@ func (s *AuthService) Exchange(ctx context.Context, code, verifier, nonce string
 	if err != nil {
 		return nil, "", err
 	}
+	// The login may have changed the email or revoked super admin, and the
+	// session version doesn't change, so a cached row would hide that.
+	s.sessions.invalidate(u.ID)
 
 	if u.CompanyID == nil && s.companies != nil {
 		// Failing the login beats issuing a session without the company: the
@@ -266,4 +282,79 @@ func (s *AuthService) ParseJWT(token string) (*Claims, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+// sessionCache keeps the user row behind live sessions for ttl, so the burst of
+// requests a page fires costs one user read, and a database blip doesn't fail
+// sessions read within ttl. This process invalidates it on logout and login;
+// other replicas and direct SQL changes apply once the entry expires. A nil
+// cache (ttl 0) is off.
+type sessionCache struct {
+	ttl time.Duration
+	now func() time.Time
+
+	mu sync.Mutex
+	// gen counts invalidations: a lookup that read the database before one
+	// must not store its now stale row after it.
+	gen       uint64
+	nextSweep time.Time
+	entries   map[string]sessionEntry // by user id, only the current session version
+}
+
+type sessionEntry struct {
+	user    model.User
+	expires time.Time
+}
+
+func newSessionCache(ttl time.Duration) *sessionCache {
+	if ttl <= 0 {
+		return nil
+	}
+	return &sessionCache{ttl: ttl, now: time.Now, entries: map[string]sessionEntry{}}
+}
+
+// get returns the cached row for a session at version, or nil, and the
+// generation to pass to put after reading the row from the database.
+func (c *sessionCache) get(userID string, version int) (*model.User, uint64) {
+	if c == nil {
+		return nil, 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.entries[userID]
+	if !ok || e.user.SessionVersion != version || !c.now().Before(e.expires) {
+		return nil, c.gen
+	}
+	u := e.user
+	return &u, c.gen
+}
+
+// put stores u unless an invalidation happened since get returned gen. It drops
+// expired entries at most once per ttl, so the map only holds users seen within
+// the last two ttls.
+func (c *sessionCache) put(u *model.User, gen uint64) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if gen != c.gen {
+		return
+	}
+	now := c.now()
+	if !now.Before(c.nextSweep) {
+		maps.DeleteFunc(c.entries, func(_ string, e sessionEntry) bool { return !now.Before(e.expires) })
+		c.nextSweep = now.Add(c.ttl)
+	}
+	c.entries[u.ID] = sessionEntry{user: *u, expires: now.Add(c.ttl)}
+}
+
+func (c *sessionCache) invalidate(userID string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.entries, userID)
+	c.gen++
 }
