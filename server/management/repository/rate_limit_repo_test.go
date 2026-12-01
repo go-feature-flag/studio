@@ -14,43 +14,60 @@ import (
 )
 
 // A fresh key gets burst tokens; once spent, the bucket refills at rate per
-// second (elapsed time is simulated by moving updated_at back), up to burst.
+// second, up to burst. Elapsed time is simulated by moving updated_at back,
+// and the rates are low enough that the test's own run time refills nothing.
 func TestRateLimitRepoTake(t *testing.T) {
+	const slow = 0.001 // tokens per second
 	tests := []struct {
 		name     string
-		rate     float64
 		burst    int
 		backdate time.Duration
 		want     []bool
+		wantLeft []float64
 	}{
-		{name: "empty bucket denies", rate: 5, burst: 5, want: []bool{false}},
-		{name: "refills at rate", rate: 2, burst: 5, backdate: time.Second, want: []bool{true, true, false}},
-		{name: "refill is capped at burst", rate: 1, burst: 2, backdate: time.Hour, want: []bool{true, true, false}},
-		{name: "a partial token is not a token", rate: 1, burst: 1, backdate: 500 * time.Millisecond, want: []bool{false}},
+		{name: "empty bucket denies", burst: 5, want: []bool{false}, wantLeft: []float64{0}},
+		{
+			name: "refills at rate", burst: 5, backdate: 2000 * time.Second,
+			want: []bool{true, true, false}, wantLeft: []float64{1, 0, 0},
+		},
+		{
+			name: "refill is capped at burst", burst: 2, backdate: 1000 * time.Hour,
+			want: []bool{true, true, false}, wantLeft: []float64{1, 0, 0},
+		},
+		{
+			name: "a partial token is not a token", burst: 1, backdate: 500 * time.Second,
+			want: []bool{false}, wantLeft: []float64{0},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			db := testutil.StartPostgres(t)
 			repo := repository.NewRateLimitRepo(db)
 			ctx := t.Context()
-			take := func(key string) bool {
-				ok, err := repo.Take(ctx, key, tt.rate, tt.burst)
+			take := func(key string) (float64, bool) {
+				left, ok, err := repo.Take(ctx, key, slow, tt.burst)
 				require.NoError(t, err)
-				return ok
+				return left, ok
 			}
 			for i := range tt.burst {
-				require.True(t, take("k"), "token %d of a fresh bucket", i+1)
+				left, ok := take("k")
+				require.True(t, ok, "token %d of a fresh bucket", i+1)
+				require.InDelta(t, float64(tt.burst-1-i), left, 0.01)
 			}
-			assert.True(t, take("other"), "another key has its own bucket")
+			_, ok := take("other")
+			assert.True(t, ok, "another key has its own bucket")
 			_, err := db.Pool.Exec(ctx, `UPDATE rate_limits SET updated_at = updated_at - $1 * interval '1 second'
 				WHERE key = 'k'`, tt.backdate.Seconds())
 			require.NoError(t, err)
 
 			got := make([]bool, len(tt.want))
+			gotLeft := make([]float64, len(tt.want))
 			for i := range got {
-				got[i] = take("k")
+				left, ok := take("k")
+				got[i], gotLeft[i] = ok, float64(int(left))
 			}
 			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.wantLeft, gotLeft, "whole tokens left")
 		})
 	}
 }
@@ -66,7 +83,7 @@ func TestRateLimitRepoTakeConcurrentReplicas(t *testing.T) {
 	for i := range requests {
 		wg.Go(func() {
 			// A rate this low refills nothing during the test.
-			ok, err := replicas[i%len(replicas)].Take(t.Context(), "login:198.51.100.1", 0.0001, burst)
+			_, ok, err := replicas[i%len(replicas)].Take(t.Context(), "login:198.51.100.1", 0.0001, burst)
 			assert.NoError(t, err)
 			if ok {
 				allowed.Add(1)
@@ -86,7 +103,7 @@ func TestRateLimitRepoDeletesIdleBuckets(t *testing.T) {
 		('idle', 0, now() - interval '2 minutes'), ('recent', 0, now() - interval '30 seconds')`)
 	require.NoError(t, err)
 
-	_, err = repository.NewRateLimitRepo(db).Take(ctx, "new", 5, 5)
+	_, _, err = repository.NewRateLimitRepo(db).Take(ctx, "new", 5, 5)
 	require.NoError(t, err)
 
 	rows, err := db.Pool.Query(ctx, `SELECT key FROM rate_limits ORDER BY key`)

@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -215,12 +216,19 @@ func rateLimit(scope string, perSec float64, id emw.Extractor, shared *repositor
 	})
 }
 
+// sharedRateLimitTimeout bounds the shared check. The upsert touches one row
+// by primary key and takes about a millisecond on a healthy database; past a
+// quarter second the database is hung or out of connections, and waiting
+// longer would only hold logins (up to the 30s request timeout) to learn that.
+const sharedRateLimitTimeout = 250 * time.Millisecond
+
 // sharedRateLimitStore applies the limit across replicas. The in-memory
 // bucket in front denies a single replica's flood without a database write
-// per request, and is what still holds if the database errors: the request
-// then goes through (fail open) at the per-replica limit, the pre-Postgres
-// behavior. Failing closed would turn a database outage into 429s on every
-// login, blaming the user for an outage.
+// per request, and is what still holds if the database errors or doesn't
+// answer within sharedRateLimitTimeout: the request then goes through (fail
+// open) at the per-replica limit, the pre-Postgres behavior. Failing closed
+// would turn a database outage into 429s on every login, blaming the user
+// for an outage.
 type sharedRateLimitStore struct {
 	local  *emw.RateLimiterMemoryStore
 	shared *repository.RateLimitRepo
@@ -235,15 +243,27 @@ func (s *sharedRateLimitStore) Allow(identifier string) (bool, error) {
 	return s.local.Allow(identifier)
 }
 
+// AllowContext sets the same X-RateLimit-* and Retry-After headers as echo's
+// memory store: the local bucket's first, replaced by the shared bucket's
+// once it answers.
 func (s *sharedRateLimitStore) AllowContext(c *echo.Context, identifier string) (bool, error) {
-	if ok, _ := s.local.Allow(identifier); !ok {
+	if ok, _ := s.local.AllowContext(c, identifier); !ok {
 		return false, nil
 	}
-	ok, err := s.shared.Take(c.Request().Context(), s.scope+":"+identifier, s.rate, s.burst)
+	ctx, cancel := context.WithTimeout(c.Request().Context(), sharedRateLimitTimeout)
+	defer cancel()
+	left, ok, err := s.shared.Take(ctx, s.scope+":"+identifier, s.rate, s.burst)
 	if err != nil {
 		c.Logger().Warn("shared rate limit unavailable, applying this replica's limit only",
 			"scope", s.scope, "error", err)
 		return true, nil
+	}
+	h := c.Response().Header()
+	h.Set(emw.HeaderXRateLimitRemaining, strconv.Itoa(max(int(left), 0)))
+	if !ok {
+		// A denied bucket holds under one token, so the next is at most
+		// 1/rate away: exactly 1s rounded up for any rate of 1/s or more.
+		h.Set(echo.HeaderRetryAfter, strconv.Itoa(int(math.Ceil(1/s.rate))))
 	}
 	return ok, nil
 }

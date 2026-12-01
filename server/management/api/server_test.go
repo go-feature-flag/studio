@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gofeatureflag/flag-management-system/server/management/api"
 	"github.com/gofeatureflag/flag-management-system/server/management/api/middleware"
@@ -18,6 +20,7 @@ import (
 	"github.com/gofeatureflag/flag-management-system/server/management/repository"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
+	emw "github.com/labstack/echo/v5/middleware"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -278,41 +281,114 @@ func TestSwaggerOffByDefaultAndRequiresSession(t *testing.T) {
 // through Postgres. Requests alternate between the replicas.
 func TestLoginIsRateLimited(t *testing.T) {
 	tests := []struct {
-		name     string
-		replicas func(t *testing.T) []*echo.Echo
+		name string
+		// replicas returns the servers and a func that stops the shared bucket
+		// refilling, so a slow run can't earn the probe a token (nil: no
+		// shared bucket).
+		replicas func(t *testing.T) ([]*echo.Echo, func())
 	}{
-		{"one replica, in memory", func(*testing.T) []*echo.Echo {
-			return []*echo.Echo{platformServer(config.Config{})}
+		{"one replica, in memory", func(*testing.T) ([]*echo.Echo, func()) {
+			return []*echo.Echo{platformServer(config.Config{})}, nil
 		}},
-		{"replicas share the bucket in Postgres", func(t *testing.T) []*echo.Echo {
-			s := api.Services{RateLimits: repository.NewRateLimitRepo(testutil.StartPostgres(t))}
-			return []*echo.Echo{platformServerWith(config.Config{}, s), platformServerWith(config.Config{}, s)}
+		{"replicas share the bucket in Postgres", func(t *testing.T) ([]*echo.Echo, func()) {
+			db := testutil.StartPostgres(t)
+			s := api.Services{RateLimits: repository.NewRateLimitRepo(db)}
+			freeze := func() {
+				_, err := db.Pool.Exec(t.Context(), `UPDATE rate_limits SET updated_at = now() + interval '1 hour'`)
+				require.NoError(t, err)
+			}
+			return []*echo.Echo{platformServerWith(config.Config{}, s), platformServerWith(config.Config{}, s)}, freeze
 		}},
-		{"database down: fails open to the replica's own limit", func(t *testing.T) []*echo.Echo {
-			pool, err := pgxpool.New(t.Context(), "postgres://u:p@127.0.0.1:1/db?connect_timeout=1")
-			require.NoError(t, err)
-			t.Cleanup(pool.Close)
-			s := api.Services{RateLimits: repository.NewRateLimitRepo(&repository.DB{Pool: pool})}
-			return []*echo.Echo{platformServerWith(config.Config{}, s)}
+		{"database down: fails open to the replica's own limit", func(t *testing.T) ([]*echo.Echo, func()) {
+			store, _ := rateLimitsOn(t, "postgres://u:p@127.0.0.1:1/db?connect_timeout=1", 4)
+			s := api.Services{RateLimits: store}
+			return []*echo.Echo{platformServerWith(config.Config{}, s)}, nil
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			replicas := tt.replicas(t)
+			replicas, freeze := tt.replicas(t)
 			for i := range 5 {
 				rec := platformServe(replicas[i%len(replicas)], httptest.NewRequest(http.MethodGet, "/auth/callback", nil))
 				assert.NotEqual(t, http.StatusTooManyRequests, rec.Code, "request %d", i+1)
+				assert.Equal(t, "5", rec.Header().Get(emw.HeaderXRateLimitLimit))
+				assert.NotEmpty(t, rec.Header().Get(emw.HeaderXRateLimitRemaining))
 			}
+			if freeze != nil {
+				freeze()
+			}
+			// With two replicas each local bucket still has tokens: the 429 and
+			// its headers come from the shared one.
 			for _, e := range replicas {
 				rec := platformServe(e, httptest.NewRequest(http.MethodGet, "/auth/login", nil))
 				assert.Equal(t, http.StatusTooManyRequests, rec.Code)
 				assert.Contains(t, rec.Body.String(), "too many requests")
+				assert.Equal(t, "0", rec.Header().Get(emw.HeaderXRateLimitRemaining))
+				assert.Equal(t, "1", rec.Header().Get(echo.HeaderRetryAfter))
 			}
 
 			// Another client is not affected.
 			req := httptest.NewRequest(http.MethodGet, "/auth/callback", nil)
 			req.RemoteAddr = "198.51.100.7:1234"
 			assert.NotEqual(t, http.StatusTooManyRequests, platformServe(replicas[0], req).Code)
+		})
+	}
+}
+
+// rateLimitsOn is a shared store on its own pool of maxConns to url.
+func rateLimitsOn(t *testing.T, url string, maxConns int32) (*repository.RateLimitRepo, *pgxpool.Pool) {
+	t.Helper()
+	cfg, err := pgxpool.ParseConfig(url)
+	require.NoError(t, err)
+	cfg.MaxConns = maxConns
+	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	return repository.NewRateLimitRepo(&repository.DB{Pool: pool}), pool
+}
+
+// A database that hangs must not hold a login for the 30s request timeout:
+// the shared check gives up quickly and the replica's own limit applies.
+// Not a TestLoginIsRateLimited case: each request there waits out the
+// deadline, long enough for the in-memory bucket to refill before the probe.
+func TestSharedRateLimitFailsOpenQuickly(t *testing.T) {
+	tests := []struct {
+		name  string
+		store func(t *testing.T) *repository.RateLimitRepo
+	}{
+		{"server accepts the connection and never answers", func(t *testing.T) *repository.RateLimitRepo {
+			l, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = l.Close() })
+			go func() {
+				for {
+					conn, err := l.Accept()
+					if err != nil {
+						return
+					}
+					t.Cleanup(func() { _ = conn.Close() })
+				}
+			}()
+			store, _ := rateLimitsOn(t, "postgres://u:p@"+l.Addr().String()+"/db?sslmode=disable", 4)
+			return store
+		}},
+		{"connection pool exhausted", func(t *testing.T) *repository.RateLimitRepo {
+			url := testutil.StartPostgres(t).Pool.Config().ConnString()
+			store, pool := rateLimitsOn(t, url, 1)
+			conn, err := pool.Acquire(t.Context())
+			require.NoError(t, err)
+			t.Cleanup(conn.Release)
+			return store
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := platformServerWith(config.Config{}, api.Services{RateLimits: tt.store(t)})
+			start := time.Now()
+			rec := platformServe(e, httptest.NewRequest(http.MethodGet, "/auth/login", nil))
+			assert.NotEqual(t, http.StatusTooManyRequests, rec.Code)
+			assert.Less(t, time.Since(start), 2*time.Second)
+			assert.Equal(t, "4", rec.Header().Get(emw.HeaderXRateLimitRemaining), "the replica's own bucket")
 		})
 	}
 }

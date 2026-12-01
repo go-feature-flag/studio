@@ -128,8 +128,8 @@ stays `/`.
 
 API replicas share the rate limits (login: 5 requests/s per client IP; flag evaluation:
 20 requests/s per user) through the `rate_limits` table in Postgres, so the limits hold for
-the deployment, not per replica, and survive restarts. If the database can't be reached, each
-replica falls back to applying the limit on its own.
+the deployment, not per replica, and survive restarts. If the database fails or doesn't answer
+within 250 ms, each replica falls back to applying the limit on its own.
 
 ## Database migrations
 
