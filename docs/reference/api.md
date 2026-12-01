@@ -31,8 +31,9 @@ the company's relay proxy secret as `Authorization: Bearer <secret>` and answer 
 without it. Their bodies are the relay proxy files themselves, without the envelope below
 (see the [deployment guide](../deployment.md#connecting-relay-proxies)).
 
-Login and callback are rate limited to 5 requests per second per client IP (**429**). No auth
-response is cacheable.
+Login and callback are rate limited to 5 requests per second per client IP, and flag
+evaluation (`POST /flags/{id}/evaluate`) to 20 per second per user (**429**). The limits hold
+across all API replicas. No auth response is cacheable.
 
 ## Browser requests
 
