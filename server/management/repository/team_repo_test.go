@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gofeatureflag/flag-management-system/server/management/internal/testutil"
@@ -135,13 +136,16 @@ func TestTeamRepoMembers(t *testing.T) {
 	role, _ = repo.GetRole(ctx, team.ID, user.ID)
 	assert.Equal(t, model.RoleAdmin, role)
 
-	// The only admin can't be demoted or removed.
-	_, _, err = repo.SetMember(ctx, team.ID, user.ID, model.RoleEditor)
-	assert.ErrorIs(t, err, repository.ErrLastTeamAdmin)
-	_, err = repo.UpdateMemberRole(ctx, team.ID, user.ID, model.RoleEditor)
-	assert.ErrorIs(t, err, repository.ErrLastTeamAdmin)
-	_, err = repo.RemoveMember(ctx, team.ID, user.ID)
-	assert.ErrorIs(t, err, repository.ErrLastTeamAdmin)
+	// The only admin can't be demoted or removed, whatever the case of the id
+	// (the API accepts uppercase UUIDs, which Postgres matches).
+	for _, id := range []string{user.ID, strings.ToUpper(user.ID)} {
+		_, _, err = repo.SetMember(ctx, team.ID, id, model.RoleEditor)
+		assert.ErrorIs(t, err, repository.ErrLastTeamAdmin, id)
+		_, err = repo.UpdateMemberRole(ctx, team.ID, id, model.RoleEditor)
+		assert.ErrorIs(t, err, repository.ErrLastTeamAdmin, id)
+		_, err = repo.RemoveMember(ctx, team.ID, id)
+		assert.ErrorIs(t, err, repository.ErrLastTeamAdmin, id)
+	}
 
 	stranger := testutil.SeedUser(t, db, "s@acme.com", "S", false)
 	_, err = repo.UpdateMemberRole(ctx, team.ID, stranger.ID, model.RoleAdmin)

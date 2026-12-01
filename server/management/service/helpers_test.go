@@ -77,16 +77,18 @@ func holdLock(t *testing.T, db *repository.DB, q string, args ...any) (release f
 // returns op's error.
 func start(t *testing.T, db *repository.DB, op func() error) (wait func() error) {
 	t.Helper()
-	waiting := func() int {
-		var n int
-		_ = db.Pool.QueryRow(context.Background(),
-			`SELECT COUNT(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'`).Scan(&n)
-		return n
-	}
-	before := waiting()
+	before := lockWaiters(db)
 	done := make(chan error, 1)
 	go func() { done <- op() }()
-	require.Eventually(t, func() bool { return len(done) > 0 || waiting() > before },
+	require.Eventually(t, func() bool { return len(done) > 0 || lockWaiters(db) > before },
 		10*time.Second, 5*time.Millisecond, "op neither finished nor waited on a lock")
 	return func() error { return <-done }
+}
+
+// lockWaiters counts the connections waiting on a lock.
+func lockWaiters(db *repository.DB) int {
+	var n int
+	_ = db.Pool.QueryRow(context.Background(),
+		`SELECT COUNT(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'`).Scan(&n)
+	return n
 }

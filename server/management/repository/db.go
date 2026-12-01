@@ -105,23 +105,27 @@ func (d *DB) execOne(ctx context.Context, q string, args ...any) error {
 }
 
 // adminGuard serializes the membership writes of a company or team: lock
-// locks its row, admins returns its admin ids, and err is returned when a
-// demotion or removal targets the only one.
+// locks its row, lastAdmin tells whether user $2 is its only admin, and err is
+// returned when a demotion or removal targets them. lastAdmin compares the
+// ids in SQL: the API accepts uppercase UUIDs, which Postgres matches but a Go
+// string comparison would not.
 type adminGuard struct {
-	lock, admins string
-	err          error
+	lock, lastAdmin string
+	err             error
 }
 
 var (
 	companyAdmins = adminGuard{
-		lock:   `SELECT 1 FROM companies WHERE id = $1 FOR NO KEY UPDATE`,
-		admins: `SELECT id FROM users WHERE company_id = $1 AND company_role = 'admin'`,
-		err:    ErrLastCompanyAdmin,
+		lock: `SELECT 1 FROM companies WHERE id = $1 FOR NO KEY UPDATE`,
+		lastAdmin: `SELECT COALESCE(COUNT(*) = 1 AND BOOL_OR(id = $2), false)
+			FROM users WHERE company_id = $1 AND company_role = 'admin'`,
+		err: ErrLastCompanyAdmin,
 	}
 	teamAdmins = adminGuard{
-		lock:   `SELECT 1 FROM teams WHERE id = $1 FOR NO KEY UPDATE`,
-		admins: `SELECT user_id FROM team_members WHERE team_id = $1 AND role = 'admin'`,
-		err:    ErrLastTeamAdmin,
+		lock: `SELECT 1 FROM teams WHERE id = $1 FOR NO KEY UPDATE`,
+		lastAdmin: `SELECT COALESCE(COUNT(*) = 1 AND BOOL_OR(user_id = $2), false)
+			FROM team_members WHERE team_id = $1 AND role = 'admin'`,
+		err: ErrLastTeamAdmin,
 	}
 )
 
@@ -142,12 +146,11 @@ func (g adminGuard) write(
 			return err
 		}
 		if demote {
-			rows, _ := tx.Query(ctx, g.admins, scopeID)
-			admins, err := pgx.CollectRows(rows, pgx.RowTo[string])
-			if err != nil {
+			var last bool
+			if err := tx.QueryRow(ctx, g.lastAdmin, scopeID, userID).Scan(&last); err != nil {
 				return err
 			}
-			if len(admins) == 1 && admins[0] == userID {
+			if last {
 				return g.err
 			}
 		}
