@@ -18,6 +18,10 @@ var (
 	// instead: having none is a normal state there.
 	ErrNotFound           = errors.New("not found")
 	ErrConflictOrNotFound = errors.New("conflict or not found")
+	// ErrLastCompanyAdmin and ErrLastTeamAdmin refuse demoting or removing the
+	// only admin, so a company or team always keeps someone able to manage it.
+	ErrLastCompanyAdmin = errors.New("company must keep at least one admin")
+	ErrLastTeamAdmin    = errors.New("team must keep at least one admin")
 )
 
 type DB struct {
@@ -98,6 +102,49 @@ func (d *DB) execOne(ctx context.Context, q string, args ...any) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// adminGuard is the last-admin check of a company or team: query returns the
+// ids of its admins, locked, and err is returned when the user is the only one.
+type adminGuard struct {
+	query string
+	err   error
+}
+
+var (
+	companyAdmins = adminGuard{
+		query: `SELECT id FROM users WHERE company_id = $1 AND company_role = 'admin' ORDER BY id FOR UPDATE`,
+		err:   ErrLastCompanyAdmin,
+	}
+	teamAdmins = adminGuard{
+		query: `SELECT user_id FROM team_members WHERE team_id = $1 AND role = 'admin' ORDER BY user_id FOR UPDATE`,
+		err:   ErrLastTeamAdmin,
+	}
+)
+
+// write runs fn in a transaction, after checking that userID is not the only
+// admin of scopeID when demote is set. Locking the admin rows makes a
+// concurrent demotion or removal wait for this transaction, then re-check the
+// rows it changed (READ COMMITTED skips those no longer admin), so two admins
+// can't demote each other and leave none. A conditional UPDATE alone would
+// still race. ORDER BY takes the locks in the same order everywhere, so two
+// guards can't deadlock.
+func (g adminGuard) write(
+	ctx context.Context, db *DB, demote bool, scopeID, userID string, fn func(pgx.Tx) error,
+) error {
+	return pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
+		if demote {
+			rows, _ := tx.Query(ctx, g.query, scopeID)
+			admins, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				return err
+			}
+			if len(admins) == 1 && admins[0] == userID {
+				return g.err
+			}
+		}
+		return fn(tx)
+	})
 }
 
 // isNoRows reports a query that matched nothing. A malformed id (pg 22P02) is

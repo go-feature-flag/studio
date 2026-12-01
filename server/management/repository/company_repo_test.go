@@ -120,6 +120,15 @@ func TestCompanyRepoMembership(t *testing.T) {
 		acmeTeam, betaTeam, user.ID)
 	require.NoError(t, err)
 
+	// The only admin can't be demoted or removed.
+	_, _, err = repo.SetMember(ctx, company.ID, user.ID, model.CompanyRoleMember)
+	assert.ErrorIs(t, err, repository.ErrLastCompanyAdmin)
+	_, _, err = repo.UpdateMemberRole(ctx, company.ID, user.ID, model.CompanyRoleMember)
+	assert.ErrorIs(t, err, repository.ErrLastCompanyAdmin)
+	_, err = repo.RemoveMember(ctx, company.ID, user.ID)
+	assert.ErrorIs(t, err, repository.ErrLastCompanyAdmin)
+	testutil.SetCompanyMember(t, db, company.ID, stranger.ID, model.CompanyRoleAdmin)
+
 	// RemoveMember drops the company's team roles only.
 	prev, err = repo.RemoveMember(ctx, company.ID, user.ID)
 	require.NoError(t, err)

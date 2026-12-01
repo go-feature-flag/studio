@@ -1,6 +1,7 @@
 package service_test
 
 import (
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -215,6 +216,27 @@ func TestTeamServiceMembers(t *testing.T) {
 			}
 		}
 		assert.Equal(t, 1, adds)
+	})
+
+	t.Run("two admins demoting each other concurrently keep one", func(t *testing.T) {
+		team, user := seed(t)
+		other := testutil.SeedUser(t, db, "second-"+user.Email, "S", false)
+		testutil.SetCompanyMember(t, db, company.ID, other.ID, model.CompanyRoleMember)
+		// The race window is a round trip, so repeat to make a check-then-act guard lose.
+		for range 20 {
+			testutil.AddTeamMember(t, db, team.ID, user.ID, model.RoleAdmin)
+			testutil.AddTeamMember(t, db, team.ID, other.ID, model.RoleAdmin)
+			errs := make([]error, 2)
+			var wg sync.WaitGroup
+			wg.Go(func() { errs[0] = svc.UpdateMember(ctx, actor.ID, team.ID, user.ID, model.RoleEditor) })
+			wg.Go(func() { errs[1] = svc.RemoveMember(ctx, actor.ID, team.ID, other.ID) })
+			wg.Wait()
+			require.ErrorIs(t, errors.Join(errs...), service.ErrConflict)
+			var admins int
+			require.NoError(t, db.Pool.QueryRow(ctx,
+				`SELECT COUNT(*) FROM team_members WHERE team_id = $1 AND role = 'admin'`, team.ID).Scan(&admins))
+			require.Equal(t, 1, admins)
+		}
 	})
 
 	errTests := []struct {

@@ -138,11 +138,12 @@ const companyMemberCols = `id, company_id, id AS user_id, email, name, company_r
 // SetMember assigns a user to a company with the given role and returns the
 // membership plus the previous role ("" when newly added), both from the
 // write itself. Fails with ErrConflictOrNotFound if the user doesn't exist or
-// is attached to a different company (one company per user).
+// is attached to a different company (one company per user), and with
+// ErrLastCompanyAdmin if it would demote the company's only admin.
 func (r *CompanyRepo) SetMember(
 	ctx context.Context, companyID, userID string, role model.CompanyRole,
 ) (*model.CompanyMember, model.CompanyRole, error) {
-	return r.memberWrite(ctx, `
+	return r.memberWrite(ctx, role != model.CompanyRoleAdmin, companyID, userID, `
 		UPDATE users SET company_id = $1, company_role = $2, updated_at = NOW()
 		WHERE id = $3 AND (company_id IS NULL OR company_id = $1)
 		RETURNING `+companyMemberCols+`, old.company_role`,
@@ -195,10 +196,11 @@ func (r *CompanyRepo) CreateWithAdmin(
 }
 
 // UpdateMemberRole sets an existing member's role and returns the previous one.
+// Fails with ErrLastCompanyAdmin if it would demote the company's only admin.
 func (r *CompanyRepo) UpdateMemberRole(
 	ctx context.Context, companyID, userID string, role model.CompanyRole,
 ) (*model.CompanyMember, model.CompanyRole, error) {
-	return r.memberWrite(ctx, `
+	return r.memberWrite(ctx, role != model.CompanyRoleAdmin, companyID, userID, `
 		UPDATE users SET company_role = $3, updated_at = NOW()
 		WHERE company_id = $1 AND id = $2
 		RETURNING `+companyMemberCols+`, old.company_role`,
@@ -206,14 +208,16 @@ func (r *CompanyRepo) UpdateMemberRole(
 }
 
 // memberWrite runs a users write returning companyMemberCols plus the previous
-// role; zero rows → notFound.
+// role, behind the last-admin guard when demote is set; zero rows → notFound.
 func (r *CompanyRepo) memberWrite(
-	ctx context.Context, q string, notFound error, args ...any,
+	ctx context.Context, demote bool, companyID, userID, q string, notFound error, args ...any,
 ) (*model.CompanyMember, model.CompanyRole, error) {
 	var m model.CompanyMember
 	var prev *model.CompanyRole
-	err := r.db.Pool.QueryRow(ctx, q, args...).
-		Scan(&m.ID, &m.CompanyID, &m.UserID, &m.Email, &m.Name, &m.Role, &m.CreatedAt, &prev)
+	err := companyAdmins.write(ctx, r.db, demote, companyID, userID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, q, args...).
+			Scan(&m.ID, &m.CompanyID, &m.UserID, &m.Email, &m.Name, &m.Role, &m.CreatedAt, &prev)
+	})
 	if err != nil {
 		// 23503: the company doesn't exist (or is being deleted).
 		var pgErr *pgconn.PgError
@@ -230,10 +234,11 @@ func (r *CompanyRepo) memberWrite(
 
 // RemoveMember detaches the user from the company and, in the same
 // transaction, drops their explicit roles on the company's teams so a former
-// member keeps no team access. It returns the role the user had.
+// member keeps no team access. It returns the role the user had, or
+// ErrLastCompanyAdmin if the user is the company's only admin.
 func (r *CompanyRepo) RemoveMember(ctx context.Context, companyID, userID string) (model.CompanyRole, error) {
 	var prev model.CompanyRole
-	err := pgx.BeginFunc(ctx, r.db.Pool, func(tx pgx.Tx) error {
+	err := companyAdmins.write(ctx, r.db, true, companyID, userID, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx,
 			`UPDATE users SET company_id = NULL, company_role = NULL, updated_at = NOW()
 			 WHERE company_id = $1 AND id = $2 RETURNING old.company_role`, companyID, userID).Scan(&prev)

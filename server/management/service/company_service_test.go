@@ -2,7 +2,9 @@ package service_test
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gofeatureflag/flag-management-system/server/management/internal/testutil"
@@ -293,6 +295,27 @@ func TestCompanyServiceMembers(t *testing.T) {
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionDelete, model.AuditTargetCompanyMember))
 		assertLastAudit(t, db, model.AuditTargetCompanyMember, user.ID, `{"role":"admin"}`, "")
 		assert.ErrorIs(t, svc.RemoveMember(ctx, actor.ID, company.ID, user.ID), service.ErrNotFound)
+	})
+
+	t.Run("two admins demoting each other concurrently keep one", func(t *testing.T) {
+		co := testutil.SeedCompany(t, db, "Race")
+		a := testutil.SeedUser(t, db, "race-a@acme.com", "A", false)
+		b := testutil.SeedUser(t, db, "race-b@acme.com", "B", false)
+		// The race window is a round trip, so repeat to make a check-then-act guard lose.
+		for range 20 {
+			testutil.SetCompanyMember(t, db, co.ID, a.ID, model.CompanyRoleAdmin)
+			testutil.SetCompanyMember(t, db, co.ID, b.ID, model.CompanyRoleAdmin)
+			errs := make([]error, 2)
+			var wg sync.WaitGroup
+			wg.Go(func() { errs[0] = svc.UpdateMember(ctx, actor.ID, co.ID, a.ID, model.CompanyRoleMember) })
+			wg.Go(func() { errs[1] = svc.RemoveMember(ctx, actor.ID, co.ID, b.ID) })
+			wg.Wait()
+			require.ErrorIs(t, errors.Join(errs...), service.ErrConflict)
+			var admins int
+			require.NoError(t, db.Pool.QueryRow(ctx,
+				`SELECT COUNT(*) FROM users WHERE company_id = $1 AND company_role = 'admin'`, co.ID).Scan(&admins))
+			require.Equal(t, 1, admins)
+		}
 	})
 }
 

@@ -40,8 +40,11 @@ func PublicMessage(err error) string {
 	return ""
 }
 
-// nameTaken lists repository conflicts whose (static) message is safe to show.
-var nameTaken = []error{repository.ErrTeamNameTaken, repository.ErrFlagsetNameTaken, repository.ErrFlagNameTaken}
+// publicConflicts lists repository conflicts whose (static) message is safe to show.
+var publicConflicts = []error{
+	repository.ErrTeamNameTaken, repository.ErrFlagsetNameTaken, repository.ErrFlagNameTaken,
+	repository.ErrLastCompanyAdmin, repository.ErrLastTeamAdmin,
+}
 
 // writeError maps repository errors of a write to service errors. A user who
 // left the company between a check and the write (ErrConflictOrNotFound)
@@ -50,9 +53,9 @@ func writeError(err error) error {
 	if errors.Is(err, repository.ErrNotFound) || errors.Is(err, repository.ErrConflictOrNotFound) {
 		return ErrNotFound
 	}
-	for _, taken := range nameTaken {
-		if errors.Is(err, taken) {
-			return &publicError{kind: ErrConflict, msg: taken.Error(), cause: err}
+	for _, conflict := range publicConflicts {
+		if errors.Is(err, conflict) {
+			return &publicError{kind: ErrConflict, msg: conflict.Error(), cause: err}
 		}
 	}
 	return err

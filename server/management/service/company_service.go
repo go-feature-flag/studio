@@ -190,17 +190,12 @@ func (s *CompanyService) AddMember(
 	if u.CompanyID != nil && *u.CompanyID != companyID {
 		return nil, false, notFound
 	}
-	if req.Role != model.CompanyRoleAdmin {
-		if err := s.ensureNotLastAdmin(ctx, companyID, u.ID); err != nil {
-			return nil, false, err
-		}
-	}
 	m, prev, err := s.companies.SetMember(ctx, companyID, u.ID, req.Role)
 	if err != nil {
 		if errors.Is(err, repository.ErrConflictOrNotFound) {
 			return nil, false, notFound
 		}
-		return nil, false, err
+		return nil, false, writeError(err)
 	}
 	// An add records the member; a role change records the roles on both
 	// sides, the same shape as UpdateMember.
@@ -219,41 +214,11 @@ func (s *CompanyService) AddMember(
 	return m, added, nil
 }
 
-// ensureNotLastAdmin fails with ErrConflict when userID is the company's only
-// admin, so the company always keeps someone able to manage it.
-// ponytail: check-then-act, concurrent demotes/removes of different admins can
-// both pass and leave zero admins. Fix if that ever matters: one tx that locks
-// the admin rows (SELECT id FROM users WHERE company_id=$1 AND
-// company_role='admin' FOR UPDATE), counts them, then writes. A plain
-// conditional UPDATE still races under READ COMMITTED.
-func (s *CompanyService) ensureNotLastAdmin(ctx context.Context, companyID, userID string) error {
-	members, err := s.companies.ListMembers(ctx, companyID)
-	if err != nil {
-		return err
-	}
-	admins, isAdmin := 0, false
-	for _, m := range members {
-		if m.Role == model.CompanyRoleAdmin {
-			admins++
-			isAdmin = isAdmin || m.UserID == userID
-		}
-	}
-	if isAdmin && admins == 1 {
-		return newPublicError(ErrConflict, "company must keep at least one admin")
-	}
-	return nil
-}
-
 func (s *CompanyService) UpdateMember(
 	ctx context.Context, actorID, companyID, userID string, role model.CompanyRole,
 ) error {
 	if !role.IsValid() {
 		return model.ValidationErrors{errInvalidRole}
-	}
-	if role != model.CompanyRoleAdmin {
-		if err := s.ensureNotLastAdmin(ctx, companyID, userID); err != nil {
-			return err
-		}
 	}
 	_, prev, err := s.companies.UpdateMemberRole(ctx, companyID, userID, role)
 	if err != nil {
@@ -278,9 +243,6 @@ var ErrMonoRemoveMember = newPublicError(ErrConflict,
 func (s *CompanyService) RemoveMember(ctx context.Context, actorID, companyID, userID string) error {
 	if s.mono {
 		return ErrMonoRemoveMember
-	}
-	if err := s.ensureNotLastAdmin(ctx, companyID, userID); err != nil {
-		return err
 	}
 	prev, err := s.companies.RemoveMember(ctx, companyID, userID)
 	if err != nil {
