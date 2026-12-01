@@ -180,11 +180,12 @@ describe("NotifiersTab saving", () => {
     { name: "the list refetching after a save", setup: () => (h.isFetching = true) },
   ];
   for (const tt of busy) {
-    it(`the switches and remove buttons wait for ${tt.name}`, () => {
+    it(`the switches, edit and remove buttons wait for ${tt.name}`, () => {
       h.notifiers = [slack];
       tt.setup();
       render(<NotifiersTab flagsetId="fs-1" canManage />);
       expect(screen.getByRole("button", { name: T("remove") })).toBeDisabled();
+      expect(screen.getByRole("button", { name: T("edit") })).toBeDisabled();
       expect(screen.getByRole("switch")).toBeDisabled();
     });
   }
@@ -325,6 +326,22 @@ describe("notifier dialog edit", () => {
     await u.click(within(dialog).getByRole("button", { name: T("fields.headers.remove") }));
     await u.click(within(dialog).getByRole("button", { name: T("save") }));
     expect(saved()).toEqual([slack, { name: "Audit", kind: "webhook", enabled: false, endpointUrl: "https://audit.example/goff", secret: "s3cret" }]);
+  });
+
+  it("closes the editor when a refetch drops its row", async () => {
+    h.notifiers = [slack, hook];
+    const u = user();
+    const { rerender } = render(<NotifiersTab flagsetId="fs-1" canManage />);
+    await u.click(screen.getAllByRole("button", { name: T("edit") })[1]);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    // Removed meanwhile, here or by another admin.
+    h.notifiers = [slack];
+    rerender(<NotifiersTab flagsetId="fs-1" canManage />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Back to two rows: the closed editor doesn't reopen on another one.
+    h.notifiers = [slack, hook];
+    rerender(<NotifiersTab flagsetId="fs-1" canManage />);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("removes only once confirmed", async () => {

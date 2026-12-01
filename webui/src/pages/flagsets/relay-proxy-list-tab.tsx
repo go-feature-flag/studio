@@ -4,7 +4,7 @@
 // and edited or removed through a dialog. Every change saves the whole list
 // (PUT /flagsets/:id/<resource>), whichever block it comes from.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { useCustom, useCustomMutation, useTranslate } from "@refinedev/core";
 import { toast } from "sonner";
@@ -93,6 +93,13 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
   // The row whose remove button was clicked; its name stays shown while the
   // confirmation closes.
   const [removing, setRemoving] = useState<{ index: number; name: string } | null>(null);
+  // A refetch can drop the edited row (removed here or by another admin): its
+  // editor closes rather than read a missing row, or later open on another one.
+  const edited = dialog?.index != null ? items[dialog.index] : undefined;
+  const rowGone = dialog?.index != null && !edited;
+  useEffect(() => {
+    if (rowGone) setDialog(null);
+  }, [rowGone]);
 
   const save = (next: T[]) =>
     mutate(
@@ -241,6 +248,7 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
                             size="icon"
                             className="size-8 text-muted-foreground"
                             aria-label={t("edit", { name: n.name })}
+                            disabled={busy}
                             onClick={() => setDialog({ index: i })}
                           >
                             <PencilIcon />
@@ -276,10 +284,10 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
         onConfirm={() => removing && save(items.filter((_, j) => j !== removing.index))}
       />
 
-      {dialog && (
+      {dialog && !rowGone && (
         <KindDialog<T>
           resource={resource}
-          def={kinds[dialog.index === null ? dialog.kind : items[dialog.index].kind]}
+          def={kinds[dialog.index === null ? dialog.kind : edited!.kind]}
           isNew={dialog.index === null}
           initial={
             dialog.index === null
@@ -289,7 +297,7 @@ export function RelayProxyListTab<T extends Item<K>, K extends string>({
                   enabled: true,
                   ...blocks[dialog.block].defaults,
                 } as T)
-              : items[dialog.index]
+              : edited!
           }
           saving={busy}
           onClose={() => setDialog(null)}
