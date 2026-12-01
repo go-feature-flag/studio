@@ -3,7 +3,6 @@ package model
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -289,6 +288,10 @@ func FuzzBuildTeamDashboard(f *testing.F) {
 	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"progressiveRollout":{`+
 		`"initial":{"variation":"on","date":"2026-03-01T00:00:00Z"},"end":{"variation":"on","percentage":80,"date":"2026-04-01T00:00:00Z"}}}}`,
 		false, false)
+	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},`+
+		`"ScheduledROLLOUT":[{"date":"2026-04-01T00:00:00Z","disable":false}]}`, true, false)
+	f.Add(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},`+
+		`"\u0073cheduledRollout":[{"date":"2026-04-01T00:00:00Z","disable":false}]}`, true, false)
 	f.Add(`null`, false, true)
 	f.Add(``, false, false)
 	now := time.Now()
@@ -303,7 +306,10 @@ func FuzzBuildTeamDashboard(f *testing.F) {
 		assert.LessOrEqual(t, d.StaleCount, 2)
 		assert.LessOrEqual(t, d.RolloutCount, 2)
 		assert.Equal(t, max(d.StaleCount, d.UnownedCount), d.AttentionCount, "both rows are the same flag shape")
-		if disabled && !strings.Contains(payload, "scheduledRollout") {
+		// Only a scheduled step can enable a disabled flag. Read the schedule as
+		// the dashboard does: encoding/json matches keys case-insensitively.
+		dto, err := ParseFlagPayload(json.RawMessage(payload))
+		if disabled && (err != nil || dto.Scheduled == nil || len(*dto.Scheduled) == 0) {
 			assert.Zero(t, d.StaleCount, "a disabled flag no step enables is never stale")
 		}
 	})
