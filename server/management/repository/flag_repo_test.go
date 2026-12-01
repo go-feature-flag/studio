@@ -635,13 +635,16 @@ func TestFlagRepoDistributionChangedAt(t *testing.T) {
 	flag := testutil.SeedFlag(t, db, fs.ID, "my-flag", json.RawMessage(
 		`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"metadata":{"tags":["a"]}}`), &author.ID)
 
+	rows, err := repo.ListDashboardRows(ctx, team.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1, "live flags of the team only")
+	assert.Equal(t, flag.ID, rows[0].ID)
+	assert.False(t, rows[0].Unowned, "owned by its author")
+
 	changedAt := func() time.Time {
-		rows, err := repo.ListDashboardRows(ctx, team.ID)
-		require.NoError(t, err)
-		require.Len(t, rows, 1, "live flags of the team only")
-		assert.Equal(t, flag.ID, rows[0].ID)
-		assert.False(t, rows[0].Unowned, "owned by its author")
-		return rows[0].DistributionChangedAt
+		var at time.Time
+		require.NoError(t, db.Pool.QueryRow(ctx, `SELECT distribution_changed_at FROM flags WHERE id = $1`, flag.ID).Scan(&at))
+		return at
 	}
 	save := func(payload string) {
 		require.NoError(t, pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
@@ -669,6 +672,13 @@ func TestFlagRepoDistributionChangedAt(t *testing.T) {
 		{"enable", func() { require.NoError(t, repo.SetDisabled(ctx, nil, flag.ID, false, nil)) }, false},
 		{"default rule", func() { save(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"off"}}`) }, true},
 		{"variation value", func() { save(`{"variations":{"on":true,"off":true},"defaultRule":{"variation":"off"}}`) }, true},
+		// Validation now refuses \u0000, but older versions may hold it.
+		{"payload jsonb can't hold", func() {
+			save(`{"variations":{"on":true,"off":true},"defaultRule":{"variation":"off"},"metadata":{"description":"a\u0000b"}}`)
+		}, true},
+		{"back from a payload jsonb can't hold", func() {
+			save(`{"variations":{"on":true,"off":true},"defaultRule":{"variation":"off"}}`)
+		}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

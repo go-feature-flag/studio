@@ -137,6 +137,8 @@ func TestFlagServiceUpdate(t *testing.T) {
 		{"changing flag type (immutable)", `{"variations":{"a":"x","b":"y"},"defaultRule":{"variation":"a"}}`,
 			"payload.variations"},
 		{"payload without default rule", `{"variations":{"on":true}}`, "payload.defaultRule"},
+		{"NUL the relay proxy can't read", `{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},` +
+			`"metadata":{"description":"a\u0000b"}}`, "payload"},
 	}
 	for _, tt := range updateValidation {
 		t.Run(tt.name+" -> validation error", func(t *testing.T) {

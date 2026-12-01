@@ -363,6 +363,22 @@ func dedupeTags(raw []json.RawMessage) []string {
 	return out
 }
 
+// ValidatePayloadText rejects a \u0000 in any key or string of a flag
+// payload: flag_versions stores json, which accepts it, but the relay proxy
+// reads payloads through jsonb, which can't hold it.
+func ValidatePayloadText(payload json.RawMessage) ValidationErrors {
+	dec := json.NewDecoder(bytes.NewReader(payload))
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil //nolint:nilerr // end of input; a malformed payload is rejected by ParseFlagPayload
+		}
+		if s, ok := tok.(string); ok && strings.ContainsRune(s, 0) {
+			return ValidationErrors{{Field: "payload", Message: `payload must not contain \u0000 (NUL) in any key or string`}}
+		}
+	}
+}
+
 // OpenFeatureFlagType maps a flag's inferred type to the vocabulary used by the
 // OpenFeature CLI flag-manifest schema (boolean, string, integer, float, object).
 // The internal "int" and "json" names become "integer" and "object"; the others

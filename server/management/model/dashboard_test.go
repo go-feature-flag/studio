@@ -272,7 +272,7 @@ func persisted(payload string) (json.RawMessage, bool) {
 	if err != nil {
 		return raw, true
 	}
-	if len(ValidateFlagPayload(dto)) > 0 || len(ValidateFlagTags(raw)) > 0 {
+	if len(ValidateFlagPayload(dto)) > 0 || len(ValidateFlagTags(raw)) > 0 || len(ValidatePayloadText(raw)) > 0 {
 		return nil, false
 	}
 	stored, err := SetFlagTypeMetadata(raw)

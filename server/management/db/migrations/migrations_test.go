@@ -183,6 +183,10 @@ func TestDistributionChangedAtUpgradeBackfill(t *testing.T) {
 		), "2026-01-03T00:00:00Z"},
 		{"changed back to an earlier payload", seed("back", on, off, on), "2026-01-04T00:00:00Z"},
 		{"no version", seed("none"), "2026-01-01T00:00:00Z"},
+		// jsonb can't hold \u0000, which json accepts: such a version counts as a change.
+		{"version jsonb can't read", seed("nul", on,
+			`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"metadata":{"description":"a\u0000b"}}`,
+		), "2026-01-03T00:00:00Z"},
 	}
 
 	_, err = migrations.Up(ctx, db.Pool)

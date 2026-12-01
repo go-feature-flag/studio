@@ -102,7 +102,8 @@ func preparePayload(raw json.RawMessage) (json.RawMessage, model.ValidationError
 	if err != nil {
 		return nil, invalid
 	}
-	if errs := append(model.ValidateFlagPayload(dto), model.ValidateFlagTags(raw)...); len(errs) > 0 {
+	errs := append(model.ValidateFlagPayload(dto), model.ValidateFlagTags(raw)...)
+	if errs = append(errs, model.ValidatePayloadText(raw)...); len(errs) > 0 {
 		return nil, errs
 	}
 	payload, err := model.SetFlagTypeMetadata(raw)

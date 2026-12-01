@@ -17,7 +17,10 @@ _Nothing open._
   - `{"variations":{"on":true,"off":false},"defaultRule":{"variation":"off"},"targeting":[{"query":"beta eq true","variation":"on"}],"Targeting":[]}` validates with no targeting rule, but jsonb orders `Targeting` first, so the relay proxy serves the rule Studio never checked (query cost limits included).
   - `{"targeting":[],"variations":{"on":true,"off":false},"defaultRule":{"variation":"off"},"Targeting":[],"targeting":[{"query":"beta eq true","variation":"on"}]}` validates with the rule, but is stored as `{"targeting":[rule],…,"Targeting":[]}`, which Go then reads with no rule.
 
-  The home dashboard reads payloads through jsonb like the relay proxy, so it agrees with what is served. Fix: reject duplicate or case-insensitively equal keys at every level in `ParseFlagPayload`, or re-validate the bytes actually stored, read back as jsonb.
+  - `{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"diſable":true,"disable":null}` validates (`encoding/json` folds `ſ` to `s` and the last key, `null`, wins), but the `goff_flags` view's `|| {"disable": …}` only replaces the exact key `disable`, so the relay proxy decodes `diſable: true` and serves the flag disabled.
+
+  The home dashboard reads payloads through jsonb like the relay proxy, so duplicate and case-variant keys resolve the same way there, except for the view's exact-key `disable` override (third payload: the dashboard calls the flag stale). Fix: reject keys that are duplicates or equal under `encoding/json`'s folding (`bytes.EqualFold`-like: `ſ`→`s`, `K`→`k`, so ASCII lowercasing isn't enough) at every level in `ParseFlagPayload`, or re-validate the bytes actually stored, read back as jsonb.
+  - Versions saved before `\u0000` was rejected (validation now refuses it) still exist: json stores it but jsonb can't, so a current version holding one makes everything that casts it to jsonb fail with SQLSTATE 22P05: the `goff_flags` view (so the relay proxy) and the home dashboard for its team. Find them with `SELECT id FROM flag_versions WHERE NOT pg_input_is_valid(payload::text, 'jsonb')` and fix them with a new version, or strip the NUL in a migration.
 
 ## P2 — Hardening and hygiene
 
