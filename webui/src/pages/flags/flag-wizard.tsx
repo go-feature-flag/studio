@@ -36,6 +36,7 @@ import {
   WizSidekick,
 } from "./flag-wizard-steps";
 import { API_URL } from "@/providers/constants";
+import { defaultTrackEvents } from "@/providers/ui-config";
 import { useInvalidateRecentlyEditedFlags } from "@/hooks/use-recently-edited-flags";
 import { errMessage } from "@/lib/errors";
 import type { Flag, Flagset, FlagType } from "@/types/api";
@@ -204,8 +205,7 @@ export function FlagWizard({
       variations,
       rules,
       defaultOutcome,
-      // New flags default to tracking enabled, matching GO Feature Flag's default.
-      trackEvents: true,
+      trackEvents: defaultTrackEvents(),
       metadata: {
         ...(description.trim() ? { description: description.trim() } : {}),
         ...(tags.length ? { tags } : {}),

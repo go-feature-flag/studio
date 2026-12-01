@@ -70,6 +70,7 @@ pass it with `--config /path/to/config.yaml`.
 | `GOFF_STUDIO_SERVER_PORT` | `8080` | |
 | `GOFF_STUDIO_SERVER_TRUSTEDPROXIES` | (none) | CIDR ranges of your reverse proxies (client IP, forwarded scheme). |
 | `GOFF_STUDIO_SERVER_MULTICOMPANY` | `false` | Multi-tenancy. |
+| `GOFF_STUDIO_SERVER_DEFAULTTRACKEVENTS` | `true` | New flags start with `trackEvents` on. |
 | `GOFF_STUDIO_AUTH_COOKIESECURE` | `true` | Only turn off for local http development. |
 | `GOFF_STUDIO_LOG_LEVEL` / `GOFF_STUDIO_LOG_FORMAT` | `info` / `json` | |
 

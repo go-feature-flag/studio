@@ -147,6 +147,13 @@ func TestLoad(t *testing.T) {
 			},
 		},
 		{
+			name: "default track events can be turned off from env",
+			env:  map[string]string{"GOFF_STUDIO_SERVER_DEFAULTTRACKEVENTS": "false"},
+			want: func(c *Config) {
+				c.Server.DefaultTrackEvents = false
+			},
+		},
+		{
 			name: "lists and durations from file",
 			yaml: listsAndDurationsYAML,
 			want: func(c *Config) {

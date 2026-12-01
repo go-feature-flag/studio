@@ -763,6 +763,8 @@ definitions:
     type: object
   model.UIConfig:
     properties:
+      defaultTrackEvents:
+        type: boolean
       monoCompany:
         type: boolean
     type: object

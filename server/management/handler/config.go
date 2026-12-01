@@ -19,5 +19,8 @@ func NewConfigHandler(cfg config.Config) *ConfigHandler {
 // @Success 200 {object} model.APIResponse{data=model.UIConfig}
 // @Router  /config [get]
 func (h *ConfigHandler) Get(c *echo.Context) error {
-	return ok(c, model.UIConfig{MonoCompany: !h.cfg.Server.MultiCompany})
+	return ok(c, model.UIConfig{
+		MonoCompany:        !h.cfg.Server.MultiCompany,
+		DefaultTrackEvents: h.cfg.Server.DefaultTrackEvents,
+	})
 }
