@@ -12,8 +12,15 @@
 // Snippets are grounded in the official GO Feature Flag provider docs
 // (https://gofeatureflag.org). Keep them in sync when provider APIs change.
 
+import { isHttpUrl } from "./kind-form";
+
 export const SAMPLE_ENDPOINT = "<your-relay-proxy-url>";
 export const API_KEY_PLACEHOLDER = "<your-api-key>";
+
+// Same rule as the server: empty (keeps the placeholder) or an http(s) base URL
+// with nothing that would end or interpolate the double-quoted string it is
+// pasted into, and no query or fragment, which providers never need.
+export const isRelayProxyUrl = (v: string) => v === "" || (isHttpUrl(v) && !/[?#"\\$`]/.test(v));
 
 export type CodeSample = {
   /** Stable id used as the select/toggle value. */

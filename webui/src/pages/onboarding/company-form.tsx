@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { HttpError } from "@/providers/http";
 import { cn } from "@/lib/utils";
-import { isHttpUrl } from "@/pages/flagsets/kind-form";
+import { isRelayProxyUrl } from "@/pages/flagsets/code-samples";
 
 export type CompanyFormValues = { displayName: string; description: string; relayProxyUrl: string };
 
@@ -52,7 +52,7 @@ export function CompanyForm({
           .string()
           .trim()
           .max(2048, t("common.maxChars"))
-          .refine((v) => v === "" || isHttpUrl(v), { message: t("company.relayProxyUrl.invalid") }),
+          .refine(isRelayProxyUrl, { message: t("company.relayProxyUrl.invalid") }),
       }),
     [t],
   );

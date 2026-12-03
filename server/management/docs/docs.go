@@ -3945,7 +3945,7 @@ const docTemplate = `{
                     "example": "Acme Corp"
                 },
                 "relayProxyUrl": {
-                    "description": "RelayProxyURL is an optional http(s) URL, filled into the code samples.",
+                    "description": "RelayProxyURL is an optional http(s) base URL, filled into the code samples:\nno query, fragment or any of \" \\ $ ` + "`" + `.",
                     "type": "string",
                     "example": "https://relay-proxy.acme.com"
                 }
@@ -3970,7 +3970,7 @@ const docTemplate = `{
                     "example": "Acme Corp"
                 },
                 "relayProxyUrl": {
-                    "description": "RelayProxyURL is an optional http(s) URL, filled into the code samples.",
+                    "description": "RelayProxyURL is an optional http(s) base URL, filled into the code samples:\nno query, fragment or any of \" \\ $ ` + "`" + `.",
                     "type": "string",
                     "example": "https://relay-proxy.acme.com"
                 }
@@ -5143,7 +5143,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "relayProxyUrl": {
-                    "description": "RelayProxyURL is an http(s) URL; \"\" clears it.",
+                    "description": "RelayProxyURL is an http(s) base URL (no query, fragment or any of \" \\ $ ` + "`" + `);\n\"\" clears it.",
                     "type": "string",
                     "example": "https://relay-proxy.acme.com"
                 }

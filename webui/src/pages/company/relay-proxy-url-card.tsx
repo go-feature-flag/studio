@@ -22,7 +22,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { HttpError } from "@/providers/http";
 import { useCompanyEditForm } from "./use-company-edit-form";
-import { isHttpUrl } from "@/pages/flagsets/kind-form";
+import { isRelayProxyUrl } from "@/pages/flagsets/code-samples";
 
 type RelayProxyUrlValues = { relayProxyUrl: string };
 
@@ -37,8 +37,7 @@ export function CompanyRelayProxyUrlCard({ companyId }: { companyId: string }) {
           .string()
           .trim()
           .max(2048, t("common.maxChars"))
-          // Same rule as the server: empty (clears it), or an http(s) URL.
-          .refine((v) => v === "" || isHttpUrl(v), { message: t("company.relayProxyUrl.invalid") }),
+          .refine(isRelayProxyUrl, { message: t("company.relayProxyUrl.invalid") }),
       }),
     [t],
   );

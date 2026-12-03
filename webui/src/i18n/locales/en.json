@@ -804,7 +804,7 @@
       "label": "Relay proxy URL",
       "placeholder": "https://relay-proxy.example.com",
       "hint": "Leave empty to keep the placeholder in the code samples.",
-      "invalid": "Enter an http:// or https:// URL.",
+      "invalid": "Enter an http:// or https:// URL without a query, a fragment or any of \" \\ $ `.",
       "saved": "Relay proxy URL saved"
     },
     "relayProxy": {

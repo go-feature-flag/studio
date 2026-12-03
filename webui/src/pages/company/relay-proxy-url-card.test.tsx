@@ -59,7 +59,8 @@ describe("CompanyRelayProxyUrlCard", () => {
     });
   }
 
-  for (const value of ["relay.acme.com", "ftp://relay.acme.com"]) {
+  // The last two would break the double-quoted strings of the code samples.
+  for (const value of ["relay.acme.com", "ftp://relay.acme.com", 'https://relay.acme.com/?q="blue"', "https://relay.acme.com/$x"]) {
     it(`rejects ${value}`, async () => {
       await submit(value);
       expect(await screen.findByText("company.relayProxyUrl.invalid")).toBeInTheDocument();

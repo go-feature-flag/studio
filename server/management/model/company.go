@@ -62,7 +62,8 @@ type CompanyMembership struct {
 type CreateCompanyRequest struct {
 	DisplayName string `json:"displayName" validate:"required" example:"Acme Corp"`
 	Description string `json:"description"`
-	// RelayProxyURL is an optional http(s) URL, filled into the code samples.
+	// RelayProxyURL is an optional http(s) base URL, filled into the code samples:
+	// no query, fragment or any of " \ $ `.
 	RelayProxyURL string `json:"relayProxyUrl,omitempty" example:"https://relay-proxy.acme.com"`
 }
 
@@ -76,7 +77,8 @@ type CreateCompanyWithAdminRequest struct {
 type UpdateCompanyRequest struct {
 	DisplayName *string `json:"displayName,omitempty"`
 	Description *string `json:"description,omitempty"`
-	// RelayProxyURL is an http(s) URL; "" clears it.
+	// RelayProxyURL is an http(s) base URL (no query, fragment or any of " \ $ `);
+	// "" clears it.
 	RelayProxyURL *string `json:"relayProxyUrl,omitempty" example:"https://relay-proxy.acme.com"`
 }
 
