@@ -41,6 +41,7 @@ vi.mock("@refinedev/core", async () => {
     useTranslate: () => t,
     useCustom: (args: { url: string }) => h.useCustomImpl(args),
     useCustomMutation: () => ({ mutate: h.mutate }),
+    useOne: () => ({ result: undefined }),
   };
 });
 

@@ -18,10 +18,10 @@ type CompanyRepo struct{ db *DB }
 
 func NewCompanyRepo(db *DB) *CompanyRepo { return &CompanyRepo{db: db} }
 
-const companyCols = `id, display_name, description, created_at, updated_at`
+const companyCols = `id, display_name, description, relay_proxy_url, created_at, updated_at`
 
 func scanCompany(row pgx.Row, c *model.Company) error {
-	return row.Scan(&c.ID, &c.DisplayName, &c.Description, &c.CreatedAt, &c.UpdatedAt)
+	return row.Scan(&c.ID, &c.DisplayName, &c.Description, &c.RelayProxyURL, &c.CreatedAt, &c.UpdatedAt)
 }
 
 func (r *CompanyRepo) Create(ctx context.Context, displayName, description string) (*model.Company, error) {
@@ -76,16 +76,19 @@ func (r *CompanyRepo) List(ctx context.Context) ([]model.Company, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByName[model.Company])
 }
 
-// Update applies optional patches. displayName/description are COALESCE'd.
-func (r *CompanyRepo) Update(ctx context.Context, id string, displayName, description *string) (*model.Company, error) {
+// Update applies optional patches: nil fields are COALESCE'd.
+func (r *CompanyRepo) Update(
+	ctx context.Context, id string, displayName, description, relayProxyURL *string,
+) (*model.Company, error) {
 	var c model.Company
 	err := scanCompany(r.db.Pool.QueryRow(ctx, `
 		UPDATE companies SET
-			display_name = COALESCE($2, display_name),
-			description  = COALESCE($3, description),
-			updated_at   = NOW()
+			display_name    = COALESCE($2, display_name),
+			description     = COALESCE($3, description),
+			relay_proxy_url = COALESCE($4, relay_proxy_url),
+			updated_at      = NOW()
 		WHERE id = $1
-		RETURNING `+companyCols, id, displayName, description,
+		RETURNING `+companyCols, id, displayName, description, relayProxyURL,
 	), &c)
 	if err != nil {
 		if isNoRows(err) {
@@ -156,14 +159,15 @@ func (r *CompanyRepo) SetMember(
 // without a company a member: in mono company mode everyone belongs to the
 // single company, including those who logged in before it existed.
 func (r *CompanyRepo) CreateWithAdmin(
-	ctx context.Context, displayName, description, adminID string, attachUnassigned bool,
+	ctx context.Context, req *model.CreateCompanyRequest, adminID string, attachUnassigned bool,
 ) (*model.Company, *model.CompanyMember, error) {
 	var c model.Company
 	var admin *model.CompanyMember
 	err := pgx.BeginFunc(ctx, r.db.Pool, func(tx pgx.Tx) error {
 		err := scanCompany(tx.QueryRow(ctx,
-			`INSERT INTO companies (display_name, description) VALUES ($1, $2) RETURNING `+companyCols,
-			displayName, description), &c)
+			`INSERT INTO companies (display_name, description, relay_proxy_url) VALUES ($1, $2, $3)
+			 RETURNING `+companyCols,
+			req.DisplayName, req.Description, req.RelayProxyURL), &c)
 		if err != nil {
 			return err
 		}

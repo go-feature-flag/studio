@@ -3850,6 +3850,11 @@
                 "id": {
                     "type": "string"
                 },
+                "relayProxyUrl": {
+                    "description": "RelayProxyURL is filled into the code samples; \"\" when unset.",
+                    "type": "string",
+                    "example": "https://relay-proxy.acme.com"
+                },
                 "updatedAt": {
                     "type": "string"
                 }
@@ -3931,6 +3936,11 @@
                 "displayName": {
                     "type": "string",
                     "example": "Acme Corp"
+                },
+                "relayProxyUrl": {
+                    "description": "RelayProxyURL is an optional http(s) base URL, filled into the code samples:\nno query, fragment or any of \" \\ $ `.",
+                    "type": "string",
+                    "example": "https://relay-proxy.acme.com"
                 }
             }
         },
@@ -3951,6 +3961,11 @@
                 "displayName": {
                     "type": "string",
                     "example": "Acme Corp"
+                },
+                "relayProxyUrl": {
+                    "description": "RelayProxyURL is an optional http(s) base URL, filled into the code samples:\nno query, fragment or any of \" \\ $ `.",
+                    "type": "string",
+                    "example": "https://relay-proxy.acme.com"
                 }
             }
         },
@@ -5119,6 +5134,11 @@
                 },
                 "displayName": {
                     "type": "string"
+                },
+                "relayProxyUrl": {
+                    "description": "RelayProxyURL is an http(s) base URL (no query, fragment or any of \" \\ $ `);\n\"\" clears it.",
+                    "type": "string",
+                    "example": "https://relay-proxy.acme.com"
                 }
             }
         },
