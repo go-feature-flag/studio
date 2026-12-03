@@ -1,10 +1,5 @@
 import { useMemo } from "react";
-import { useForm } from "@refinedev/react-hook-form";
-import {
-  useTranslate,
-  type BaseRecord,
-  type HttpError as RefineHttpError,
-} from "@refinedev/core";
+import { useTranslate } from "@refinedev/core";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -26,6 +21,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { HttpError } from "@/providers/http";
+import { useCompanyEditForm } from "./use-company-edit-form";
 import { isHttpUrl } from "@/pages/flagsets/kind-form";
 
 type RelayProxyUrlValues = { relayProxyUrl: string };
@@ -46,25 +42,10 @@ export function CompanyRelayProxyUrlCard({ companyId }: { companyId: string }) {
       }),
     [t],
   );
-  const form = useForm<BaseRecord, RefineHttpError, RelayProxyUrlValues>({
+  const form = useCompanyEditForm<RelayProxyUrlValues>(companyId, {
     resolver: zodResolver(schema),
     defaultValues: { relayProxyUrl: "" },
-    refineCoreProps: {
-      resource: "companies",
-      action: "edit",
-      id: companyId,
-      redirect: false,
-      successNotification: () => ({
-        message: t("company.relayProxyUrl.saved"),
-        type: "success",
-      }),
-      errorNotification: (error) => ({
-        message:
-          (error as HttpError | undefined)?.message ??
-          t("companies.edit.error"),
-        type: "error",
-      }),
-    },
+    successMessage: t("company.relayProxyUrl.saved"),
   });
 
   const {
