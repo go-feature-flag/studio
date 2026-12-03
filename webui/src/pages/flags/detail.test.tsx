@@ -41,11 +41,15 @@ vi.mock("@refinedev/core", async () => {
     useTranslate: () => t,
     useCustom: (args: { url: string }) => h.useCustomImpl(args),
     useCustomMutation: () => ({ mutate: h.mutate }),
+    useOne: () => ({ result: undefined }),
   };
 });
 
 vi.mock("@/hooks/use-active-team", () => ({
   useActiveTeam: () => ({ activeTeamId: "team-1" }),
+}));
+vi.mock("@/hooks/use-active-company", () => ({
+  useActiveCompany: () => ({ activeCompanyId: "acme" }),
 }));
 
 vi.mock("@/hooks/use-recently-edited-flags", () => ({

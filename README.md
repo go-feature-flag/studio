@@ -35,7 +35,8 @@ docker compose up -d
 
 Open http://localhost:8080 and log in as `admin@local` / `admin` (a super admin)
 or `user@local` / `user`. The database starts with a demo company, flagset and flag,
-which the relay proxy serves at http://localhost:1031 with the API key `goff_demo_api_key`:
+which the relay proxy serves at http://localhost:1031 (the URL the flag code samples use)
+with the API key `goff_demo_api_key`:
 
 ```sh
 curl -X POST http://localhost:1031/ofrep/v1/evaluate/flags/my-first-feature-flag \

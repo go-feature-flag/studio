@@ -40,12 +40,22 @@ func TestCompanyRepoCRUD(t *testing.T) {
 	assert.Equal(t, "Acme", list[0].DisplayName) // ordered by display_name
 
 	// Update display name
-	updated, err := repo.Update(ctx, created.ID, new("Acme Inc"), nil)
+	updated, err := repo.Update(ctx, created.ID, new("Acme Inc"), nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "Acme Inc", updated.DisplayName)
+	assert.Empty(t, updated.RelayProxyURL)
+
+	// Update relay proxy URL, display name kept
+	updated, err = repo.Update(ctx, created.ID, nil, nil, new("https://relay.acme.com"))
+	require.NoError(t, err)
+	assert.Equal(t, "https://relay.acme.com", updated.RelayProxyURL)
+	assert.Equal(t, "Acme Inc", updated.DisplayName)
+	got, err = repo.GetByID(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "https://relay.acme.com", got.RelayProxyURL)
 
 	// Update missing -> ErrNotFound
-	_, err = repo.Update(ctx, "00000000-0000-0000-0000-000000000000", new("x"), nil)
+	_, err = repo.Update(ctx, "00000000-0000-0000-0000-000000000000", new("x"), nil, nil)
 	assert.ErrorIs(t, err, repository.ErrNotFound)
 
 	// Delete detaches the members first (users.company_id has no ON DELETE).
@@ -265,8 +275,11 @@ func TestCompanyRepoCreateWithAdmin(t *testing.T) {
 		return n
 	}
 
-	c, m, err := repo.CreateWithAdmin(ctx, "Acme", "", founder.ID, false)
+	c, m, err := repo.CreateWithAdmin(ctx, &model.CreateCompanyRequest{
+		DisplayName: "Acme", RelayProxyURL: "https://relay.acme.com",
+	}, founder.ID, false)
 	require.NoError(t, err)
+	assert.Equal(t, "https://relay.acme.com", c.RelayProxyURL)
 	assert.Equal(t, c.ID, m.CompanyID)
 	assert.Equal(t, model.CompanyRoleAdmin, m.Role)
 
@@ -279,7 +292,7 @@ func TestCompanyRepoCreateWithAdmin(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, _, err := repo.CreateWithAdmin(ctx, "Beta", "", tt.adminID, false)
+			_, _, err := repo.CreateWithAdmin(ctx, &model.CreateCompanyRequest{DisplayName: "Beta"}, tt.adminID, false)
 			assert.ErrorIs(t, err, repository.ErrConflictOrNotFound)
 			assert.Equal(t, 1, countCompanies(), "no company left behind")
 		})
@@ -287,7 +300,7 @@ func TestCompanyRepoCreateWithAdmin(t *testing.T) {
 
 	t.Run("without an admin, users without a company join it", func(t *testing.T) {
 		early := testutil.SeedUser(t, db, "early@acme.com", "E", false)
-		c, admin, err := repo.CreateWithAdmin(ctx, "Mono", "", "", true)
+		c, admin, err := repo.CreateWithAdmin(ctx, &model.CreateCompanyRequest{DisplayName: "Mono"}, "", true)
 		require.NoError(t, err)
 		assert.Nil(t, admin, "no admin requested")
 		mem, err := repo.Membership(ctx, early.ID)

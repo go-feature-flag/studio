@@ -28,6 +28,15 @@ func validateName(name *string, field string) model.ValidationErrors {
 
 const maxNameLength = 120
 
+// validateRelayProxyURL trims the company relay proxy URL in place: "" (unset,
+// the code samples keep their placeholder) or an http(s) URL.
+func validateRelayProxyURL(raw *string) model.ValidationErrors {
+	if *raw = strings.TrimSpace(*raw); *raw == "" {
+		return nil
+	}
+	return validateHTTPURL(raw, "relayProxyUrl")
+}
+
 // validateConfigText trims an optional (nil: absent) free-form value sent to
 // relay proxies and rejects control characters, which only break logs and
 // notifier messages, and values over maxLen characters. Empty is allowed: it

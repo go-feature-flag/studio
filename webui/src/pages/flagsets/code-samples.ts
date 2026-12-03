@@ -2,9 +2,10 @@
 // ../flags/flag-code-samples.
 //
 // Each sample initializes the OpenFeature GO Feature Flag provider. The
-// endpoint stays a placeholder: Studio doesn't know where the relay proxy runs,
-// and a working-looking default URL would send the flagset's real API key to
-// that host when a sample is copied unchanged. The literal `<your-api-key>`
+// `<your-relay-proxy-url>` placeholder is replaced at render time with the
+// company's relay proxy URL, or left as-is when none is set: a working-looking
+// default URL would send the flagset's real API key to that host when a sample
+// is copied unchanged. The literal `<your-api-key>`
 // placeholder is replaced at render time with the API key the user selects (or
 // left as-is when the flagset has no keys).
 //

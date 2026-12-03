@@ -33,11 +33,13 @@ func (r CompanyRole) AsTeamRole() Role {
 }
 
 type Company struct {
-	ID          string    `db:"id" json:"id"`
-	DisplayName string    `db:"display_name" json:"displayName"`
-	Description string    `db:"description" json:"description"`
-	CreatedAt   time.Time `db:"created_at" json:"createdAt"`
-	UpdatedAt   time.Time `db:"updated_at" json:"updatedAt"`
+	ID          string `db:"id" json:"id"`
+	DisplayName string `db:"display_name" json:"displayName"`
+	Description string `db:"description" json:"description"`
+	// RelayProxyURL is filled into the code samples; "" when unset.
+	RelayProxyURL string    `db:"relay_proxy_url" json:"relayProxyUrl" example:"https://relay-proxy.acme.com"`
+	CreatedAt     time.Time `db:"created_at" json:"createdAt"`
+	UpdatedAt     time.Time `db:"updated_at" json:"updatedAt"`
 }
 
 type CompanyMember struct {
@@ -60,6 +62,8 @@ type CompanyMembership struct {
 type CreateCompanyRequest struct {
 	DisplayName string `json:"displayName" validate:"required" example:"Acme Corp"`
 	Description string `json:"description"`
+	// RelayProxyURL is an optional http(s) URL, filled into the code samples.
+	RelayProxyURL string `json:"relayProxyUrl,omitempty" example:"https://relay-proxy.acme.com"`
 }
 
 // CreateCompanyWithAdminRequest is the super admin's body: AdminEmail names an
@@ -72,6 +76,8 @@ type CreateCompanyWithAdminRequest struct {
 type UpdateCompanyRequest struct {
 	DisplayName *string `json:"displayName,omitempty"`
 	Description *string `json:"description,omitempty"`
+	// RelayProxyURL is an http(s) URL; "" clears it.
+	RelayProxyURL *string `json:"relayProxyUrl,omitempty" example:"https://relay-proxy.acme.com"`
 }
 
 type AddCompanyMemberRequest struct {

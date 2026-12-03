@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useCustom, useTranslate } from "@refinedev/core";
+import { useCustom, useOne, useTranslate } from "@refinedev/core";
 import { InfoIcon } from "lucide-react";
 import {
   Card,
@@ -18,14 +18,16 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { inferFlagType } from "@/components/flags/payload";
+import { useActiveCompany } from "@/hooks/use-active-company";
 import { API_URL } from "@/providers/constants";
 import { CodeBlock } from "@/components/ui/code-block";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Segmented } from "@/components/ui/segmented";
-import type { Flag, FlagsetAPIKey, FlagType } from "@/types/api";
+import type { Company, Flag, FlagsetAPIKey, FlagType } from "@/types/api";
 import {
   API_KEY_PLACEHOLDER,
   FLAG_SAMPLE_LANGUAGES,
+  SAMPLE_ENDPOINT,
   buildFlagSample,
   evalType,
 } from "./flag-code-samples";
@@ -43,6 +45,14 @@ export function FlagCodeSampleTab({ flag, canReadKeys }: { flag: Flag; canReadKe
     },
   });
   const keys = Array.isArray(query.data?.data) ? query.data!.data : [];
+  // Company members can read the company, so every role gets the URL.
+  const { activeCompanyId } = useActiveCompany();
+  const { result: company } = useOne<Company>({
+    resource: "companies",
+    id: activeCompanyId ?? "",
+    queryOptions: { enabled: !!activeCompanyId },
+  });
+  const relayProxyUrl = company?.relayProxyUrl || SAMPLE_ENDPOINT;
 
   // The example demonstrates the type the sample actually evaluates: a flag with
   // no variations infers as "unknown" but the snippet falls back to a boolean
@@ -68,12 +78,16 @@ export function FlagCodeSampleTab({ flag, canReadKeys }: { flag: Flag; canReadKe
   const resolvedKey =
     keys.find((k) => k.id === effectiveKeyId)?.apiKey ?? API_KEY_PLACEHOLDER;
 
-  // Memoized so the highlighter only re-tokenizes when the code or key changes,
-  // not on unrelated re-renders. A function replacement avoids `$`-sequences in
-  // a key being treated as match patterns.
+  // Memoized so the highlighter only re-tokenizes when the code, URL or key
+  // changes, not on unrelated re-renders. Function replacements avoid
+  // `$`-sequences in a key or URL being treated as match patterns. The key goes
+  // first: an admin-set URL holding "<your-api-key>" must not receive it.
   const snippet = useMemo(
-    () => sample.code.replaceAll(API_KEY_PLACEHOLDER, () => resolvedKey),
-    [sample.code, resolvedKey],
+    () =>
+      sample.code
+        .replaceAll(API_KEY_PLACEHOLDER, () => resolvedKey)
+        .replaceAll(SAMPLE_ENDPOINT, () => relayProxyUrl),
+    [sample.code, relayProxyUrl, resolvedKey],
   );
 
   return (
@@ -87,7 +101,11 @@ export function FlagCodeSampleTab({ flag, canReadKeys }: { flag: Flag; canReadKe
             </Badge>
           </CardTitle>
           <CardDescription className="mt-1.5">
-            {t("flag.detail.codeSample.desc")}
+            {t(
+              relayProxyUrl === SAMPLE_ENDPOINT
+                ? "flag.detail.codeSample.desc"
+                : "flag.detail.codeSample.descWithUrl",
+            )}
           </CardDescription>
         </div>
 

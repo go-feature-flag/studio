@@ -9,6 +9,8 @@ const h = vi.hoisted(() => ({
   keys: [] as Array<{ id: string; label?: string; apiKey: string }>,
   isLoading: false,
   isError: false,
+  company: undefined as { relayProxyUrl: string } | undefined,
+  companyEnabled: undefined as boolean | undefined,
   copyToClipboard: vi.fn().mockResolvedValue(true),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
@@ -41,8 +43,16 @@ vi.mock("@refinedev/core", async () => {
         },
       };
     },
+    useOne: (args: { queryOptions?: { enabled?: boolean } }) => {
+      h.companyEnabled = args.queryOptions?.enabled;
+      return { result: h.company };
+    },
   };
 });
+
+vi.mock("@/hooks/use-active-company", () => ({
+  useActiveCompany: () => ({ activeCompanyId: "acme" }),
+}));
 
 vi.mock("@/lib/clipboard", () => ({
   copyToClipboard: (v: string) => h.copyToClipboard(v),
@@ -83,6 +93,7 @@ beforeEach(() => {
   h.keys = [];
   h.isLoading = false;
   h.isError = false;
+  h.company = undefined;
   h.copyToClipboard.mockReset().mockResolvedValue(true);
   h.toastSuccess.mockReset();
   h.toastError.mockReset();
@@ -174,6 +185,30 @@ describe("FlagCodeSampleTab", () => {
     );
     expect(h.toastSuccess).toHaveBeenCalled();
     expect(h.toastError).not.toHaveBeenCalled();
+  });
+
+  it("fills in the company's relay proxy URL in every language when it is set", () => {
+    // `$&` would expand to the placeholder under a string replacement; a URL
+    // holding "<your-api-key>" must not receive the key.
+    h.company = { relayProxyUrl: "https://relay.acme.com/$&/<your-api-key>" };
+    h.keys = [{ id: "k1", label: "Prod", apiKey: "goff_abc" }];
+    render(<FlagCodeSampleTab flag={makeFlag()} canReadKeys={false} />);
+
+    expect(h.companyEnabled).toBe(true);
+    for (const lang of ["Go", "Python", "Ruby"]) {
+      fireEvent.click(screen.getByRole("radio", { name: lang }));
+      expect(snippet()).toContain('"https://relay.acme.com/$&/<your-api-key>"');
+      expect(snippet()).not.toContain("<your-relay-proxy-url>");
+    }
+    expect(screen.queryByText(/Replace <your-relay-proxy-url>/)).toBeNull();
+  });
+
+  it("keeps the placeholder when the company has no relay proxy URL", () => {
+    h.company = { relayProxyUrl: "" };
+    render(<FlagCodeSampleTab flag={makeFlag()} canReadKeys={false} />);
+
+    expect(snippet()).toContain("<your-relay-proxy-url>");
+    expect(screen.getByText(/Replace <your-relay-proxy-url>/)).toBeTruthy();
   });
 
   it("falls back to the key id in the picker when a key has no label", async () => {
