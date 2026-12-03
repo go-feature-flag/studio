@@ -38,9 +38,11 @@ func TestCompanyServiceCreate(t *testing.T) {
 		f := founder(t)
 		req := companyReq("Acme", f.Email)
 		req.Description = "desc"
+		req.RelayProxyURL = "https://relay.acme.com"
 		c, err := svc.Create(ctx, actor.ID, req)
 		require.NoError(t, err)
 		assert.Equal(t, "Acme", c.DisplayName)
+		assert.Equal(t, "https://relay.acme.com", c.RelayProxyURL)
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionCreate, model.AuditTargetCompany))
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionCreate, model.AuditTargetCompanyMember), "admin added")
 		role, err := svc.Role(ctx, c.ID, f.ID)
@@ -56,6 +58,11 @@ func TestCompanyServiceCreate(t *testing.T) {
 		wantMsg    string
 	}{
 		{name: "blank name and admin", req: companyReq("  ", " "), wantFields: []string{"displayName", "adminEmail"}},
+		{name: "invalid relay proxy URL", req: func() *model.CreateCompanyWithAdminRequest {
+			r := companyReq("X", "x@acme.com")
+			r.RelayProxyURL = "not a url"
+			return r
+		}(), wantFields: []string{"relayProxyUrl"}},
 		{name: "unknown admin", req: companyReq("X", "nobody@acme.com"), wantErr: service.ErrNotFound,
 			wantMsg: "user with email nobody@acme.com not found"},
 		{name: "admin already in a company", req: companyReq("X", "actor@acme.com"), wantErr: service.ErrConflict,
@@ -125,6 +132,46 @@ func TestCompanyServiceGetUpdateDelete(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "Acme Inc", c.DisplayName)
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionUpdate, model.AuditTargetCompany))
+	})
+
+	t.Run("update relay proxy URL: set trimmed, then clear", func(t *testing.T) {
+		c, err := svc.Update(ctx, actor.ID, company.ID, &model.UpdateCompanyRequest{
+			RelayProxyURL: new("  https://relay.acme.com  "),
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "https://relay.acme.com", c.RelayProxyURL)
+
+		c, err = svc.Update(ctx, actor.ID, company.ID, &model.UpdateCompanyRequest{RelayProxyURL: new(" ")})
+		require.NoError(t, err)
+		assert.Empty(t, c.RelayProxyURL)
+		assert.Equal(t, 3, auditCount(t, db, model.AuditActionUpdate, model.AuditTargetCompany))
+	})
+
+	t.Run("update invalid relay proxy URL -> validation error", func(t *testing.T) {
+		tests := []struct {
+			name string
+			url  string
+		}{
+			{name: "not a URL", url: "not a url"},
+			{name: "not http(s)", url: "ftp://relay.acme.com"},
+			{name: "no host", url: "https://"},
+			{name: "too long", url: "https://relay.acme.com/" + strings.Repeat("a", 2048)},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				_, err := svc.Update(ctx, actor.ID, company.ID, &model.UpdateCompanyRequest{
+					RelayProxyURL: new(tt.url),
+				})
+				assert.Equal(t, []string{"relayProxyUrl"}, validationFields(t, err))
+			})
+		}
+	})
+
+	t.Run("update reports every invalid field", func(t *testing.T) {
+		_, err := svc.Update(ctx, actor.ID, company.ID, &model.UpdateCompanyRequest{
+			DisplayName: new(" "), RelayProxyURL: new("ftp://x"),
+		})
+		assert.Equal(t, []string{"displayName", "relayProxyUrl"}, validationFields(t, err))
 	})
 
 	t.Run("update missing -> not found", func(t *testing.T) {

@@ -119,6 +119,10 @@ definitions:
         type: string
       id:
         type: string
+      relayProxyUrl:
+        description: RelayProxyURL is filled into the code samples; "" when unset.
+        example: https://relay-proxy.acme.com
+        type: string
       updatedAt:
         type: string
     type: object
@@ -172,6 +176,12 @@ definitions:
       displayName:
         example: Acme Corp
         type: string
+      relayProxyUrl:
+        description: |-
+          RelayProxyURL is an optional http(s) base URL, filled into the code samples:
+          no query, fragment or any of " \ $ `.
+        example: https://relay-proxy.acme.com
+        type: string
     required:
     - displayName
     type: object
@@ -184,6 +194,12 @@ definitions:
         type: string
       displayName:
         example: Acme Corp
+        type: string
+      relayProxyUrl:
+        description: |-
+          RelayProxyURL is an optional http(s) base URL, filled into the code samples:
+          no query, fragment or any of " \ $ `.
+        example: https://relay-proxy.acme.com
         type: string
     required:
     - adminEmail
@@ -1031,6 +1047,12 @@ definitions:
       description:
         type: string
       displayName:
+        type: string
+      relayProxyUrl:
+        description: |-
+          RelayProxyURL is an http(s) base URL (no query, fragment or any of " \ $ `);
+          "" clears it.
+        example: https://relay-proxy.acme.com
         type: string
     type: object
   model.UpdateFlagRequest:

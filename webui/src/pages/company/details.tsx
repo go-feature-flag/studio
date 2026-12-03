@@ -1,10 +1,5 @@
 import { useMemo } from "react";
-import { useForm } from "@refinedev/react-hook-form";
-import {
-  useTranslate,
-  type BaseRecord,
-  type HttpError as RefineHttpError,
-} from "@refinedev/core";
+import { useTranslate } from "@refinedev/core";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -20,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { HttpError } from "@/providers/http";
+import { useCompanyEditForm } from "./use-company-edit-form";
 import { refreshIdentity } from "@/providers/auth";
 
 type CompanyEditValues = {
@@ -46,25 +42,10 @@ export function CompanyDetailsCard({ companyId }: { companyId: string }) {
       }),
     [t],
   );
-  const form = useForm<BaseRecord, RefineHttpError, CompanyEditValues>({
+  const form = useCompanyEditForm<CompanyEditValues>(companyId, {
     resolver: zodResolver(schema),
     defaultValues: { displayName: "", description: "" },
-    refineCoreProps: {
-      resource: "companies",
-      action: "edit",
-      id: companyId,
-      redirect: false,
-      successNotification: () => ({
-        message: t("companies.edit.success"),
-        type: "success",
-      }),
-      errorNotification: (error) => ({
-        message:
-          (error as HttpError | undefined)?.message ??
-          t("companies.edit.error"),
-        type: "error",
-      }),
-    },
+    successMessage: t("companies.edit.success"),
   });
 
   const {
