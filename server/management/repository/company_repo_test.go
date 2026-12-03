@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -129,6 +130,18 @@ func TestCompanyRepoMembership(t *testing.T) {
 		`INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $3, 'admin'), ($2, $3, 'viewer')`,
 		acmeTeam, betaTeam, user.ID)
 	require.NoError(t, err)
+
+	// The only admin can't be demoted or removed, whatever the case of the id
+	// (the API accepts uppercase UUIDs, which Postgres matches).
+	for _, id := range []string{user.ID, strings.ToUpper(user.ID)} {
+		_, _, err = repo.SetMember(ctx, company.ID, id, model.CompanyRoleMember)
+		assert.ErrorIs(t, err, repository.ErrLastCompanyAdmin, id)
+		_, _, err = repo.UpdateMemberRole(ctx, company.ID, id, model.CompanyRoleMember)
+		assert.ErrorIs(t, err, repository.ErrLastCompanyAdmin, id)
+		_, err = repo.RemoveMember(ctx, company.ID, id)
+		assert.ErrorIs(t, err, repository.ErrLastCompanyAdmin, id)
+	}
+	testutil.SetCompanyMember(t, db, company.ID, stranger.ID, model.CompanyRoleAdmin)
 
 	// RemoveMember drops the company's team roles only.
 	prev, err = repo.RemoveMember(ctx, company.ID, user.ID)
