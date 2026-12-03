@@ -30,7 +30,9 @@ func NewOnboardingService(
 func (s *OnboardingService) CreateCompanyForNewUser(
 	ctx context.Context, userID string, superAdmin bool, req *model.CreateCompanyRequest,
 ) (*model.Company, error) {
-	if err := validateName(&req.DisplayName, "displayName"); err != nil {
+	errs := validateName(&req.DisplayName, "displayName")
+	errs = append(errs, validateRelayProxyURL(&req.RelayProxyURL)...)
+	if err := errs.Err(); err != nil {
 		return nil, err
 	}
 	u, err := s.users.GetByID(ctx, userID)
@@ -45,7 +47,7 @@ func (s *OnboardingService) CreateCompanyForNewUser(
 			return nil, err
 		}
 	}
-	c, m, err := s.companies.CreateWithAdmin(ctx, req.DisplayName, req.Description, userID, s.mono)
+	c, m, err := s.companies.CreateWithAdmin(ctx, req, userID, s.mono)
 	if err != nil {
 		// The user joined a company (or was deleted) since the check above.
 		if errors.Is(err, repository.ErrConflictOrNotFound) {

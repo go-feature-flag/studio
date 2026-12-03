@@ -2,16 +2,25 @@
 // ../flags/flag-code-samples.
 //
 // Each sample initializes the OpenFeature GO Feature Flag provider. The
-// relay-proxy endpoint is hardcoded to the public GO Feature Flag URL — users
-// swap it for their own instance. The literal `<your-api-key>` placeholder is
-// replaced at render time with the API key the user selects (or left as-is
-// when the flagset has no keys).
+// `<your-relay-proxy-url>` placeholder is replaced at render time with the
+// company's relay proxy URL, or left as-is when none is set: a working-looking
+// default URL would send the flagset's real API key to that host when a sample
+// is copied unchanged. The literal `<your-api-key>`
+// placeholder is replaced at render time with the API key the user selects (or
+// left as-is when the flagset has no keys).
 //
 // Snippets are grounded in the official GO Feature Flag provider docs
 // (https://gofeatureflag.org). Keep them in sync when provider APIs change.
 
-export const SAMPLE_ENDPOINT = "https://api.gofeatureflag.io";
+import { isHttpUrl } from "./kind-form";
+
+export const SAMPLE_ENDPOINT = "<your-relay-proxy-url>";
 export const API_KEY_PLACEHOLDER = "<your-api-key>";
+
+// Same rule as the server: empty (keeps the placeholder) or an http(s) base URL
+// with nothing that would end or interpolate the double-quoted string it is
+// pasted into, and no query or fragment, which providers never need.
+export const isRelayProxyUrl = (v: string) => v === "" || (isHttpUrl(v) && !/[?#"\\$`]/.test(v));
 
 export type CodeSample = {
   /** Stable id used as the select/toggle value. */
@@ -20,7 +29,7 @@ export type CodeSample = {
   label: string;
   /** Prism language id passed to the syntax highlighter (see REGISTERED_LANGUAGES). */
   lang: string;
-  /** Snippet template containing the `<your-api-key>` placeholder. */
+  /** Snippet template containing the `<your-relay-proxy-url>` and `<your-api-key>` placeholders. */
   code: string;
 };
 
