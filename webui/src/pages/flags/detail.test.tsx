@@ -48,9 +48,6 @@ vi.mock("@refinedev/core", async () => {
 vi.mock("@/hooks/use-active-team", () => ({
   useActiveTeam: () => ({ activeTeamId: "team-1" }),
 }));
-vi.mock("@/hooks/use-active-company", () => ({
-  useActiveCompany: () => ({ activeCompanyId: "acme" }),
-}));
 
 vi.mock("@/hooks/use-recently-edited-flags", () => ({
   useInvalidateRecentlyEditedFlags: () => () => {},

@@ -9,8 +9,10 @@ const h = vi.hoisted(() => ({
   keys: [] as Array<{ id: string; label?: string; apiKey: string }>,
   isLoading: false,
   isError: false,
+  team: undefined as { companyId: string } | undefined,
   company: undefined as { relayProxyUrl: string } | undefined,
-  companyEnabled: undefined as boolean | undefined,
+  // Last useOne call per resource, to assert which company the URL comes from.
+  useOne: {} as Record<string, { id: string; enabled?: boolean }>,
   copyToClipboard: vi.fn().mockResolvedValue(true),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
@@ -43,16 +45,12 @@ vi.mock("@refinedev/core", async () => {
         },
       };
     },
-    useOne: (args: { queryOptions?: { enabled?: boolean } }) => {
-      h.companyEnabled = args.queryOptions?.enabled;
-      return { result: h.company };
+    useOne: (args: { resource: string; id: string; queryOptions?: { enabled?: boolean } }) => {
+      h.useOne[args.resource] = { id: args.id, enabled: args.queryOptions?.enabled };
+      return { result: args.resource === "teams" ? h.team : h.company };
     },
   };
 });
-
-vi.mock("@/hooks/use-active-company", () => ({
-  useActiveCompany: () => ({ activeCompanyId: "acme" }),
-}));
 
 vi.mock("@/lib/clipboard", () => ({
   copyToClipboard: (v: string) => h.copyToClipboard(v),
@@ -93,7 +91,9 @@ beforeEach(() => {
   h.keys = [];
   h.isLoading = false;
   h.isError = false;
+  h.team = undefined;
   h.company = undefined;
+  h.useOne = {};
   h.copyToClipboard.mockReset().mockResolvedValue(true);
   h.toastSuccess.mockReset();
   h.toastError.mockReset();
@@ -187,14 +187,17 @@ describe("FlagCodeSampleTab", () => {
     expect(h.toastError).not.toHaveBeenCalled();
   });
 
-  it("fills in the company's relay proxy URL in every language when it is set", () => {
+  it("fills in the relay proxy URL of the flag's own company in every language", () => {
     // `$&` would expand to the placeholder under a string replacement; a URL
     // holding "<your-api-key>" must not receive the key.
     h.company = { relayProxyUrl: "https://relay.acme.com/$&/<your-api-key>" };
+    h.team = { companyId: "owner-co" };
     h.keys = [{ id: "k1", label: "Prod", apiKey: "goff_abc" }];
-    render(<FlagCodeSampleTab flag={makeFlag()} canReadKeys={false} />);
+    render(<FlagCodeSampleTab flag={makeFlag()} canReadKeys={false} teamId="team-1" />);
 
-    expect(h.companyEnabled).toBe(true);
+    // The flagset's team decides the company, whichever company is selected.
+    expect(h.useOne.teams).toEqual({ id: "team-1", enabled: true });
+    expect(h.useOne.companies).toEqual({ id: "owner-co", enabled: true });
     for (const lang of ["Go", "Python", "Ruby"]) {
       fireEvent.click(screen.getByRole("radio", { name: lang }));
       expect(snippet()).toContain('"https://relay.acme.com/$&/<your-api-key>"');
@@ -207,6 +210,9 @@ describe("FlagCodeSampleTab", () => {
     h.company = { relayProxyUrl: "" };
     render(<FlagCodeSampleTab flag={makeFlag()} canReadKeys={false} />);
 
+    // Until the flagset (and so its team) loads, nothing is fetched.
+    expect(h.useOne.teams.enabled).toBe(false);
+    expect(h.useOne.companies.enabled).toBe(false);
     expect(snippet()).toContain("<your-relay-proxy-url>");
     expect(screen.getByText(/Replace <your-relay-proxy-url>/)).toBeTruthy();
   });

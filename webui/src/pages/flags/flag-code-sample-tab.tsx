@@ -18,12 +18,11 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { inferFlagType } from "@/components/flags/payload";
-import { useActiveCompany } from "@/hooks/use-active-company";
 import { API_URL } from "@/providers/constants";
 import { CodeBlock } from "@/components/ui/code-block";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Segmented } from "@/components/ui/segmented";
-import type { Company, Flag, FlagsetAPIKey, FlagType } from "@/types/api";
+import type { Company, Flag, FlagsetAPIKey, FlagType, Team } from "@/types/api";
 import {
   API_KEY_PLACEHOLDER,
   FLAG_SAMPLE_LANGUAGES,
@@ -33,8 +32,16 @@ import {
 } from "./flag-code-samples";
 
 // canReadKeys: listing API keys needs editor+ (viewers get a 403), so viewers
-// see the snippet with the key placeholder.
-export function FlagCodeSampleTab({ flag, canReadKeys }: { flag: Flag; canReadKeys: boolean }) {
+// see the snippet with the key placeholder. teamId is the flag's flagset team.
+export function FlagCodeSampleTab({
+  flag,
+  canReadKeys,
+  teamId,
+}: {
+  flag: Flag;
+  canReadKeys: boolean;
+  teamId?: string;
+}) {
   const t = useTranslate();
   const { query } = useCustom<FlagsetAPIKey[]>({
     url: `${API_URL}/flagsets/${flag.flagsetId}/api-keys`,
@@ -45,12 +52,19 @@ export function FlagCodeSampleTab({ flag, canReadKeys }: { flag: Flag; canReadKe
     },
   });
   const keys = Array.isArray(query.data?.data) ? query.data!.data : [];
-  // Company members can read the company, so every role gets the URL.
-  const { activeCompanyId } = useActiveCompany();
+  // The URL comes from the flag's own company, not the selected one: a super
+  // admin can open another company's flag, and its key must never be sent to a
+  // different company's relay proxy. Anyone who can see the flag can read its
+  // team and company, so every role gets the URL.
+  const { result: team } = useOne<Team>({
+    resource: "teams",
+    id: teamId ?? "",
+    queryOptions: { enabled: !!teamId },
+  });
   const { result: company } = useOne<Company>({
     resource: "companies",
-    id: activeCompanyId ?? "",
-    queryOptions: { enabled: !!activeCompanyId },
+    id: team?.companyId ?? "",
+    queryOptions: { enabled: !!team?.companyId },
   });
   const relayProxyUrl = company?.relayProxyUrl || SAMPLE_ENDPOINT;
 
