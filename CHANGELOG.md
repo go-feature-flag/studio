@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.1.0-beta.6](https://github.com/go-feature-flag/studio/compare/v0.1.0-beta.5...v0.1.0-beta.6) (2026-12-04)
+
+
+### 🚀 New Features
+
+* add a relay proxy with demo data to the root compose.yaml ([#165](https://github.com/go-feature-flag/studio/issues/165)) ([976235a](https://github.com/go-feature-flag/studio/commit/976235afde3adbb79e21e5474b54ac33ca9e4766))
+
+
+### 🐛 Bug Fixes
+
+* create flags with "enable on save" off disabled in one request (adds optional "disabled" on flag create) ([#185](https://github.com/go-feature-flag/studio/issues/185)) ([c795569](https://github.com/go-feature-flag/studio/commit/c795569bb7226b2a7c588e517fd7ff0e9014d75a)), closes [#170](https://github.com/go-feature-flag/studio/issues/170)
+* **server:** validate scheduled rollout steps the way GO Feature Flag applies them ([#183](https://github.com/go-feature-flag/studio/issues/183)) ([e471f3d](https://github.com/go-feature-flag/studio/commit/e471f3d736d8b57aa27ddcaff66f79dbb2bd3195))
+* **webui:** move focus like the browser when Tab closes a dropdown menu ([#192](https://github.com/go-feature-flag/studio/issues/192)) ([496eadb](https://github.com/go-feature-flag/studio/commit/496eadbf55aedd8ac00f36e263cb3988eb3c826f)), closes [#178](https://github.com/go-feature-flag/studio/issues/178)
+* **webui:** name flags beyond the first 200 in the audit log and "Recently edited" ([#188](https://github.com/go-feature-flag/studio/issues/188)) ([048b4c9](https://github.com/go-feature-flag/studio/commit/048b4c9ed935a0ab30c5dbf6d494ac645a4f9464)), closes [#173](https://github.com/go-feature-flag/studio/issues/173)
+* **webui:** stop code samples from sending the API key to api.gofeatureflag.io ([#184](https://github.com/go-feature-flag/studio/issues/184)) ([48f96b6](https://github.com/go-feature-flag/studio/commit/48f96b650844790d76adae5c7b6898f7620d74cc))
+
+
+### 📚 Documentation
+
+* refresh AGENTS.md for beta compatibility rules ([#166](https://github.com/go-feature-flag/studio/issues/166)) ([67a0f6c](https://github.com/go-feature-flag/studio/commit/67a0f6cd225d9e4a2e58fde76c6c5b1698acb54e))
+
 ## [0.1.0-beta.5](https://github.com/go-feature-flag/studio/compare/v0.1.0-beta.4...v0.1.0-beta.5) (2026-12-01)
 
 
