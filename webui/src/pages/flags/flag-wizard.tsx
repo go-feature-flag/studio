@@ -39,7 +39,7 @@ import { API_URL } from "@/providers/constants";
 import { defaultTrackEvents } from "@/providers/ui-config";
 import { useInvalidateRecentlyEditedFlags } from "@/hooks/use-recently-edited-flags";
 import { errMessage } from "@/lib/errors";
-import type { Flag, Flagset, FlagType } from "@/types/api";
+import type { Flagset, FlagType } from "@/types/api";
 
 // FlagWizard is the 3-step create flow (Basics → Rules → Review) shown in a
 // dialog. Editing happens inline on the flag detail page (see detail.tsx), not
@@ -224,34 +224,18 @@ export function FlagWizard({
           name: name.trim(),
           comment: comment.trim(),
           payload: buildPayload(),
+          disabled: !enableOnSave,
         },
         successNotification: false,
         errorNotification: false,
       },
       {
-        onSuccess: (resp) => {
-          const created = resp?.data as Flag | undefined;
-          const finish = () => {
-            toast.success(t("flag.wizard.created"));
-            setSubmitting(false);
-            onOpenChange(false);
-            onCreated();
-            invalidateRecentlyEdited();
-          };
-          if (!enableOnSave && created?.id) {
-            mutate(
-              {
-                url: `${API_URL}/flags/${created.id}/disable`,
-                method: "post",
-                values: { disabled: true },
-                successNotification: false,
-                errorNotification: false,
-              },
-              { onSuccess: finish, onError: finish },
-            );
-          } else {
-            finish();
-          }
+        onSuccess: () => {
+          toast.success(t("flag.wizard.created"));
+          setSubmitting(false);
+          onOpenChange(false);
+          onCreated();
+          invalidateRecentlyEdited();
         },
         onError: (err) => {
           setSubmitting(false);

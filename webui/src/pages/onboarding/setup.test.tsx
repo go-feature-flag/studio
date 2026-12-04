@@ -117,7 +117,7 @@ describe("OnboardingSetupPage", () => {
     expect(calls).toEqual([
       {
         path: "/onboarding/company",
-        body: { displayName: "Acme", description: "" },
+        body: { displayName: "Acme", description: "", relayProxyUrl: "" },
       },
       {
         path: "/companies/c1/teams",

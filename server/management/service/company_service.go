@@ -48,6 +48,7 @@ func (s *CompanyService) Create(
 	ctx context.Context, actorID string, req *model.CreateCompanyWithAdminRequest,
 ) (*model.Company, error) {
 	errs := validateName(&req.DisplayName, "displayName")
+	errs = append(errs, validateRelayProxyURL(&req.RelayProxyURL)...)
 	if strings.TrimSpace(req.AdminEmail) == "" {
 		errs = append(errs, model.ValidationError{Field: "adminEmail", Message: "company admin is required"})
 	}
@@ -69,7 +70,7 @@ func (s *CompanyService) Create(
 			return nil, err
 		}
 	}
-	c, m, err := s.companies.CreateWithAdmin(ctx, req.DisplayName, req.Description, admin.ID, s.mono)
+	c, m, err := s.companies.CreateWithAdmin(ctx, &req.CreateCompanyRequest, admin.ID, s.mono)
 	if err != nil {
 		// The user joined a company or was deleted since the check above.
 		return nil, writeError(err)
@@ -119,15 +120,21 @@ func (s *CompanyService) Update(
 	if err != nil {
 		return nil, err
 	}
+	var errs model.ValidationErrors
 	if req.DisplayName != nil {
-		if err := validateName(req.DisplayName, "displayName"); err != nil {
-			return nil, err
-		}
+		errs = append(errs, validateName(req.DisplayName, "displayName")...)
 	}
-	if !changes(req.DisplayName, before.DisplayName) && !changes(req.Description, before.Description) {
+	if req.RelayProxyURL != nil {
+		errs = append(errs, validateRelayProxyURL(req.RelayProxyURL)...)
+	}
+	if err := errs.Err(); err != nil {
+		return nil, err
+	}
+	if !changes(req.DisplayName, before.DisplayName) && !changes(req.Description, before.Description) &&
+		!changes(req.RelayProxyURL, before.RelayProxyURL) {
 		return before, nil
 	}
-	c, err := s.companies.Update(ctx, id, req.DisplayName, req.Description)
+	c, err := s.companies.Update(ctx, id, req.DisplayName, req.Description, req.RelayProxyURL)
 	if err != nil {
 		return nil, writeError(err)
 	}

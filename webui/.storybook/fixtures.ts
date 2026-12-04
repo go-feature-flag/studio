@@ -42,9 +42,10 @@ export const COMPANIES: Company[] = [
     id: "acme",
     displayName: "Acme Corp",
     description: "Makers of fine anvils and rocket skates",
+    relayProxyUrl: "https://relay-proxy.acme.example",
     ...stamp,
   },
-  { id: "globex", displayName: "Globex", description: "", ...stamp },
+  { id: "globex", displayName: "Globex", description: "", relayProxyUrl: "", ...stamp },
 ];
 
 export const TEAMS: Team[] = [
