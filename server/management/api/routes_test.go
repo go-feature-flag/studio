@@ -173,6 +173,8 @@ var routeCases = []struct {
 	{"GET", "/api/v1/teams/{team}/tags", member, "", 403},
 	{"GET", "/api/v1/teams/{team}/owners", viewer, "", 200},
 	{"GET", "/api/v1/teams/{team}/owners", member, "", 403},
+	{"GET", "/api/v1/teams/{team}/dashboard", viewer, "", 200},
+	{"GET", "/api/v1/teams/{team}/dashboard", member, "", 403},
 	{"GET", "/api/v1/flagsets/{flagset}/flags", viewer, "", 200},
 	{"GET", "/api/v1/flagsets/{flagset}/flags", member, "", 403},
 	{"POST", "/api/v1/flagsets/{flagset}/flags", editor, flagBody, 201},

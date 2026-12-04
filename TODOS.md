@@ -13,7 +13,12 @@ _Nothing open._
 
 ## P1 — Correctness bugs
 
-_Nothing open._
+- [ ] **[Server] Reject flag payloads with duplicate or case-variant keys.** `preparePayload` validates the raw bytes as `encoding/json` reads them (keys match case-insensitively, the last one wins), but stores the bytes re-marshalled by `orderedObject` (first position, last value), and the relay proxy reads them through jsonb (duplicates dropped, keys reordered). So the flag the relay proxy serves can differ from the one Studio validated:
+  - `{"variations":{"on":true,"off":false},"defaultRule":{"variation":"off"},"targeting":[{"query":"beta eq true","variation":"on"}],"Targeting":[]}` validates with no targeting rule, but jsonb orders `Targeting` first, so the relay proxy serves the rule Studio never checked (query cost limits included).
+  - `{"targeting":[],"variations":{"on":true,"off":false},"defaultRule":{"variation":"off"},"Targeting":[],"targeting":[{"query":"beta eq true","variation":"on"}]}` validates with the rule, but is stored as `{"targeting":[rule],…,"Targeting":[]}`, which Go then reads with no rule.
+  - `{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"diſable":true,"disable":null}` validates (`encoding/json` folds `ſ` to `s` and the last key, `null`, wins), but the `goff_flags` view's `|| {"disable": …}` only replaces the exact key `disable`, so the relay proxy decodes `diſable: true` and serves the flag disabled.
+
+  The home dashboard reads payloads through jsonb like the relay proxy, so duplicate and case-variant keys resolve the same way there, except for the view's exact-key `disable` override (third payload: the dashboard calls the flag stale). Fix: reject keys that are duplicates or equal under `encoding/json`'s folding (`bytes.EqualFold`-like: `ſ`→`s`, `K`→`k`, so ASCII lowercasing isn't enough) at every level in `ParseFlagPayload`, or re-validate the bytes actually stored, read back as jsonb.
 
 ## P2 — Hardening and hygiene
 
@@ -31,8 +36,7 @@ _Nothing open._
 - [ ] **[CI] Pin the actions in `webui.yml` by commit hash.** `actions/checkout@v7`, `pnpm/action-setup@v6`, `setup-node@v7` and `codecov-action@v7` use mutable tags, unlike `server.yml` and `ci.yml`. A retagged action would run in CI with the Codecov token. Pin them like the other workflows.
 
 - [ ] **[Server] Feed the parts of the home dashboard the API can't serve yet.** `webui/src/pages/home/` ships a frontend-only v1 that leaves out several things from the design:
-  - **Summary endpoint.** Totals and stale counts come from the first 200 flags (`?pageSize=200`), so they are wrong for bigger teams. Each running rollout also costs one `GET /flags/:id` to read its dates. Add `GET /teams/:id/dashboard` returning counts, the rollout windows and the number of distinct actors over 7 days (the "by N people" line).
-  - **Stale flags.** The 30-day rule needs a "distribution last changed" timestamp, because `updatedAt` also moves on enable/disable.
+  - **Distinct actors.** The "by N people" line needs the number of distinct actors over 7 days; add it to `GET /teams/:id/dashboard`.
   - **Missing concepts.** There is no data at all for:
     - retriever sync status per flagset ("Synced / Retrying")
     - evaluation telemetry ("no evaluations in 14 days")

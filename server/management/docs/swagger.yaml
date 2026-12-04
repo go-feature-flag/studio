@@ -253,6 +253,25 @@ definitions:
     - adminEmail
     - name
     type: object
+  model.DashboardRollout:
+    properties:
+      disabled:
+        type: boolean
+      end:
+        $ref: '#/definitions/model.RolloutStep'
+      flagsetId:
+        type: string
+      id:
+        type: string
+      initial:
+        allOf:
+        - $ref: '#/definitions/model.RolloutStep'
+        description: |-
+          Initial and End are the rollout steps as stored: GO Feature Flag reads a
+          missing initial percentage as 0 and a missing end one as 100.
+      name:
+        type: string
+    type: object
   model.DisableFlagRequest:
     properties:
       disabled:
@@ -976,6 +995,15 @@ definitions:
       comment:
         type: string
     type: object
+  model.RolloutStep:
+    properties:
+      date:
+        type: string
+      percentage:
+        type: number
+      variation:
+        type: string
+    type: object
   model.RotateRelayProxySecretRequest:
     properties:
       keepPreviousSeconds:
@@ -986,6 +1014,23 @@ definitions:
         maximum: 2592000
         minimum: 0
         type: integer
+    type: object
+  model.StaleFlag:
+    properties:
+      flagsetId:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      servedSince:
+        description: |-
+          ServedSince is when the flag started serving it to everyone, as far as
+          Studio knows: the last distribution change, due scheduled step or rollout end.
+        type: string
+      variation:
+        description: Variation is the variation served to everyone.
+        type: string
     type: object
   model.Team:
     properties:
@@ -1001,6 +1046,39 @@ definitions:
         type: string
       updatedAt:
         type: string
+    type: object
+  model.TeamDashboard:
+    properties:
+      attentionCount:
+        description: AttentionCount counts the flags that are stale, unowned or both.
+        type: integer
+      rolloutCount:
+        description: |-
+          RolloutCount counts the flags whose default rule, with its due scheduled
+          steps, is a progressive rollout that hasn't reached its end date.
+        type: integer
+      rollouts:
+        description: Rollouts lists the first of those flags, most recently updated
+          first.
+        items:
+          $ref: '#/definitions/model.DashboardRollout'
+        type: array
+      stale:
+        description: Stale lists the first stale flags, unchanged the longest first.
+        items:
+          $ref: '#/definitions/model.StaleFlag'
+        type: array
+      staleCount:
+        description: |-
+          StaleCount counts the enabled flags that have served one variation to
+          every evaluation context with a targeting key for 30 days: no distribution
+          change, due scheduled step or rollout end in that time, and no scheduled
+          step still to come. A finished progressive rollout serving its end
+          variation to everyone counts. See servedToEveryone for the rule.
+        type: integer
+      unownedCount:
+        description: UnownedCount counts the flags whose current version has no author.
+        type: integer
     type: object
   model.TeamMember:
     properties:
@@ -3238,6 +3316,53 @@ paths:
       summary: Update a team member's role (team admin)
       tags:
       - teams
+  /teams/{teamId}/dashboard:
+    get:
+      description: |-
+        Counts every live flag of the team, as GO Feature Flag evaluates it now (due scheduled steps
+        applied, so a due step can enable or disable it). A flag is stale when it is enabled and has
+        served one variation to every evaluation context with a targeting key for 30 days: no active
+        targeting rule, custom bucketing key or experimentation, a default rule serving one variation (a
+        single variation, a split with one non-zero share, or a progressive rollout past its end date at
+        100% or between the same variation), no scheduled step still to
+        come, and no distribution change, due step or rollout end in the last 30 days. A distribution
+        change is a saved version changing any payload field but metadata, trackEvents and version;
+        enabling or disabling a flag isn't one. Rollouts are progressive rollouts not yet past their
+        end date. Lists at most 5 stale flags (serving the longest first) and 5 rollouts (most recently
+        updated first).
+      parameters:
+      - description: team id
+        in: path
+        name: teamId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/model.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.TeamDashboard'
+              type: object
+        "401":
+          description: no valid session
+          schema:
+            $ref: '#/definitions/model.APIResponse'
+        "403":
+          description: insufficient role
+          schema:
+            $ref: '#/definitions/model.APIResponse'
+        "404":
+          description: not found, or a malformed id
+          schema:
+            $ref: '#/definitions/model.APIResponse'
+      summary: Summarize a team's flags for the home dashboard
+      tags:
+      - flags
   /teams/{teamId}/flags:
     get:
       parameters:
