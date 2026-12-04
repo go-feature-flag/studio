@@ -28,10 +28,10 @@ func NewFlagService(
 	return &FlagService{db: db, flags: flags, versions: versions, flagsets: flagsets, audit: audit}
 }
 
-// Create creates the flag with its first version, current pointer and tag
-// mirror in one transaction, audited in the same transaction. The repository
-// locks the live flagset, so a flag can't be created under a flagset being
-// deleted (ErrNotFound).
+// Create creates the flag (off when req.Disabled) with its first version,
+// current pointer and tag mirror in one transaction, audited in the same
+// transaction. The repository locks the live flagset, so a flag can't be
+// created under a flagset being deleted (ErrNotFound).
 func (s *FlagService) Create(
 	ctx context.Context, actorID, flagsetID string, req *model.CreateFlagRequest,
 ) (*model.Flag, error) {
@@ -53,6 +53,12 @@ func (s *FlagService) Create(
 		}
 		if _, err := saveFlagVersion(ctx, tx, s.flags, s.versions, f, payload, req.Comment, actorID); err != nil {
 			return err
+		}
+		if req.Disabled {
+			if err := s.flags.SetDisabled(ctx, tx, f.ID, true, &actorID); err != nil {
+				return err
+			}
+			f.Disabled = true
 		}
 		out = f
 		return s.audit.Record(ctx, tx, repository.AuditInput{

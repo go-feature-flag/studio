@@ -304,7 +304,8 @@
       },
       "codeSample": {
         "title": "Code sample",
-        "desc": "Evaluate this flag with the OpenFeature SDK in your language"
+        "desc": "Evaluate this flag with the OpenFeature SDK in your language. Replace <your-relay-proxy-url> with the URL of your relay proxy.",
+        "descWithUrl": "Evaluate this flag with the OpenFeature SDK in your language."
       },
       "enabled": "Enabled",
       "disabled": "Disabled",
@@ -735,7 +736,8 @@
       "submitting": "Creating...",
       "success": "Company created",
       "error": "Failed to create company",
-      "nameRequired": "Name is required"
+      "nameRequired": "Name is required",
+      "relayProxyUrlHint": "Optional. Where your applications reach the relay proxy, used in the flag code samples. You can change it later in the company settings."
     },
     "join": {
       "title": "Ask a company admin to add you",
@@ -796,6 +798,15 @@
     }
   },
   "company": {
+    "relayProxyUrl": {
+      "title": "Relay proxy URL",
+      "description": "Where your applications reach the relay proxy. Flag code samples use it instead of the <your-relay-proxy-url> placeholder.",
+      "label": "Relay proxy URL",
+      "placeholder": "https://relay-proxy.example.com",
+      "hint": "Leave empty to keep the placeholder in the code samples.",
+      "invalid": "Enter an http:// or https:// URL without a query, a fragment or any of \" \\ $ `.",
+      "saved": "Relay proxy URL saved"
+    },
     "relayProxy": {
       "title": "Relay proxy configuration",
       "description": "Relay proxies (v1.59.2 or later) load every flagset of this company and their flags from Studio, authenticated with the company's secret.",

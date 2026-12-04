@@ -356,56 +356,39 @@ describe("FlagWizard create", () => {
     await user.click(btn("Create flag"));
   }
 
-  it("posts the flag to the selected flagset and closes on success", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    const { onCreated } = renderWizard();
-    await fillAndSubmit(user);
-
-    expect(h.mutate).toHaveBeenCalledTimes(1);
-    const [args, cbs] = h.mutate.mock.calls[0];
-    expect(args.url).toMatch(/\/flagsets\/fs-2\/flags$/);
-    expect(args.method).toBe("post");
-    expect(args.values).toEqual({
-      name: "my-flag",
-      comment: "feat: add",
-      payload: {
-        variations: { enabled: true, disabled: false },
-        metadata: { description: "Checkout banner", tags: ["beta"] },
-        defaultRule: { variation: "enabled" },
-        trackEvents: true,
-      },
-    });
-    expect(btn("Create flag")).toBeDisabled();
-
-    act(() => cbs.onSuccess({ data: { id: "flag-new" } }));
-    expect(h.mutate).toHaveBeenCalledTimes(1); // enabled on save: no disable call
-    expect(h.toastSuccess).toHaveBeenCalledWith("Flag created");
-    expect(onCreated).toHaveBeenCalled();
-    expect(h.invalidate).toHaveBeenCalled();
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  });
-
-  const disableTests = [
-    { name: "disable succeeds", settle: "onSuccess" as const },
-    { name: "disable fails", settle: "onError" as const },
+  const createTests = [
+    { name: "enabled on save", disableOnSave: false },
+    { name: "disabled on save", disableOnSave: true },
   ];
-  for (const tt of disableTests) {
-    it(`disables the new flag when 'Enable on save' is off (${tt.name})`, async () => {
+  for (const tt of createTests) {
+    it(`posts the flag to the selected flagset in one request and closes on success (${tt.name})`, async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       const { onCreated } = renderWizard();
-      await fillAndSubmit(user, { disableOnSave: true });
+      await fillAndSubmit(user, { disableOnSave: tt.disableOnSave });
 
-      act(() => h.mutate.mock.calls[0][1].onSuccess({ data: { id: "flag-new" } }));
-      expect(h.mutate).toHaveBeenCalledTimes(2);
-      const [args, cbs] = h.mutate.mock.calls[1];
-      expect(args.url).toMatch(/\/flags\/flag-new\/disable$/);
-      expect(args.values).toEqual({ disabled: true });
-      expect(onCreated).not.toHaveBeenCalled();
+      expect(h.mutate).toHaveBeenCalledTimes(1);
+      const [args, cbs] = h.mutate.mock.calls[0];
+      expect(args.url).toMatch(/\/flagsets\/fs-2\/flags$/);
+      expect(args.method).toBe("post");
+      expect(args.values).toEqual({
+        name: "my-flag",
+        comment: "feat: add",
+        payload: {
+          variations: { enabled: true, disabled: false },
+          metadata: { description: "Checkout banner", tags: ["beta"] },
+          defaultRule: { variation: "enabled" },
+          trackEvents: true,
+        },
+        disabled: tt.disableOnSave,
+      });
+      expect(btn("Create flag")).toBeDisabled();
 
-      // The flag exists either way, so the wizard finishes even if disabling fails.
-      act(() => cbs[tt.settle]());
+      act(() => cbs.onSuccess({ data: { id: "flag-new" } }));
+      expect(h.mutate).toHaveBeenCalledTimes(1);
       expect(h.toastSuccess).toHaveBeenCalledWith("Flag created");
       expect(onCreated).toHaveBeenCalled();
+      expect(h.invalidate).toHaveBeenCalled();
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     });
   }
 

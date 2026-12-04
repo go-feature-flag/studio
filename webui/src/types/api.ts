@@ -53,6 +53,8 @@ export interface Company {
   id: string;
   displayName: string;
   description: string;
+  // "" when unset: the code samples keep the <your-relay-proxy-url> placeholder.
+  relayProxyUrl: string;
   createdAt: string;
   updatedAt: string;
 }

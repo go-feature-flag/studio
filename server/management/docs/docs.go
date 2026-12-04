@@ -3861,6 +3861,11 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "relayProxyUrl": {
+                    "description": "RelayProxyURL is filled into the code samples; \"\" when unset.",
+                    "type": "string",
+                    "example": "https://relay-proxy.acme.com"
+                },
                 "updatedAt": {
                     "type": "string"
                 }
@@ -3942,6 +3947,11 @@ const docTemplate = `{
                 "displayName": {
                     "type": "string",
                     "example": "Acme Corp"
+                },
+                "relayProxyUrl": {
+                    "description": "RelayProxyURL is an optional http(s) base URL, filled into the code samples:\nno query, fragment or any of \" \\ $ ` + "`" + `.",
+                    "type": "string",
+                    "example": "https://relay-proxy.acme.com"
                 }
             }
         },
@@ -3962,6 +3972,11 @@ const docTemplate = `{
                 "displayName": {
                     "type": "string",
                     "example": "Acme Corp"
+                },
+                "relayProxyUrl": {
+                    "description": "RelayProxyURL is an optional http(s) base URL, filled into the code samples:\nno query, fragment or any of \" \\ $ ` + "`" + `.",
+                    "type": "string",
+                    "example": "https://relay-proxy.acme.com"
                 }
             }
         },
@@ -3975,6 +3990,11 @@ const docTemplate = `{
                 "comment": {
                     "type": "string",
                     "example": "initial rollout"
+                },
+                "disabled": {
+                    "description": "Disabled creates the flag off in the same transaction, so it is never\nserved enabled, not even between two requests.",
+                    "type": "boolean",
+                    "example": false
                 },
                 "name": {
                     "type": "string",
@@ -5130,6 +5150,11 @@ const docTemplate = `{
                 },
                 "displayName": {
                     "type": "string"
+                },
+                "relayProxyUrl": {
+                    "description": "RelayProxyURL is an http(s) base URL (no query, fragment or any of \" \\ $ ` + "`" + `);\n\"\" clears it.",
+                    "type": "string",
+                    "example": "https://relay-proxy.acme.com"
                 }
             }
         },

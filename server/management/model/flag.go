@@ -49,6 +49,9 @@ type CreateFlagRequest struct {
 	Name    string          `json:"name" validate:"required" example:"new-checkout"`
 	Comment string          `json:"comment,omitempty" example:"initial rollout"`
 	Payload json.RawMessage `json:"payload" swaggertype:"object" validate:"required"`
+	// Disabled creates the flag off in the same transaction, so it is never
+	// served enabled, not even between two requests.
+	Disabled bool `json:"disabled,omitempty" example:"false"`
 }
 
 type UpdateFlagRequest struct {
@@ -660,7 +663,14 @@ func ValidateFlagPayload(p coredto.DTO) ValidationErrors {
 		// evaluated flag, but they are still parsed and stored.
 		stepErrs := validateTargetingCost(prefix, step.GetRules())
 		if len(stepErrs) == 0 {
-			at := flagAt(authored, *step.Date)
+			at, err := flagAt(authored, *step.Date)
+			if err != nil {
+				errs = append(errs, ValidationError{
+					Field:   prefix,
+					Message: "the scheduled steps due at this date cannot be applied: a step edits a rule that is incomplete",
+				})
+				continue
+			}
 			stepErrs = validateFlag(prefix, at)
 			if t := variationsType(at.GetVariations()); len(stepErrs) == 0 && t != flagType {
 				stepErrs = ValidationErrors{{
@@ -791,27 +801,40 @@ func validateProgressiveRollout(field string, pr flag.ProgressiveRollout) Valida
 	return errs
 }
 
-// flagAt returns the flag as GOFF evaluates it at date: every scheduled step
-// dated at or before date merged in, in order. It mirrors core v0.7.1's
-// unexported InternalFlag.applyScheduledRolloutSteps, including merging each
-// step's targeting into the authored rules rather than the previous step's
-// result. Keep it in sync when bumping the core module.
-func flagAt(f flag.InternalFlag, date time.Time) flag.InternalFlag {
+// flagAt returns the flag as GOFF evaluates it at date. It mirrors core v0.8.2's
+// unexported InternalFlag.applyScheduledRolloutSteps, which core does not
+// export: keep it in sync when bumping the core module.
+func flagAt(f flag.InternalFlag, date time.Time) (flag.InternalFlag, error) {
 	at := cloneFlag(f)
-	for _, step := range *f.Scheduled {
-		if step.Date == nil || step.Date.After(date) {
-			continue
+	// Steps come from the clone: merging aliases step rules into at.Rules and
+	// mutates them, which must not leak into the caller's flag.
+	var due []flag.ScheduledStep
+	for _, step := range *at.Scheduled {
+		if step.Date != nil && !step.Date.After(date) {
+			due = append(due, step)
 		}
-		// Merge into a fresh copy: MergeSetOfRules mutates the rules it is given.
-		authored := cloneFlag(f)
-		at.Rules = flag.MergeSetOfRules(authored.GetRules(), step.GetRules())
+	}
+	// Stable, so steps sharing a date apply in declaration order and the last wins.
+	slices.SortStableFunc(due, func(a, b flag.ScheduledStep) int { return a.Date.Compare(*b.Date) })
+	for _, step := range due {
+		if err := coreMerge(func() {
+			at.Rules = flag.MergeSetOfRules(at.GetRules(), step.GetRules())
+			if step.DefaultRule != nil {
+				at.DefaultRule.MergeRules(*step.DefaultRule)
+			}
+		}); err != nil {
+			return flag.InternalFlag{}, err
+		}
 		if step.Disable != nil {
 			at.Disable = step.Disable
 		}
-		if step.DefaultRule != nil {
-			at.DefaultRule.MergeRules(*step.DefaultRule)
+		if step.TrackEvents != nil {
+			at.TrackEvents = step.TrackEvents
 		}
 		maps.Copy(at.GetVariations(), step.GetVariations())
+		if step.Version != nil {
+			at.Version = step.Version
+		}
 		if x := step.Experimentation; x != nil {
 			if at.Experimentation == nil {
 				at.Experimentation = &flag.ExperimentationRollout{}
@@ -824,7 +847,23 @@ func flagAt(f flag.InternalFlag, date time.Time) flag.InternalFlag {
 			}
 		}
 	}
-	return at
+	return at, nil
+}
+
+// coreMerge runs core's rule merge and turns its panic into an error. Core
+// dereferences nil on some malformed steps (a step editing the progressiveRollout
+// of a rule an earlier step added without initial or end), so the panic is a plain
+// runtime error that can't be told apart by value. Core evaluation hits the same
+// panic, so the flag is invalid, not a server error. Only core's calls run here,
+// so a panic in Studio's own code still surfaces.
+func coreMerge(merge func()) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("%v", r)
+		}
+	}()
+	merge()
+	return nil
 }
 
 // cloneFlag deep-copies a flag through JSON, as GOFF does before applying
