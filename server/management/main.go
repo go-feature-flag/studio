@@ -198,7 +198,10 @@ func newRouter(ctx context.Context, cfg *config.Config, log *slog.Logger, db *re
 		WebUI:  webuiFS,
 		Ready:  db.Pool.Ping,
 	}
-	services := api.Services{Auth: authSvc, Companies: companySvc, Teams: teamSvc, Flagsets: flagsetSvc, Flags: flagSvc}
+	services := api.Services{
+		Auth: authSvc, Companies: companySvc, Teams: teamSvc, Flagsets: flagsetSvc, Flags: flagSvc,
+		RateLimits: repository.NewRateLimitRepo(db),
+	}
 	return api.New(*cfg, log, handlers, services), nil
 }
 
