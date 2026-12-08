@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { AuditEntry, FlagInstance, Flagset } from "@/types/api";
-import { dayPart, firstName, flagTotals, staleVariation, targetName } from "./dashboard";
+import type { AuditEntry, Flagset } from "@/types/api";
+import { dayPart, firstName, flagTotals, targetName } from "./dashboard";
 
 describe("dayPart", () => {
   const tests = [
@@ -42,25 +42,6 @@ describe("flagTotals", () => {
   for (const tt of tests) {
     it(tt.name, () => {
       expect(flagTotals(tt.input)).toEqual(tt.want);
-    });
-  }
-});
-
-describe("staleVariation", () => {
-  const flag = (over: Partial<FlagInstance>) =>
-    ({ id: "f", name: "f", disabled: false, targetingRuleCount: 0, distribution: { off: 100 }, ...over }) as FlagInstance;
-  const tests = [
-    { name: "single variation at 100%", input: flag({}), want: "off" },
-    { name: "no targetingRuleCount reads as none", input: flag({ targetingRuleCount: undefined }), want: "off" },
-    { name: "split distribution", input: flag({ distribution: { on: 50, off: 50 } }), want: undefined },
-    { name: "has targeting rules", input: flag({ targetingRuleCount: 1 }), want: undefined },
-    { name: "disabled flag", input: flag({ disabled: true }), want: undefined },
-    { name: "progressive rollout", input: flag({ distribution: undefined, progressiveRollout: { from: 0, to: 100 } }), want: undefined },
-    { name: "no distribution", input: flag({ distribution: undefined }), want: undefined },
-  ];
-  for (const tt of tests) {
-    it(tt.name, () => {
-      expect(staleVariation(tt.input)).toBe(tt.want);
     });
   }
 });

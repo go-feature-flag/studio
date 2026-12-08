@@ -1,4 +1,4 @@
-import { useCustom, useTranslate } from "@refinedev/core";
+import { useTranslate } from "@refinedev/core";
 import { Link } from "react-router";
 import { Progress } from "@/components/ui/progress";
 import {
@@ -6,13 +6,12 @@ import {
   rolloutPercent,
   rolloutStatus,
 } from "@/components/flags/rollout-curve";
-import { API_URL } from "@/providers/constants";
-import type { Flag, FlagInstance } from "@/types/api";
+import type { DashboardRollout } from "@/types/api";
 import { CARD_LIMIT } from "./dashboard";
 import { SectionCard, SectionEmpty } from "./section-card";
 
 // RolloutsCard shows where each progressive rollout stands today.
-export function RolloutsCard({ rollouts }: { rollouts: FlagInstance[] }) {
+export function RolloutsCard({ rollouts }: { rollouts: DashboardRollout[] }) {
   const t = useTranslate();
   return (
     <SectionCard
@@ -29,25 +28,17 @@ export function RolloutsCard({ rollouts }: { rollouts: FlagInstance[] }) {
   );
 }
 
-// The list summary has no dates, so each row reads its flag (shared ["flag", id]
-// cache with the detail page) to place "now" on the rollout window.
-// ponytail: one request per row (max CARD_LIMIT); a dashboard summary endpoint
-// would fold these into one. See TODOS.md.
-function RolloutRow({ flag }: { flag: FlagInstance }) {
+// RolloutRow places "now" on the rollout window.
+function RolloutRow({ flag }: { flag: DashboardRollout }) {
   const t = useTranslate();
-  const { query } = useCustom<Flag>({
-    url: `${API_URL}/flags/${flag.id}`,
-    method: "get",
-    queryOptions: { queryKey: ["flag", flag.id] },
-  });
-  const pr = query.data?.data?.payload?.defaultRule?.progressiveRollout;
-  const startTs = pr?.initial?.date ? new Date(pr.initial.date).getTime() : Number.NaN;
-  const endTs = pr?.end?.date ? new Date(pr.end.date).getTime() : Number.NaN;
+  const { initial, end } = flag;
+  const startTs = initial?.date ? new Date(initial.date).getTime() : Number.NaN;
+  const endTs = end?.date ? new Date(end.date).getTime() : Number.NaN;
   const known = !Number.isNaN(startTs) && !Number.isNaN(endTs);
 
   const now = Date.now();
   const pct = known
-    ? rolloutPercent(now, startTs, endTs, pr?.initial?.percentage ?? 0, pr?.end?.percentage ?? 100)
+    ? rolloutPercent(now, startTs, endTs, initial?.percentage ?? 0, end?.percentage ?? 100)
     : undefined;
   let detail = "";
   if (known) {
