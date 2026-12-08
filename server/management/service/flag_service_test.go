@@ -51,30 +51,48 @@ func TestFlagServiceCreate(t *testing.T) {
 	fs := flagsetWithTeam(t, db)
 	actor := testutil.SeedUser(t, db, "actor@acme.com", "Actor", true)
 
-	t.Run("happy path creates flag + version transactionally", func(t *testing.T) {
-		f, err := svc.Create(ctx, actor.ID, fs.ID, &model.CreateFlagRequest{
-			Name:    "my-flag",
-			Comment: "initial",
-			Payload: json.RawMessage(testutil.DefaultFlagPayload),
+	happy := []struct {
+		name     string
+		disabled bool
+	}{
+		{name: "on-flag"},
+		{name: "off-flag", disabled: true},
+	}
+	for _, tt := range happy {
+		t.Run(fmt.Sprintf("happy path creates flag + version transactionally (disabled=%t)", tt.disabled), func(t *testing.T) {
+			f, err := svc.Create(ctx, actor.ID, fs.ID, &model.CreateFlagRequest{
+				Name:     tt.name,
+				Comment:  "initial",
+				Payload:  json.RawMessage(testutil.DefaultFlagPayload),
+				Disabled: tt.disabled,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tt.name, f.Name)
+			assert.Equal(t, tt.disabled, f.Disabled)
+			// version row created and set as current
+			require.NotNil(t, f.CurrentVersionID)
+			require.NotNil(t, f.CurrentVersion)
+			assert.Equal(t, 1, *f.CurrentVersion)
+			assert.Equal(t, 1, versionRowCount(t, db, f.ID))
+
+			// current_version_id persisted on the flag row
+			stored, err := svc.Get(ctx, f.ID)
+			require.NoError(t, err)
+			require.NotNil(t, stored.CurrentVersionID)
+			assert.Equal(t, *f.CurrentVersionID, *stored.CurrentVersionID)
+			assert.Equal(t, tt.disabled, stored.Disabled)
+
+			// flagType metadata injected into stored payload
+			assert.Contains(t, string(stored.Payload), "flagType")
+			var audits int
+			var auditDisabled bool
+			require.NoError(t, db.Pool.QueryRow(ctx, `SELECT COUNT(*), bool_and((after->>'disabled')::bool)
+				FROM audit_log WHERE target_type = $1 AND target_id = $2 AND action = $3`,
+				model.AuditTargetFlag, f.ID, model.AuditActionCreate).Scan(&audits, &auditDisabled))
+			assert.Equal(t, 1, audits)
+			assert.Equal(t, tt.disabled, auditDisabled)
 		})
-		require.NoError(t, err)
-		assert.Equal(t, "my-flag", f.Name)
-		// version row created and set as current
-		require.NotNil(t, f.CurrentVersionID)
-		require.NotNil(t, f.CurrentVersion)
-		assert.Equal(t, 1, *f.CurrentVersion)
-		assert.Equal(t, 1, versionRowCount(t, db, f.ID))
-
-		// current_version_id persisted on the flag row
-		stored, err := svc.Get(ctx, f.ID)
-		require.NoError(t, err)
-		require.NotNil(t, stored.CurrentVersionID)
-		assert.Equal(t, *f.CurrentVersionID, *stored.CurrentVersionID)
-
-		// flagType metadata injected into stored payload
-		assert.Contains(t, string(stored.Payload), "flagType")
-		assert.Equal(t, 1, auditCount(t, db, model.AuditActionCreate, model.AuditTargetFlag))
-	})
+	}
 
 	validation := []struct {
 		name       string
@@ -263,12 +281,22 @@ func TestFlagServiceWritesAreAtomic(t *testing.T) {
 	_, err := db.Pool.Exec(ctx, `CREATE FUNCTION fail_write() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN RAISE EXCEPTION 'write down'; END $$`)
 	require.NoError(t, err)
+	writeRows := func(t *testing.T) (n [3]int) {
+		t.Helper()
+		require.NoError(t, db.Pool.QueryRow(ctx, `SELECT (SELECT COUNT(*) FROM flag_versions),
+			(SELECT COUNT(*) FROM flag_tags), (SELECT COUNT(*) FROM audit_log)`).Scan(&n[0], &n[1], &n[2]))
+		return n
+	}
+	rowsBefore := writeRows(t)
 
+	// disabledOnly: the trigger hits only the disable step of a disabled
+	// create; plain creates and saves don't touch that column.
 	tests := []struct {
-		table, event              string
-		disableFails, deleteFails bool
+		table, event                            string
+		disableFails, deleteFails, disabledOnly bool
 	}{
 		{table: "audit_log", event: "INSERT", disableFails: true, deleteFails: true},
+		{table: "flags", event: "UPDATE OF disabled", disableFails: true, disabledOnly: true},
 		{table: "flag_versions", event: "INSERT"},
 		{table: "flags", event: "UPDATE", disableFails: true, deleteFails: true},
 		{table: "flag_tags", event: "INSERT"},
@@ -283,11 +311,16 @@ func TestFlagServiceWritesAreAtomic(t *testing.T) {
 				_, _ = db.Pool.Exec(context.Background(), "DROP TRIGGER fail_write ON "+tt.table)
 			})
 
-			_, err = svc.Create(ctx, actor.ID, fs.ID, &model.CreateFlagRequest{Name: "new", Payload: tagged})
+			_, err = svc.Create(ctx, actor.ID, fs.ID,
+				&model.CreateFlagRequest{Name: "new", Payload: tagged, Disabled: true})
 			require.ErrorContains(t, err, "write down")
-			_, err = svc.Update(ctx, actor.ID, flag.ID, &model.UpdateFlagRequest{
-				Payload: json.RawMessage(testutil.DefaultFlagPayload)})
-			require.ErrorContains(t, err, "write down")
+			if !tt.disabledOnly {
+				_, err = svc.Create(ctx, actor.ID, fs.ID, &model.CreateFlagRequest{Name: "new", Payload: tagged})
+				require.ErrorContains(t, err, "write down")
+				_, err = svc.Update(ctx, actor.ID, flag.ID, &model.UpdateFlagRequest{
+					Payload: json.RawMessage(testutil.DefaultFlagPayload)})
+				require.ErrorContains(t, err, "write down")
+			}
 			if tt.disableFails {
 				require.ErrorContains(t, svc.SetDisabled(ctx, actor.ID, flag.ID, true), "write down")
 			}
@@ -298,6 +331,7 @@ func TestFlagServiceWritesAreAtomic(t *testing.T) {
 			var created int
 			require.NoError(t, db.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM flags WHERE name = 'new'`).Scan(&created))
 			assert.Zero(t, created, "no flag left behind")
+			assert.Equal(t, rowsBefore, writeRows(t), "no version, tag or audit entry left behind")
 			got, err := svc.Get(ctx, flag.ID)
 			require.NoError(t, err, "not deleted")
 			assert.False(t, got.Disabled, "not disabled")

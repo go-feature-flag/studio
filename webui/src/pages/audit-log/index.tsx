@@ -6,12 +6,7 @@ import { ListView } from "@/components/refine-ui/views/list-view";
 import { Button } from "@/components/ui/button";
 import { useActiveTeam } from "@/hooks/use-active-team";
 import { API_URL } from "@/providers/constants";
-import type {
-  AuditEntry,
-  Flagset,
-  FlagInstance,
-  PaginatedResponse,
-} from "@/types/api";
+import type { AuditEntry, Flagset, PaginatedResponse } from "@/types/api";
 import { ActionBreakdown } from "./action-breakdown";
 import { AuditFilters } from "./audit-filters";
 import { EventDetail } from "./event-detail";
@@ -97,13 +92,7 @@ export function AuditLogPage() {
     });
   }, [pageData, page, serverKey]);
 
-  // Resolve target UUIDs -> names via the team's flags & flagsets.
-  // ponytail: names resolved for the first 200 flags only (pageSize cap); add an ?ids= filter if teams outgrow it.
-  const { query: flagsQuery } = useCustom<PaginatedResponse<FlagInstance>>({
-    url: `${API_URL}/teams/${activeTeamId}/flags?pageSize=200`,
-    method: "get",
-    queryOptions: { queryKey: ["team-flags", activeTeamId], enabled: !!activeTeamId },
-  });
+  // Flag targets come named by the server; flagset ids resolve via this list.
   const { query: flagsetsQuery } = useCustom<Flagset[]>({
     url: `${API_URL}/teams/${activeTeamId}/flagsets`,
     method: "get",
@@ -111,11 +100,10 @@ export function AuditLogPage() {
   });
   const nameById = useMemo(() => {
     const m = new Map<string, string>();
-    for (const f of flagsQuery.data?.data?.data ?? []) m.set(f.id, f.name);
     if (Array.isArray(flagsetsQuery.data?.data))
       for (const fs of flagsetsQuery.data!.data) m.set(fs.id, fs.name);
     return m;
-  }, [flagsQuery.data, flagsetsQuery.data]);
+  }, [flagsetsQuery.data]);
 
   const resolveTarget = (e: AuditEntry): string => {
     if (e.targetType === "team" && e.targetId === activeTeamId && teamName)
@@ -125,7 +113,7 @@ export function AuditLogPage() {
       const snap = (e.after ?? e.before) as { label?: unknown } | null | undefined;
       if (typeof snap?.label === "string") return snap.label;
     }
-    return nameById.get(e.targetId) ?? e.targetId;
+    return e.targetName ?? nameById.get(e.targetId) ?? e.targetId;
   };
 
   const flagsets = useMemo(

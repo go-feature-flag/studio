@@ -71,6 +71,7 @@ describe("targetName", () => {
   const names = new Map([["f-1", "checkout"]]);
   const tests = [
     { name: "live name wins", input: entry({ after: { name: "old" } }), want: "checkout" },
+    { name: "server-resolved flag name wins", input: entry({ targetId: "f-201", targetName: "beyond-200", after: { name: "old" } }), want: "beyond-200" },
     { name: "snapshot name for a deleted target", input: entry({ targetId: "f-2", before: { name: "gone" } }), want: "gone" },
     { name: "snapshot label for an API key", input: entry({ targetId: "k-1", after: { label: "ci" } }), want: "ci" },
     { name: "falls back to the id", input: entry({ targetId: "x-9" }), want: "x-9" },
