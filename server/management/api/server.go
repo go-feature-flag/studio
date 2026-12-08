@@ -4,8 +4,10 @@ import (
 	"context"
 	"io/fs"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/gofeatureflag/flag-management-system/server/management/handler"
 	"github.com/gofeatureflag/flag-management-system/server/management/internal/version"
 	"github.com/gofeatureflag/flag-management-system/server/management/model"
+	"github.com/gofeatureflag/flag-management-system/server/management/repository"
 	"github.com/gofeatureflag/flag-management-system/server/management/service"
 	"github.com/labstack/echo/v5"
 	emw "github.com/labstack/echo/v5/middleware"
@@ -42,6 +45,9 @@ type Services struct {
 	Teams     *service.TeamService
 	Flagsets  *service.FlagsetService
 	Flags     *service.FlagService
+	// RateLimits shares the rate limits across replicas; nil keeps them in
+	// this process's memory.
+	RateLimits *repository.RateLimitRepo
 }
 
 func New(cfg config.Config, log *slog.Logger, h Handlers, s Services) *echo.Echo {
@@ -136,7 +142,7 @@ func registerAPIRoutes(e *echo.Echo, cfg config.Config, h Handlers, s Services) 
 	// Login is the public surface and each callback costs an OAuth exchange.
 	// Keyed by RealIP: behind a reverse proxy, set server.trustedProxies or
 	// every client shares the proxy's IP and this becomes a global 5 req/s limit.
-	loginLimit := rateLimit(5, nil)
+	loginLimit := rateLimit("login", 5, nil, s.RateLimits)
 	e.GET("/auth/login", h.Auth.Login, apiHeaders, loginLimit)
 	e.GET("/auth/callback", h.Auth.Callback, apiHeaders, loginLimit)
 	e.POST("/auth/logout", h.Auth.Logout, apiHeaders)
@@ -190,16 +196,76 @@ func configureProxyExtractors(e *echo.Echo, cfg config.ServerConfig) {
 }
 
 // rateLimit caps each identifier (default: client IP) at perSec requests per
-// second, burst perSec, answering 429 in the usual envelope.
-// ponytail: in-memory per instance; use a shared Store if the API is replicated.
-func rateLimit(perSec float64, id emw.Extractor) echo.MiddlewareFunc {
+// second, burst perSec, answering 429 in the usual envelope. With shared set,
+// the bucket is shared by every replica through Postgres; scope keeps the
+// limits apart there.
+func rateLimit(scope string, perSec float64, id emw.Extractor, shared *repository.RateLimitRepo) echo.MiddlewareFunc {
+	local := emw.NewRateLimiterMemoryStore(perSec)
+	var store emw.RateLimiterStore = local
+	if shared != nil {
+		store = &sharedRateLimitStore{
+			local: local, shared: shared, scope: scope, rate: perSec, burst: max(1, int(math.Ceil(perSec))),
+		}
+	}
 	return emw.RateLimiterWithConfig(emw.RateLimiterConfig{
-		Store:               emw.NewRateLimiterMemoryStore(perSec),
+		Store:               store,
 		IdentifierExtractor: id,
 		DenyHandler: func(c *echo.Context, _ string, _ error) error {
 			return c.JSON(http.StatusTooManyRequests, model.APIResponse{Message: "too many requests"})
 		},
 	})
+}
+
+// sharedRateLimitTimeout bounds the shared check. The upsert touches one row
+// by primary key and takes about a millisecond on a healthy database; past a
+// quarter second the database is hung or out of connections, and waiting
+// longer would only hold logins (up to the 30s request timeout) to learn that.
+const sharedRateLimitTimeout = 250 * time.Millisecond
+
+// sharedRateLimitStore applies the limit across replicas. The in-memory
+// bucket in front denies a single replica's flood without a database write
+// per request, and is what still holds if the database errors or doesn't
+// answer within sharedRateLimitTimeout: the request then goes through (fail
+// open) at the per-replica limit, the pre-Postgres behavior. Failing closed
+// would turn a database outage into 429s on every login, blaming the user
+// for an outage.
+type sharedRateLimitStore struct {
+	local  *emw.RateLimiterMemoryStore
+	shared *repository.RateLimitRepo
+	scope  string
+	rate   float64
+	burst  int
+}
+
+// Allow is never called (the middleware prefers AllowContext); it is here to
+// satisfy RateLimiterStore.
+func (s *sharedRateLimitStore) Allow(identifier string) (bool, error) {
+	return s.local.Allow(identifier)
+}
+
+// AllowContext sets the same X-RateLimit-* and Retry-After headers as echo's
+// memory store: the local bucket's first, replaced by the shared bucket's
+// once it answers.
+func (s *sharedRateLimitStore) AllowContext(c *echo.Context, identifier string) (bool, error) {
+	if ok, _ := s.local.AllowContext(c, identifier); !ok {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(c.Request().Context(), sharedRateLimitTimeout)
+	defer cancel()
+	left, ok, err := s.shared.Take(ctx, s.scope+":"+identifier, s.rate, s.burst)
+	if err != nil {
+		c.Logger().Warn("shared rate limit unavailable, applying this replica's limit only",
+			"scope", s.scope, "error", err)
+		return true, nil
+	}
+	h := c.Response().Header()
+	h.Set(emw.HeaderXRateLimitRemaining, strconv.Itoa(max(int(left), 0)))
+	if !ok {
+		// A denied bucket holds under one token, so the next is at most
+		// 1/rate away: exactly 1s rounded up for any rate of 1/s or more.
+		h.Set(echo.HeaderRetryAfter, strconv.Itoa(int(math.Ceil(1/s.rate))))
+	}
+	return ok, nil
 }
 
 // webuiOrigin returns the scheme://host[:port] of an absolute redirect URL, or
