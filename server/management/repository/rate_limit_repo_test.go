@@ -1,6 +1,8 @@
 package repository_test
 
 import (
+	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -117,20 +119,31 @@ func TestRateLimitRepoTakeAtCapacity(t *testing.T) {
 }
 
 // Buckets idle past a minute are deleted (they would be full anyway), so the
-// table doesn't grow with every client ever seen.
+// table doesn't grow with every client ever seen. The delete runs off the
+// request path: here it waits on a locked idle row while Take answers.
 func TestRateLimitRepoDeletesIdleBuckets(t *testing.T) {
 	db := testutil.StartPostgres(t)
 	ctx := t.Context()
 	_, err := db.Pool.Exec(ctx, `INSERT INTO rate_limits (key, tokens, updated_at) VALUES
 		('idle', 0, now() - interval '2 minutes'), ('recent', 0, now() - interval '30 seconds')`)
 	require.NoError(t, err)
-
-	_, _, err = repository.NewRateLimitRepo(db).Take(ctx, "new", 5, 5)
+	tx, err := db.Pool.Begin(ctx)
+	require.NoError(t, err)
+	_, err = tx.Exec(ctx, `SELECT FROM rate_limits WHERE key = 'idle' FOR UPDATE`)
 	require.NoError(t, err)
 
-	rows, err := db.Pool.Query(ctx, `SELECT key FROM rate_limits ORDER BY key`)
-	require.NoError(t, err)
-	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	require.NoError(t, err)
-	assert.Equal(t, []string{"new", "recent"}, keys)
+	takeCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	_, ok, err := repository.NewRateLimitRepo(db).Take(takeCtx, "new", 5, 5)
+	require.NoError(t, err, "Take doesn't wait for the delete")
+	assert.True(t, ok)
+
+	require.NoError(t, tx.Rollback(ctx))
+	assert.Eventually(t, func() bool {
+		rows, err := db.Pool.Query(ctx, `SELECT key FROM rate_limits ORDER BY key`)
+		require.NoError(t, err)
+		keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		require.NoError(t, err)
+		return slices.Equal([]string{"new", "recent"}, keys)
+	}, 5*time.Second, 10*time.Millisecond)
 }

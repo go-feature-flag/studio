@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync/atomic"
 	"time"
 )
@@ -47,14 +48,12 @@ const rateLimitIdle = time.Minute
 // read, so replicas whose clocks drift still agree. A denied request writes
 // nothing: the refill is computed from updated_at on the next request.
 func (r *RateLimitRepo) Take(ctx context.Context, key string, rate float64, burst int) (float64, bool, error) {
+	r.deleteIdle(ctx)
 	select {
 	case r.inFlight <- struct{}{}:
 		defer func() { <-r.inFlight }()
 	default:
 		return 0, false, ErrRateLimitBusy
-	}
-	if err := r.deleteIdle(ctx); err != nil {
-		return 0, false, err
 	}
 	// GREATEST(0, …): a statement that started before the row's last update
 	// (now() is the statement's start) refills nothing rather than going back.
@@ -76,15 +75,27 @@ func (r *RateLimitRepo) Take(ctx context.Context, key string, rate float64, burs
 	return left, true, nil
 }
 
+// rateLimitCleanupTimeout bounds the idle delete. It scans the whole table
+// (an index on updated_at would cost every Take a write), which a flood of
+// new keys can make slower than a request may wait.
+const rateLimitCleanupTimeout = 10 * time.Second
+
 // deleteIdle drops idle buckets at most once per rateLimitIdle per process,
-// so the table only holds the clients seen in the last minute or so.
-func (r *RateLimitRepo) deleteIdle(ctx context.Context) error {
+// so the table only holds the clients seen in the last minute or so. It runs
+// in the background: a request neither waits for it nor fails with it.
+func (r *RateLimitRepo) deleteIdle(ctx context.Context) {
 	next := r.nextCleanup.Load()
 	now := time.Now()
 	if now.UnixNano() < next || !r.nextCleanup.CompareAndSwap(next, now.Add(rateLimitIdle).UnixNano()) {
-		return nil
+		return
 	}
-	_, err := r.db.Pool.Exec(ctx, `DELETE FROM rate_limits WHERE updated_at < now() - $1 * interval '1 second'`,
-		rateLimitIdle.Seconds())
-	return err
+	go func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rateLimitCleanupTimeout)
+		defer cancel()
+		_, err := r.db.Pool.Exec(ctx, `DELETE FROM rate_limits WHERE updated_at < now() - $1 * interval '1 second'`,
+			rateLimitIdle.Seconds())
+		if err != nil {
+			slog.WarnContext(ctx, "deleting idle rate limit buckets failed", "error", err)
+		}
+	}()
 }
