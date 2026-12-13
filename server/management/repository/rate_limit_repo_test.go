@@ -73,10 +73,14 @@ func TestRateLimitRepoTake(t *testing.T) {
 }
 
 // Replicas hammering the same key together get exactly burst tokens between
-// them: the bucket is one row, updated atomically.
+// them: the bucket is one row, updated atomically. Each replica gets as many
+// requests as it runs at once, so none is turned away as busy.
 func TestRateLimitRepoTakeConcurrentReplicas(t *testing.T) {
 	db := testutil.StartPostgres(t)
-	replicas := []*repository.RateLimitRepo{repository.NewRateLimitRepo(db), repository.NewRateLimitRepo(db)}
+	replicas := make([]*repository.RateLimitRepo, 10)
+	for i := range replicas {
+		replicas[i] = repository.NewRateLimitRepo(db)
+	}
 	const burst, requests = 5, 40
 	var allowed atomic.Int32
 	var wg sync.WaitGroup
@@ -92,6 +96,24 @@ func TestRateLimitRepoTakeConcurrentReplicas(t *testing.T) {
 	}
 	wg.Wait()
 	assert.Equal(t, int32(burst), allowed.Load())
+}
+
+// While a replica's Takes are at capacity, the next one is refused without
+// waiting, so a flood can't queue on the pool. Not a
+// TestRateLimitRepoTakeConcurrentReplicas case: that one needs every Take to
+// run.
+func TestRateLimitRepoTakeAtCapacity(t *testing.T) {
+	repo := repository.NewRateLimitRepo(testutil.StartPostgres(t))
+	release := repo.HoldInFlight()
+
+	_, ok, err := repo.Take(t.Context(), "k", 5, 5)
+	require.ErrorIs(t, err, repository.ErrRateLimitBusy)
+	assert.False(t, ok)
+
+	release()
+	_, ok, err = repo.Take(t.Context(), "k", 5, 5)
+	require.NoError(t, err, "freed slots serve Takes again")
+	assert.True(t, ok)
 }
 
 // Buckets idle past a minute are deleted (they would be full anyway), so the

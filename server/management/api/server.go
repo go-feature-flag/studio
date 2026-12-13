@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"math"
@@ -224,9 +225,10 @@ const sharedRateLimitTimeout = 250 * time.Millisecond
 
 // sharedRateLimitStore applies the limit across replicas. The in-memory
 // bucket in front denies a single replica's flood without a database write
-// per request, and is what still holds if the database errors or doesn't
-// answer within sharedRateLimitTimeout: the request then goes through (fail
-// open) at the per-replica limit, the pre-Postgres behavior. Failing closed
+// per request, and is what still holds if the database errors, doesn't
+// answer within sharedRateLimitTimeout or the repo is at capacity: the
+// request then goes through (fail open) at the per-replica limit, the
+// pre-Postgres behavior. Failing closed
 // would turn a database outage into 429s on every login, blaming the user
 // for an outage.
 type sharedRateLimitStore struct {
@@ -254,8 +256,11 @@ func (s *sharedRateLimitStore) AllowContext(c *echo.Context, identifier string) 
 	defer cancel()
 	left, ok, err := s.shared.Take(ctx, s.scope+":"+identifier, s.rate, s.burst)
 	if err != nil {
-		c.Logger().Warn("shared rate limit unavailable, applying this replica's limit only",
-			"scope", s.scope, "error", err)
+		// Busy is the limiter shedding its own load, not a failure.
+		if !errors.Is(err, repository.ErrRateLimitBusy) {
+			c.Logger().Warn("shared rate limit unavailable, applying this replica's limit only",
+				"scope", s.scope, "error", err)
+		}
 		return true, nil
 	}
 	h := c.Response().Header()

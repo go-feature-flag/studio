@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"time"
 )
@@ -10,11 +11,27 @@ import (
 // draws from the same bucket.
 type RateLimitRepo struct {
 	db *DB
+	// inFlight holds a slot per running Take, so the limiter never holds more
+	// than rateLimitMaxInFlight of the pool's connections, whatever the
+	// request rate.
+	inFlight chan struct{}
 	// nextCleanup is when this process next deletes idle buckets (unix nanos).
 	nextCleanup atomic.Int64
 }
 
-func NewRateLimitRepo(db *DB) *RateLimitRepo { return &RateLimitRepo{db: db} }
+func NewRateLimitRepo(db *DB) *RateLimitRepo {
+	return &RateLimitRepo{db: db, inFlight: make(chan struct{}, rateLimitMaxInFlight)}
+}
+
+// rateLimitMaxInFlight caps the concurrent Takes per process. A Take holds a
+// connection for about a millisecond, so this still serves thousands of
+// requests a second; past that (a flood of new keys) the pool is left to the
+// API instead of queueing behind the limiter.
+const rateLimitMaxInFlight = 4
+
+// ErrRateLimitBusy is returned by Take, without waiting, when
+// rateLimitMaxInFlight Takes are already running.
+var ErrRateLimitBusy = errors.New("rate limit checks at capacity")
 
 // rateLimitIdle is how long a bucket stays after its last request. A bucket
 // refilled to burst is the same as no row, and the API's limits (burst =
@@ -30,6 +47,12 @@ const rateLimitIdle = time.Minute
 // read, so replicas whose clocks drift still agree. A denied request writes
 // nothing: the refill is computed from updated_at on the next request.
 func (r *RateLimitRepo) Take(ctx context.Context, key string, rate float64, burst int) (float64, bool, error) {
+	select {
+	case r.inFlight <- struct{}{}:
+		defer func() { <-r.inFlight }()
+	default:
+		return 0, false, ErrRateLimitBusy
+	}
 	if err := r.deleteIdle(ctx); err != nil {
 		return 0, false, err
 	}
