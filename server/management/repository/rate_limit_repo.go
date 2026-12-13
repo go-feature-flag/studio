@@ -43,6 +43,9 @@ const rateLimitIdle = time.Minute
 // and refills at rate per second, and reports whether there was one and the
 // tokens left after it.
 //
+// burst/rate must not exceed rateLimitIdle: a bucket idle that long is
+// deleted, so a slower one would come back full early.
+//
 // One statement, so concurrent requests serialize on the row lock and each
 // sees the tokens the previous one left. The database clock is the only one
 // read, so replicas whose clocks drift still agree. A denied request writes
