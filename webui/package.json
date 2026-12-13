@@ -101,12 +101,14 @@
   },
   "scripts": {
     "dev": "refine dev",
+    "lint": "eslint .",
     "build": "tsc && refine build",
     "start": "refine start",
     "refine": "refine",
     "test": "vitest",
     "test:run": "vitest run",
     "test:ui": "vitest --ui",
+    "playwright:install": "playwright install --with-deps --only-shell chromium",
     "changelog": "git cliff --include-path 'webui/**' -o CHANGELOG.md",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build"

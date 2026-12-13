@@ -12,7 +12,11 @@ defaults:
 
 jobs:
   build-test:
+    name: ${{ matrix.task }}
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        task: [build, test]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,22 +36,28 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Lint
-        run: pnpm exec eslint .
+        if: matrix.task == 'build'
+        run: pnpm lint
 
       - name: Build
+        if: matrix.task == 'build'
         run: pnpm build
 
       - name: Build Storybook
+        if: matrix.task == 'build'
         run: pnpm build-storybook
 
       # The storybook test project renders every story in headless Chromium.
       - name: Install Playwright Chromium
-        run: pnpm exec playwright install --with-deps chromium
+        if: matrix.task == 'test'
+        run: pnpm playwright:install
 
       - name: Test
+        if: matrix.task == 'test'
         run: pnpm test:run --coverage
 
       - name: Upload coverage to Codecov
+        if: matrix.task == 'test'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: webui/coverage/lcov.info
