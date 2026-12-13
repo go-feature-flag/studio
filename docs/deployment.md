@@ -126,12 +126,13 @@ UI calls the API on its own origin, so put both behind one host and route `/api/
 to the API processes and everything else to the UI processes. `auth.postLoginRedirect` then
 stays `/`.
 
-API replicas share the rate limits (login: 5 requests/s per client IP; flag evaluation:
-20 requests/s per user) through the `rate_limits` table in Postgres, so the limits hold for
-the deployment, not per replica, and survive restarts. If the database fails or doesn't answer
-within 250 ms, each replica falls back to applying the limit on its own. A replica runs at most
-4 shared checks at once, so a flood of new clients can't take the database connections the API
-needs: past that, requests get the replica's own limit too.
+API replicas share the rate limits (login: 5 requests/s per client IP; flag evaluation: 20
+requests/s per user) through the `rate_limits` table in Postgres, so the limits hold for the
+deployment, not per replica, and survive API restarts. The table is unlogged: a Postgres crash
+or failover empties it, which only resets every limit to full. If the database fails or doesn't
+answer within 250 ms, each replica falls back to applying the limit on its own. A replica runs
+at most 4 shared checks at once, so a flood of new clients can't take the database connections
+the API needs: past that, requests get the replica's own limit too.
 
 ## Database migrations
 
