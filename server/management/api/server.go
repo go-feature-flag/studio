@@ -256,8 +256,9 @@ func (s *sharedRateLimitStore) AllowContext(c *echo.Context, identifier string) 
 	defer cancel()
 	left, ok, err := s.shared.Take(ctx, s.scope+":"+identifier, s.rate, s.burst)
 	if err != nil {
-		// Busy is the limiter shedding its own load, not a failure.
-		if !errors.Is(err, repository.ErrRateLimitBusy) {
+		// Busy is the limiter shedding its own load, and a cancelled request
+		// is a client that left: neither is the database failing.
+		if !errors.Is(err, repository.ErrRateLimitBusy) && c.Request().Context().Err() == nil {
 			c.Logger().Warn("shared rate limit unavailable, applying this replica's limit only",
 				"scope", s.scope, "error", err)
 		}

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,9 +36,13 @@ func platformServer(cfg config.Config) *echo.Echo {
 }
 
 func platformServerWith(cfg config.Config, s api.Services) *echo.Echo {
+	return platformServerLogging(cfg, s, slog.New(slog.DiscardHandler))
+}
+
+func platformServerLogging(cfg config.Config, s api.Services, log *slog.Logger) *echo.Echo {
 	cfg.API = true
 	h := api.Handlers{Auth: handler.NewAuthHandler(cfg, nil, nil, nil, nil), Config: handler.NewConfigHandler(cfg)}
-	return api.New(cfg, slog.New(slog.DiscardHandler), h, s)
+	return api.New(cfg, log, h, s)
 }
 
 func platformWebuiConfig() config.Config {
@@ -353,28 +358,33 @@ func rateLimitsOn(t *testing.T, url string, maxConns int32) (*repository.RateLim
 // the shared check gives up quickly and the replica's own limit applies.
 // Not a TestLoginIsRateLimited case: each request there waits out the
 // deadline, long enough for the in-memory bucket to refill before the probe.
+// The failure is logged, unless the client already left.
 func TestSharedRateLimitFailsOpenQuickly(t *testing.T) {
-	tests := []struct {
-		name  string
-		store func(t *testing.T) *repository.RateLimitRepo
-	}{
-		{"server accepts the connection and never answers", func(t *testing.T) *repository.RateLimitRepo {
-			l, err := net.Listen("tcp", "127.0.0.1:0")
-			require.NoError(t, err)
-			t.Cleanup(func() { _ = l.Close() })
-			go func() {
-				for {
-					conn, err := l.Accept()
-					if err != nil {
-						return
-					}
-					t.Cleanup(func() { _ = conn.Close() })
+	hung := func(t *testing.T) *repository.RateLimitRepo {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = l.Close() })
+		go func() {
+			for {
+				conn, err := l.Accept()
+				if err != nil {
+					return
 				}
-			}()
-			store, _ := rateLimitsOn(t, "postgres://u:p@"+l.Addr().String()+"/db?sslmode=disable", 4)
-			return store
-		}},
-		{"connection pool exhausted", func(t *testing.T) *repository.RateLimitRepo {
+				t.Cleanup(func() { _ = conn.Close() })
+			}
+		}()
+		store, _ := rateLimitsOn(t, "postgres://u:p@"+l.Addr().String()+"/db?sslmode=disable", 4)
+		return store
+	}
+	tests := []struct {
+		name       string
+		store      func(t *testing.T) *repository.RateLimitRepo
+		clientGone bool
+		wantWarn   bool
+	}{
+		{name: "server accepts the connection and never answers", store: hung, wantWarn: true},
+		{name: "client left: not logged", store: hung, clientGone: true},
+		{name: "connection pool exhausted", wantWarn: true, store: func(t *testing.T) *repository.RateLimitRepo {
 			url := testutil.StartPostgres(t).Pool.Config().ConnString()
 			store, pool := rateLimitsOn(t, url, 1)
 			conn, err := pool.Acquire(t.Context())
@@ -385,14 +395,23 @@ func TestSharedRateLimitFailsOpenQuickly(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e := platformServerWith(config.Config{}, api.Services{RateLimits: tt.store(t)})
+			var logs bytes.Buffer
+			e := platformServerLogging(config.Config{}, api.Services{RateLimits: tt.store(t)},
+				slog.New(slog.NewTextHandler(&logs, nil)))
+			req := httptest.NewRequest(http.MethodGet, "/auth/callback", nil)
+			if tt.clientGone {
+				ctx, cancel := context.WithCancel(req.Context())
+				cancel()
+				req = req.WithContext(ctx)
+			}
 			start := time.Now()
 			// No state cookie: once the limiter lets it through, the handler
 			// answers 400, so a quick 500 from the limiter would fail here.
-			rec := platformServe(e, httptest.NewRequest(http.MethodGet, "/auth/callback", nil))
+			rec := platformServe(e, req)
 			assert.Equal(t, http.StatusBadRequest, rec.Code)
 			assert.Less(t, time.Since(start), 2*time.Second)
 			assert.Equal(t, "4", rec.Header().Get(emw.HeaderXRateLimitRemaining), "the replica's own bucket")
+			assert.Equal(t, tt.wantWarn, strings.Contains(logs.String(), "shared rate limit unavailable"), logs.String())
 		})
 	}
 }
