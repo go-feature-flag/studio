@@ -168,11 +168,18 @@ func (r *TeamRepo) ListMembers(ctx context.Context, teamID string) ([]model.Team
 // and returns the membership plus the previous role ("" when newly added). Both
 // come from the upsert itself (RETURNING old), so concurrent calls can't both
 // claim the add. Fails with ErrConflictOrNotFound unless the team and user
-// exist and the user belongs to the team's company.
+// exist and the user belongs to the team's company, and with ErrLastTeamAdmin
+// if it would demote the team's only admin.
 func (r *TeamRepo) SetMember(
 	ctx context.Context, teamID, userID string, role model.Role,
 ) (*model.TeamMember, model.Role, error) {
-	return setTeamMember(ctx, r.db.Pool, teamID, userID, role)
+	var m *model.TeamMember
+	var prev model.Role
+	err := teamAdmins.write(ctx, r.db, role != model.RoleAdmin, teamID, userID, func(tx pgx.Tx) (err error) {
+		m, prev, err = setTeamMember(ctx, tx, teamID, userID, role)
+		return err
+	})
+	return m, prev, err
 }
 
 // queryRower is satisfied by both the pool and a pgx.Tx.
@@ -211,27 +218,32 @@ func setTeamMember(
 }
 
 // UpdateMemberRole sets an existing member's role and returns the previous one.
+// Fails with ErrLastTeamAdmin if it would demote the team's only admin.
 func (r *TeamRepo) UpdateMemberRole(ctx context.Context, teamID, userID string, role model.Role) (model.Role, error) {
-	return r.memberRoleWrite(ctx,
-		`UPDATE team_members SET role = $3 WHERE team_id = $1 AND user_id = $2 RETURNING old.role`,
-		teamID, userID, role)
+	return r.memberRoleWrite(ctx, role != model.RoleAdmin, teamID, userID,
+		`UPDATE team_members SET role = $3 WHERE team_id = $1 AND user_id = $2 RETURNING old.role`, role)
 }
 
-// RemoveMember deletes a membership and returns the role it had.
+// RemoveMember deletes a membership and returns the role it had, or
+// ErrLastTeamAdmin if the user is the team's only admin.
 func (r *TeamRepo) RemoveMember(ctx context.Context, teamID, userID string) (model.Role, error) {
-	return r.memberRoleWrite(ctx,
-		`DELETE FROM team_members WHERE team_id = $1 AND user_id = $2 RETURNING role`, teamID, userID)
+	return r.memberRoleWrite(ctx, true, teamID, userID,
+		`DELETE FROM team_members WHERE team_id = $1 AND user_id = $2 RETURNING role`)
 }
 
-func (r *TeamRepo) memberRoleWrite(ctx context.Context, q string, args ...any) (model.Role, error) {
+// memberRoleWrite runs q with teamID, userID and args, behind the last-admin
+// guard when demote is set, and returns the role it scans.
+func (r *TeamRepo) memberRoleWrite(
+	ctx context.Context, demote bool, teamID, userID, q string, args ...any,
+) (model.Role, error) {
 	var prev model.Role
-	if err := r.db.Pool.QueryRow(ctx, q, args...).Scan(&prev); err != nil {
-		if isNoRows(err) {
-			return "", ErrNotFound
-		}
-		return "", err
+	err := teamAdmins.write(ctx, r.db, demote, teamID, userID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, q, append([]any{teamID, userID}, args...)...).Scan(&prev)
+	})
+	if isNoRows(err) {
+		return "", ErrNotFound
 	}
-	return prev, nil
+	return prev, err
 }
 
 func (r *TeamRepo) Memberships(ctx context.Context, userID string) ([]model.TeamMembership, error) {

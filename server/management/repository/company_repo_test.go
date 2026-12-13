@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -40,12 +41,22 @@ func TestCompanyRepoCRUD(t *testing.T) {
 	assert.Equal(t, "Acme", list[0].DisplayName) // ordered by display_name
 
 	// Update display name
-	updated, err := repo.Update(ctx, created.ID, new("Acme Inc"), nil)
+	updated, err := repo.Update(ctx, created.ID, new("Acme Inc"), nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "Acme Inc", updated.DisplayName)
+	assert.Empty(t, updated.RelayProxyURL)
+
+	// Update relay proxy URL, display name kept
+	updated, err = repo.Update(ctx, created.ID, nil, nil, new("https://relay.acme.com"))
+	require.NoError(t, err)
+	assert.Equal(t, "https://relay.acme.com", updated.RelayProxyURL)
+	assert.Equal(t, "Acme Inc", updated.DisplayName)
+	got, err = repo.GetByID(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "https://relay.acme.com", got.RelayProxyURL)
 
 	// Update missing -> ErrNotFound
-	_, err = repo.Update(ctx, "00000000-0000-0000-0000-000000000000", new("x"), nil)
+	_, err = repo.Update(ctx, "00000000-0000-0000-0000-000000000000", new("x"), nil, nil)
 	assert.ErrorIs(t, err, repository.ErrNotFound)
 
 	// Delete detaches the members first (users.company_id has no ON DELETE).
@@ -119,6 +130,18 @@ func TestCompanyRepoMembership(t *testing.T) {
 		`INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $3, 'admin'), ($2, $3, 'viewer')`,
 		acmeTeam, betaTeam, user.ID)
 	require.NoError(t, err)
+
+	// The only admin can't be demoted or removed, whatever the case of the id
+	// (the API accepts uppercase UUIDs, which Postgres matches).
+	for _, id := range []string{user.ID, strings.ToUpper(user.ID)} {
+		_, _, err = repo.SetMember(ctx, company.ID, id, model.CompanyRoleMember)
+		assert.ErrorIs(t, err, repository.ErrLastCompanyAdmin, id)
+		_, _, err = repo.UpdateMemberRole(ctx, company.ID, id, model.CompanyRoleMember)
+		assert.ErrorIs(t, err, repository.ErrLastCompanyAdmin, id)
+		_, err = repo.RemoveMember(ctx, company.ID, id)
+		assert.ErrorIs(t, err, repository.ErrLastCompanyAdmin, id)
+	}
+	testutil.SetCompanyMember(t, db, company.ID, stranger.ID, model.CompanyRoleAdmin)
 
 	// RemoveMember drops the company's team roles only.
 	prev, err = repo.RemoveMember(ctx, company.ID, user.ID)
@@ -265,8 +288,11 @@ func TestCompanyRepoCreateWithAdmin(t *testing.T) {
 		return n
 	}
 
-	c, m, err := repo.CreateWithAdmin(ctx, "Acme", "", founder.ID, false)
+	c, m, err := repo.CreateWithAdmin(ctx, &model.CreateCompanyRequest{
+		DisplayName: "Acme", RelayProxyURL: "https://relay.acme.com",
+	}, founder.ID, false)
 	require.NoError(t, err)
+	assert.Equal(t, "https://relay.acme.com", c.RelayProxyURL)
 	assert.Equal(t, c.ID, m.CompanyID)
 	assert.Equal(t, model.CompanyRoleAdmin, m.Role)
 
@@ -283,7 +309,7 @@ func TestCompanyRepoCreateWithAdmin(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, _, err := repo.CreateWithAdmin(ctx, "Beta", "", tt.adminID, tt.mono)
+			_, _, err := repo.CreateWithAdmin(ctx, &model.CreateCompanyRequest{DisplayName: "Beta"}, tt.adminID, tt.mono)
 			assert.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, 1, countCompanies(), "no company left behind")
 		})
@@ -292,7 +318,7 @@ func TestCompanyRepoCreateWithAdmin(t *testing.T) {
 	t.Run("mono: without an admin, users without a company join it", func(t *testing.T) {
 		testutil.StartPostgres(t) // empties the tables: mono mode creates the first company
 		early := testutil.SeedUser(t, db, "early@acme.com", "E", false)
-		c, admin, err := repo.CreateWithAdmin(ctx, "Mono", "", "", true)
+		c, admin, err := repo.CreateWithAdmin(ctx, &model.CreateCompanyRequest{DisplayName: "Mono"}, "", true)
 		require.NoError(t, err)
 		assert.Nil(t, admin, "no admin requested")
 		mem, err := repo.Membership(ctx, early.ID)

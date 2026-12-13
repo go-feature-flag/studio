@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import {
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -17,8 +18,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { HttpError } from "@/providers/http";
 import { cn } from "@/lib/utils";
+import { isRelayProxyUrl } from "@/pages/flagsets/code-samples";
 
-export type CompanyFormValues = { displayName: string; description: string };
+export type CompanyFormValues = { displayName: string; description: string; relayProxyUrl: string };
 
 type Props = {
   submitLabel: string;
@@ -46,12 +48,17 @@ export function CompanyForm({
           .min(1, t("onboarding.createCompany.nameRequired"))
           .max(120),
         description: z.string().max(500),
+        relayProxyUrl: z
+          .string()
+          .trim()
+          .max(2048, t("common.maxChars"))
+          .refine(isRelayProxyUrl, { message: t("company.relayProxyUrl.invalid") }),
       }),
     [t],
   );
   const form = useForm<CompanyFormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { displayName: "", description: "" },
+    defaultValues: { displayName: "", description: "", relayProxyUrl: "" },
   });
 
   const submit = form.handleSubmit(async (values) => {
@@ -109,6 +116,24 @@ export function CompanyForm({
                   {...field}
                 />
               </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="relayProxyUrl"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t("company.relayProxyUrl.label")}</FormLabel>
+              <FormControl>
+                <Input
+                  inputMode="url"
+                  placeholder={t("company.relayProxyUrl.placeholder")}
+                  {...field}
+                />
+              </FormControl>
+              <FormDescription>{t("onboarding.createCompany.relayProxyUrlHint")}</FormDescription>
               <FormMessage />
             </FormItem>
           )}

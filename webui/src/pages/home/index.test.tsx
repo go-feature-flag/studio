@@ -53,7 +53,7 @@ const rollFlag = rolloutFlag({
   end: { variation: "on", percentage: 100, date: iso(DAY) },
 });
 const activity: AuditEntry[] = [
-  { id: 1, occurredAt: iso(-60_000), actorEmail: "bob@acme.dev", action: "create", targetType: "flag", targetId: "f-stale", flagsetId: "fs-1" },
+  { id: 1, occurredAt: iso(-60_000), actorEmail: "bob@acme.dev", action: "create", targetType: "flag", targetId: "f-201", targetName: "flag-past-the-first-page", flagsetId: "fs-1" },
 ];
 
 function mockApi({ flagList = flags, rollout = rollFlag } = {}) {
@@ -165,7 +165,7 @@ describe("HomePage", () => {
     renderPage();
     const card = within(screen.getByText("home.activity.title").closest<HTMLElement>("[data-slot=card]")!);
     expect(card.getByText("bob")).toBeInTheDocument();
-    expect(card.getByText("stale-flag")).toBeInTheDocument();
+    expect(card.getByText("flag-past-the-first-page")).toBeInTheDocument();
     expect(card.getByText(/· web/)).toBeInTheDocument();
   });
 

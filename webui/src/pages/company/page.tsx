@@ -12,6 +12,7 @@ import type { Company, CompanyMember, Team } from "@/types/api";
 import { CompanyDetailsCard } from "./details";
 import { CompanyMembersCard } from "./members";
 import { CompanyRelayProxyCard } from "./relay-proxy-card";
+import { CompanyRelayProxyUrlCard } from "./relay-proxy-url-card";
 import { CompanyTeamsCard } from "./teams";
 
 type Section = "details" | "members" | "teams" | "relayProxy";
@@ -110,7 +111,10 @@ export function CompanyPage({ section = "details" }: { section?: Section }) {
             ) : section === "teams" ? (
               <CompanyTeamsCard companyId={activeCompanyId} />
             ) : section === "relayProxy" ? (
-              <CompanyRelayProxyCard companyId={activeCompanyId} />
+              <div className="flex flex-col gap-6">
+                <CompanyRelayProxyUrlCard companyId={activeCompanyId} />
+                <CompanyRelayProxyCard companyId={activeCompanyId} />
+              </div>
             ) : (
               <CompanyDetailsCard companyId={activeCompanyId} />
             )}

@@ -39,9 +39,10 @@ function renderPage() {
   );
 }
 
-async function submit(name: string) {
+async function submit(name: string, relayProxyUrl = "") {
   const user = userEvent.setup();
   if (name) await user.type(screen.getByLabelText("onboarding.createCompany.nameLabel"), name);
+  if (relayProxyUrl) await user.type(screen.getByLabelText("company.relayProxyUrl.label"), relayProxyUrl);
   await user.click(screen.getByRole("button", { name: "onboarding.createCompany.submit" }));
 }
 
@@ -64,9 +65,39 @@ describe("OnboardingCreateCompanyPage", () => {
     await submit("Acme");
 
     expect(await screen.findByText("home page")).toBeInTheDocument();
-    expect(body).toEqual({ displayName: "Acme", description: "" });
+    expect(body).toEqual({ displayName: "Acme", description: "", relayProxyUrl: "" });
     expect(h.refreshIdentity).toHaveBeenCalledOnce();
     expect(h.toastSuccess).toHaveBeenCalledWith("onboarding.createCompany.success");
+  });
+
+  it("sends the relay proxy URL, trimmed", async () => {
+    let body: unknown;
+    server.use(
+      http.post(`${API_URL}/onboarding/company`, async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ data: { id: "c1" } }, { status: 201 });
+      }),
+    );
+    renderPage();
+    await submit("Acme", " https://relay.acme.com ");
+
+    expect(await screen.findByText("home page")).toBeInTheDocument();
+    expect(body).toEqual({ displayName: "Acme", description: "", relayProxyUrl: "https://relay.acme.com" });
+  });
+
+  it("rejects a relay proxy URL that is not http(s) without posting", async () => {
+    let posted = false;
+    server.use(
+      http.post(`${API_URL}/onboarding/company`, () => {
+        posted = true;
+        return HttpResponse.json({ data: { id: "c1" } }, { status: 201 });
+      }),
+    );
+    renderPage();
+    await submit("Acme", "relay.acme.com");
+
+    expect(await screen.findByText("company.relayProxyUrl.invalid")).toBeInTheDocument();
+    expect(posted).toBe(false);
   });
 
   it("requires a name", async () => {
@@ -80,17 +111,17 @@ describe("OnboardingCreateCompanyPage", () => {
       name: "server field errors land on the field",
       respond: () =>
         HttpResponse.json(
-          { message: "validation failed", errors: { displayName: ["already taken", "too short"] } },
+          { message: "validation failed", errors: { displayName: ["already taken", "too short"], relayProxyUrl: ["bad url"] } },
           { status: 400 },
         ),
       wantToast: "validation failed",
-      wantField: "already taken, too short",
+      wantFields: ["already taken, too short", "bad url"],
     },
     {
       name: "network failure shows the generic error",
       respond: () => HttpResponse.error(),
       wantToast: "onboarding.createCompany.error",
-      wantField: undefined,
+      wantFields: [],
     },
   ];
   for (const tt of errors) {
@@ -100,7 +131,7 @@ describe("OnboardingCreateCompanyPage", () => {
       await submit("Acme");
 
       await waitFor(() => expect(h.toastError).toHaveBeenCalledWith(tt.wantToast));
-      if (tt.wantField) expect(screen.getByText(tt.wantField)).toBeInTheDocument();
+      for (const want of tt.wantFields) expect(screen.getByText(want)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "onboarding.createCompany.submit" })).toBeEnabled();
       expect(h.refreshIdentity).not.toHaveBeenCalled();
     });

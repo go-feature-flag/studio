@@ -41,7 +41,7 @@ export function staleVariation(f: FlagInstance): string | undefined {
 // targetName labels an audit target: the live name when it still exists, else
 // the name/label snapshotted on the event (deleted flags, API keys), else its id.
 export function targetName(e: AuditEntry, nameById: Map<string, string>): string {
-  const live = nameById.get(e.targetId);
+  const live = e.targetName ?? nameById.get(e.targetId);
   if (live) return live;
   const snap = (e.after ?? e.before) as { name?: unknown; label?: unknown } | null | undefined;
   if (typeof snap?.name === "string") return snap.name;

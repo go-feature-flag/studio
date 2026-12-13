@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -49,6 +50,34 @@ func FuzzValidateName(f *testing.F) {
 		}
 		if assert.Len(t, errs, 1) {
 			assert.Equal(t, "name", errs[0].Field)
+		}
+	})
+}
+
+func FuzzValidateRelayProxyURL(f *testing.F) {
+	for _, seed := range []string{
+		"", " ", "https://relay.acme.com", " http://relay:1031/proxy ", "ftp://relay", "relay.acme.com",
+		"https://relay.acme.com/?q=1", "https://relay.acme.com/#top", `https://relay.acme.com/"x"`,
+		`https://relay.acme.com/a\b`, "https://relay.acme.com/$x", "https://relay.acme.com/`x`",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, in string) {
+		raw := in
+		errs := validateRelayProxyURL(&raw)
+		assert.Equal(t, strings.TrimSpace(in), raw, "trimmed in place")
+		if errs != nil {
+			if assert.Len(t, errs, 1) {
+				assert.Equal(t, "relayProxyUrl", errs[0].Field)
+			}
+			return
+		}
+		assert.False(t, strings.ContainsAny(raw, relayProxyURLForbidden), "accepted %q", raw)
+		if raw != "" {
+			u, err := url.Parse(raw)
+			if assert.NoError(t, err) {
+				assert.Contains(t, []string{"http", "https"}, u.Scheme)
+			}
 		}
 	})
 }

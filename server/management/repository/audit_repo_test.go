@@ -157,6 +157,50 @@ func TestAuditRepoList(t *testing.T) {
 	}
 }
 
+// TestAuditRepoListTargetName is separate from TestAuditRepoList because its
+// fixture has no real flags (target ids are labels), which target names need.
+func TestAuditRepoListTargetName(t *testing.T) {
+	db := testutil.StartPostgres(t)
+	fx := seedAuditFixture(t, db)
+	fs := testutil.SeedFlagset(t, db, fx.teamA1, "web").ID
+	live := testutil.SeedFlag(t, db, fs, "old-name", nil, nil).ID
+	deleted := testutil.SeedFlag(t, db, fs, "gone", nil, nil).ID
+	_, err := db.Pool.Exec(t.Context(), `UPDATE flags SET name = 'checkout' WHERE id = $1`, live)
+	require.NoError(t, err)
+	require.NoError(t, repository.NewFlagRepo(db).SoftDelete(t.Context(), nil, deleted))
+
+	checkout := "checkout"
+	tests := []struct {
+		name   string
+		in     repository.AuditInput
+		target model.AuditTargetType
+		want   *string
+	}{
+		{name: "live flag has its current name", in: repository.AuditInput{TeamID: &fx.teamA1, FlagID: &live},
+			target: model.AuditTargetFlag, want: &checkout},
+		{name: "deleted flag has none", in: repository.AuditInput{TeamID: &fx.teamA1, FlagID: &deleted},
+			target: model.AuditTargetFlag},
+		{name: "flag of another team has none", in: repository.AuditInput{TeamID: &fx.teamA2, FlagID: &live},
+			target: model.AuditTargetFlag},
+		{name: "non-flag target has none", in: repository.AuditInput{TeamID: &fx.teamA1, FlagID: &live},
+			target: model.AuditTargetFlagset},
+	}
+	repo := repository.NewAuditRepo(db)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := db.Pool.Exec(t.Context(), `DELETE FROM audit_log`)
+			require.NoError(t, err)
+			tt.in.Action, tt.in.TargetType, tt.in.TargetID = model.AuditActionUpdate, tt.target, *tt.in.FlagID
+			require.NoError(t, repo.Record(t.Context(), nil, tt.in))
+
+			entries, _, err := repo.List(t.Context(), model.AuditScope{}, model.AuditFilters{})
+			require.NoError(t, err)
+			require.Len(t, entries, 1)
+			assert.Equal(t, tt.want, entries[0].TargetName)
+		})
+	}
+}
+
 func TestAuditRepoListRejectsMemberScopeWithoutCompany(t *testing.T) {
 	db := testutil.StartPostgres(t)
 	member := "00000000-0000-0000-0000-000000000001"

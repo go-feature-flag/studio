@@ -9,16 +9,89 @@ import { cn } from "@/lib/utils";
 // trigger; the root tracks open state so the content can close it.
 const CloseMenuContext = React.createContext<(() => void) | null>(null);
 
-const TABBABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+// ponytail: emulates the browser's Tab order for light-DOM pages. Not handled:
+// shadow DOM/slot scopes, Tab entering an iframe's own controls, the UA
+// summary of a <details> without <summary>, and scroll containers that the
+// browser makes focusable. If those show up, use the `tabbable` package or
+// hand Tab back to the browser from the trigger.
+const CONTENTEDITABLE =
+  '[contenteditable=""], [contenteditable="true" i], [contenteditable="plaintext-only" i]';
+// Values that set editability; anything else inherits it from the parent.
+const EDITABILITY_SET = `${CONTENTEDITABLE}, [contenteditable="false" i]`;
+const NATIVE_FOCUSABLE = [
+  "a[href]",
+  "area[href]",
+  "button",
+  'input:not([type="hidden"])',
+  "select",
+  "textarea",
+  "iframe",
+  "audio[controls]",
+  "video[controls]",
+  "details > summary:first-of-type",
+  CONTENTEDITABLE,
+].join(",");
+// Radix dialogs, sheets and popovers wrap Tab inside their content (FocusScope `loop`).
+const LOOPING_SCOPE = '[role="dialog"], [role="alertdialog"]';
 
-// ponytail: DOM order only; positive tabindex values are ignored.
-function focusNextTabbable(from: Element | null, backwards: boolean) {
-  const all = [...document.querySelectorAll<HTMLElement>(TABBABLE)].filter(
-    (el) => el === from || (el.checkVisibility?.() ?? true),
+function tabIndexAttr(el: Element) {
+  return Number.parseInt(el.getAttribute("tabindex") ?? "", 10);
+}
+
+// An invalid tabindex counts as absent: the element keeps its native focusability.
+function tabIndexOf(el: Element) {
+  const n = tabIndexAttr(el);
+  if (!Number.isNaN(n)) return n;
+  return el.matches(NATIVE_FOCUSABLE) ? 0 : -1;
+}
+
+// A group whose checked radio is a stop is one stop, that radio. Otherwise the
+// browser stops on each radio when coming from outside the group, and the
+// trigger never is a radio.
+function isShadowedRadio(el: HTMLElement): boolean {
+  if (!(el instanceof HTMLInputElement) || el.type !== "radio") return false;
+  if (el.name === "" || el.checked) return false;
+  return [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')].some(
+    (o) => o.checked && o.name === el.name && o.form === el.form && isTabStop(o),
   );
-  const i = all.indexOf(from as HTMLElement);
-  if (i !== -1) all[i + (backwards ? -1 : 1)]?.focus();
+}
+
+function isTabStop(el: HTMLElement): boolean {
+  return (
+    tabIndexOf(el) >= 0 &&
+    !el.matches(":disabled, [data-radix-focus-guard]") &&
+    !el.closest("[inert]") &&
+    // Nested editors are part of their editing host unless given their own tabindex.
+    !(
+      el.matches(CONTENTEDITABLE) &&
+      el.parentElement?.closest(EDITABILITY_SET)?.matches(CONTENTEDITABLE) &&
+      Number.isNaN(tabIndexAttr(el))
+    ) &&
+    !isShadowedRadio(el) &&
+    (el.checkVisibility?.({ visibilityProperty: true, checkVisibilityCSS: true }) ?? true)
+  );
+}
+
+// The browser's sequential focus order: positive tabindex ascending (ties in
+// DOM order), then everything else in DOM order.
+function tabOrder(root: ParentNode, from: Element) {
+  const candidates = [
+    ...root.querySelectorAll<HTMLElement>(`${NATIVE_FOCUSABLE}, [tabindex]`),
+  ].filter((el) => el === from || isTabStop(el));
+  const positive = candidates
+    .filter((el) => tabIndexOf(el) > 0)
+    .sort((a, b) => tabIndexOf(a) - tabIndexOf(b));
+  return [...positive, ...candidates.filter((el) => tabIndexOf(el) <= 0)];
+}
+
+function focusNextTabbable(from: Element | null, backwards: boolean) {
+  if (!from) return;
+  const scope = from.closest(LOOPING_SCOPE);
+  const order = tabOrder(scope ?? document, from);
+  const i = order.indexOf(from as HTMLElement);
+  if (i === -1) return;
+  const next = i + (backwards ? -1 : 1);
+  (scope ? order.at(next % order.length) : order[next])?.focus();
 }
 
 function DropdownMenu({

@@ -3813,6 +3813,10 @@ const docTemplate = `{
                 "targetId": {
                     "type": "string"
                 },
+                "targetName": {
+                    "description": "TargetName is the current name of a flag target, so clients can label\nevents without listing every flag of the team. Absent for other target\ntypes and once the flag is deleted. The flag must be in the entry's team,\nso it never names a flag the caller can't otherwise see.",
+                    "type": "string"
+                },
                 "targetType": {
                     "$ref": "#/definitions/model.AuditTargetType"
                 },
@@ -3856,6 +3860,11 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "string"
+                },
+                "relayProxyUrl": {
+                    "description": "RelayProxyURL is filled into the code samples; \"\" when unset.",
+                    "type": "string",
+                    "example": "https://relay-proxy.acme.com"
                 },
                 "updatedAt": {
                     "type": "string"
@@ -3938,6 +3947,11 @@ const docTemplate = `{
                 "displayName": {
                     "type": "string",
                     "example": "Acme Corp"
+                },
+                "relayProxyUrl": {
+                    "description": "RelayProxyURL is an optional http(s) base URL, filled into the code samples:\nno query, fragment or any of \" \\ $ ` + "`" + `.",
+                    "type": "string",
+                    "example": "https://relay-proxy.acme.com"
                 }
             }
         },
@@ -3958,6 +3972,11 @@ const docTemplate = `{
                 "displayName": {
                     "type": "string",
                     "example": "Acme Corp"
+                },
+                "relayProxyUrl": {
+                    "description": "RelayProxyURL is an optional http(s) base URL, filled into the code samples:\nno query, fragment or any of \" \\ $ ` + "`" + `.",
+                    "type": "string",
+                    "example": "https://relay-proxy.acme.com"
                 }
             }
         },
@@ -3971,6 +3990,11 @@ const docTemplate = `{
                 "comment": {
                     "type": "string",
                     "example": "initial rollout"
+                },
+                "disabled": {
+                    "description": "Disabled creates the flag off in the same transaction, so it is never\nserved enabled, not even between two requests.",
+                    "type": "boolean",
+                    "example": false
                 },
                 "name": {
                     "type": "string",
@@ -5126,6 +5150,11 @@ const docTemplate = `{
                 },
                 "displayName": {
                     "type": "string"
+                },
+                "relayProxyUrl": {
+                    "description": "RelayProxyURL is an http(s) base URL (no query, fragment or any of \" \\ $ ` + "`" + `);\n\"\" clears it.",
+                    "type": "string",
+                    "example": "https://relay-proxy.acme.com"
                 }
             }
         },

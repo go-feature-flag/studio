@@ -157,11 +157,13 @@ func TestQueryErrors(t *testing.T) {
 		call func() error
 	}{
 		{"CompanyRepo.Create", func() error { return errOf(companies.Create(ctx, "x", "")) }},
-		{"CompanyRepo.CreateWithAdmin", func() error { return errOf2(companies.CreateWithAdmin(ctx, "x", "", id, false)) }},
+		{"CompanyRepo.CreateWithAdmin", func() error {
+			return errOf2(companies.CreateWithAdmin(ctx, &model.CreateCompanyRequest{DisplayName: "x"}, id, false))
+		}},
 		{"CompanyRepo.GetByID", func() error { return errOf(companies.GetByID(ctx, id)) }},
 		{"CompanyRepo.First", func() error { return errOf(companies.First(ctx)) }},
 		{"CompanyRepo.List", func() error { return errOf(companies.List(ctx)) }},
-		{"CompanyRepo.Update", func() error { return errOf(companies.Update(ctx, id, nil, nil)) }},
+		{"CompanyRepo.Update", func() error { return errOf(companies.Update(ctx, id, nil, nil, nil)) }},
 		{"CompanyRepo.Delete", func() error { return companies.Delete(ctx, id) }},
 		{"CompanyRepo.ListMembers", func() error { return errOf(companies.ListMembers(ctx, id)) }},
 		{"CompanyRepo.SetMember", func() error { return errOf2(companies.SetMember(ctx, id, id, model.CompanyRoleMember)) }},

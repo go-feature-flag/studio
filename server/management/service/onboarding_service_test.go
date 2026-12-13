@@ -29,10 +29,11 @@ func TestOnboardingCreateCompanyForNewUser(t *testing.T) {
 	t.Run("happy path: user becomes company admin with audit", func(t *testing.T) {
 		u := testutil.SeedUser(t, db, "founder@acme.com", "Founder", false)
 		c, err := svc.CreateCompanyForNewUser(ctx, u.ID, false, &model.CreateCompanyRequest{
-			DisplayName: "Acme",
+			DisplayName: "Acme", RelayProxyURL: " https://relay.acme.com ",
 		})
 		require.NoError(t, err)
 		assert.Equal(t, "Acme", c.DisplayName)
+		assert.Equal(t, "https://relay.acme.com", c.RelayProxyURL)
 
 		m, err := companySvc.Membership(ctx, u.ID)
 		require.NoError(t, err)
@@ -43,10 +44,31 @@ func TestOnboardingCreateCompanyForNewUser(t *testing.T) {
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionCreate, model.AuditTargetCompanyMember))
 	})
 
-	t.Run("empty display name -> validation error", func(t *testing.T) {
+	t.Run("invalid fields -> validation error", func(t *testing.T) {
 		u := testutil.SeedUser(t, db, "x@x.com", "X", false)
-		_, err := svc.CreateCompanyForNewUser(ctx, u.ID, false, &model.CreateCompanyRequest{DisplayName: ""})
-		assert.Equal(t, []string{"displayName"}, validationFields(t, err))
+		tests := []struct {
+			name       string
+			req        model.CreateCompanyRequest
+			wantFields []string
+		}{
+			{name: "empty display name", req: model.CreateCompanyRequest{}, wantFields: []string{"displayName"}},
+			{
+				name:       "not an http(s) relay proxy URL",
+				req:        model.CreateCompanyRequest{DisplayName: "X", RelayProxyURL: "ftp://relay"},
+				wantFields: []string{"relayProxyUrl"},
+			},
+			{
+				name:       "every invalid field at once",
+				req:        model.CreateCompanyRequest{RelayProxyURL: "relay.acme.com"},
+				wantFields: []string{"displayName", "relayProxyUrl"},
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				_, err := svc.CreateCompanyForNewUser(ctx, u.ID, false, &tt.req)
+				assert.Equal(t, tt.wantFields, validationFields(t, err))
+			})
+		}
 	})
 
 	t.Run("unknown user -> not found", func(t *testing.T) {

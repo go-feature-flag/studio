@@ -42,9 +42,10 @@ export const COMPANIES: Company[] = [
     id: "acme",
     displayName: "Acme Corp",
     description: "Makers of fine anvils and rocket skates",
+    relayProxyUrl: "https://relay-proxy.acme.example",
     ...stamp,
   },
-  { id: "globex", displayName: "Globex", description: "", ...stamp },
+  { id: "globex", displayName: "Globex", description: "", relayProxyUrl: "", ...stamp },
 ];
 
 export const TEAMS: Team[] = [
@@ -196,6 +197,7 @@ export const AUDIT_ENTRIES: AuditEntry[] = [
     targetId: "f-checkout",
     flagsetId: "fs-web",
     flagId: "f-checkout",
+    targetName: FLAG.name,
     before: { defaultRule: { variation: "disabled" }, trackEvents: false },
     after: { defaultRule: { variation: "enabled" }, trackEvents: true },
   }),
@@ -205,6 +207,7 @@ export const AUDIT_ENTRIES: AuditEntry[] = [
     targetId: "f-search",
     flagsetId: "fs-web",
     flagId: "f-search",
+    targetName: "search-v2",
     after: { disabled: true },
   }),
   audit(106, ago(4), {
@@ -222,6 +225,7 @@ export const AUDIT_ENTRIES: AuditEntry[] = [
     targetId: "f-onboarding",
     flagsetId: "fs-mobile",
     flagId: "f-onboarding",
+    targetName: "new-onboarding",
     after: { variations: { on: true, off: false }, defaultRule: { variation: "off" } },
   }),
   audit(104, ago(26), {
@@ -246,6 +250,7 @@ export const AUDIT_ENTRIES: AuditEntry[] = [
     targetId: "f-pricing",
     flagsetId: "fs-web",
     flagId: "f-pricing",
+    targetName: "pricing-page-v3",
     before: { defaultRule: { variation: "v3" } },
     after: { defaultRule: { variation: "v2" } },
     metadata: { restoredVersion: 2 },

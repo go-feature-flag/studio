@@ -73,12 +73,11 @@ export function HomePage() {
   const unowned = flags.filter((f) => !f.ownerId);
   const attention = new Set([...stale, ...unowned].map((f) => f.id)).size;
 
-  const nameById = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const f of flags) m.set(f.id, f.name);
-    for (const fs of flagsets) m.set(fs.id, fs.name);
-    return m;
-  }, [flags, flagsets]);
+  // Flag targets come named by the server; flagset ids resolve via this list.
+  const nameById = useMemo(
+    () => new Map(flagsets.map((fs) => [fs.id, fs.name])),
+    [flagsets],
+  );
 
   const name = firstName(identity?.name, identity?.email);
   const title = t(`home.greeting.${dayPart(new Date())}`, { name });

@@ -91,7 +91,11 @@ describe("RulesEditor tips", () => {
   });
 });
 
-const edit = (name: string) => screen.getByRole("button", { name: `flag.wizard.ruleEdit:${name}` });
+const edit = (name: string) => screen.getByRole("button", {
+  name: (label) => ["if", "elseIf"].some((keyword) =>
+    label.startsWith(`flag.wizard.ruleEdit flag.wizard.${keyword} ${name} `),
+  ),
+});
 const nameInputs = () => screen.queryAllByRole("textbox");
 
 describe("RulesEditor rule switch", () => {
@@ -118,6 +122,9 @@ describe("RulesEditor rule switch", () => {
     render(<Harness initial={[makeRule("beta", { disable: true }), makeRule("")]} />);
     expect(sw("beta")).not.toBeChecked();
     expect(sw("2")).toBeChecked();
+    expect(screen.getByRole("button", {
+      name: "flag.wizard.ruleEditUnnamed:2 flag.wizard.elseIf country is 'FR' on",
+    })).toBeInTheDocument();
   });
 
   it("can still be toggled when the flag is turned off", () => {
@@ -155,7 +162,7 @@ describe("RulesEditor compact rows", () => {
       render(<Harness initial={[makeRule("range", {
         query: { combinator: "and", rules: [{ field: "age", operator, value: "10," }] },
       })]} onRules={(r) => (rules = r)} />);
-      expect(edit("range")).toHaveAccessibleDescription(/flag.wizard.ruleIssueRange/);
+      expect(edit("range")).toHaveAccessibleName(/flag.wizard.ruleIssueRange/);
       fireEvent.click(screen.getByRole("button", { name: /flag.wizard.ruleIssueRange.*flag.wizard.ruleFix/ }));
       const conditions = screen.getByRole("group", { name: "flag.wizard.ruleConditions:range" });
       expect(conditions).toHaveAccessibleDescription("flag.wizard.ruleIssueRange");
@@ -196,12 +203,18 @@ describe("RulesEditor compact rows", () => {
   });
 
   const summaries = [
-    { name: "single", outcome: newOutcome("on"), want: "country is 'FR'. flag.wizard.then on" },
-    { name: "percentage", outcome: pct(30, 70), want: "country is 'FR'. flag.wizard.then on: 30%, off: 70%" },
+    { name: "single", outcome: newOutcome("on"), wantName: /country is 'FR' on$/, wantDescription: "" },
+    {
+      name: "percentage",
+      outcome: pct(30, 70),
+      wantName: /country is 'FR'$/,
+      wantDescription: "flag.wizard.then on: 30%, off: 70%",
+    },
     {
       name: "percentage missing a variation's weight",
       outcome: { ...pct(100, 0), percentages: { on: 100 } },
-      want: "country is 'FR'. flag.wizard.then on: 100%, off: 0%",
+      wantName: /country is 'FR'$/,
+      wantDescription: "flag.wizard.then on: 100%, off: 0%",
     },
     {
       name: "progressive",
@@ -210,13 +223,15 @@ describe("RulesEditor compact rows", () => {
         mode: "progressive" as const,
         prog: { ...newOutcome().prog, initialVariation: "off", endVariation: "on" },
       },
-      want: "country is 'FR'. flag.wizard.then off → on",
+      wantName: /country is 'FR' off\s*→\s*on$/,
+      wantDescription: "",
     },
   ];
   for (const tt of summaries) {
     it(`describes the condition and ${tt.name} outcome to assistive technology`, () => {
       render(<Harness initial={[makeRule("beta", { outcome: tt.outcome })]} />);
-      expect(edit("beta")).toHaveAccessibleDescription(tt.want);
+      expect(edit("beta")).toHaveAccessibleName(tt.wantName);
+      expect(edit("beta")).toHaveAccessibleDescription(tt.wantDescription);
     });
   }
 
@@ -240,7 +255,7 @@ describe("RulesEditor compact rows", () => {
   for (const tt of incomplete) {
     it(`summarises a collapsed rule with ${tt.name} by what is missing`, () => {
       render(<Harness initial={[makeRule("beta", { query: { combinator: "and", rules: tt.rules } })]} />);
-      expect(edit("beta")).toHaveAccessibleDescription(`${tt.want}. flag.wizard.then on`);
+      expect(edit("beta")).toHaveAccessibleName(`flag.wizard.ruleEdit flag.wizard.if beta ${tt.want} on`);
       expect(within(edit("beta")).getByTitle(tt.want)).toBeInTheDocument();
     });
   }

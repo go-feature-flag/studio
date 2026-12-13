@@ -64,6 +64,11 @@ type AuditEntry struct {
 	Before      json.RawMessage `db:"before" json:"before,omitempty" swaggertype:"object"`
 	After       json.RawMessage `db:"after" json:"after,omitempty" swaggertype:"object"`
 	Metadata    json.RawMessage `db:"metadata" json:"metadata,omitempty" swaggertype:"object"`
+	// TargetName is the current name of a flag target, so clients can label
+	// events without listing every flag of the team. Absent for other target
+	// types and once the flag is deleted. The flag must be in the entry's team,
+	// so it never names a flag the caller can't otherwise see.
+	TargetName *string `db:"target_name" json:"targetName,omitempty"`
 }
 
 // AuditScope restricts audit queries to what the caller may see. It is derived

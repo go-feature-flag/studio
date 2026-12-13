@@ -18,6 +18,10 @@ var (
 	// instead: having none is a normal state there.
 	ErrNotFound           = errors.New("not found")
 	ErrConflictOrNotFound = errors.New("conflict or not found")
+	// ErrLastCompanyAdmin and ErrLastTeamAdmin refuse demoting or removing the
+	// only admin, so a company or team always keeps someone able to manage it.
+	ErrLastCompanyAdmin = errors.New("company must keep at least one admin")
+	ErrLastTeamAdmin    = errors.New("team must keep at least one admin")
 )
 
 type DB struct {
@@ -98,6 +102,62 @@ func (d *DB) execOne(ctx context.Context, q string, args ...any) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// adminGuard serializes the membership writes of a company or team: lock
+// locks its row, lastAdmin tells whether user $2 is its only admin, and err is
+// returned when a demotion or removal targets them. lastAdmin compares the
+// ids in SQL: the API accepts uppercase UUIDs, which Postgres matches but a Go
+// string comparison would not.
+type adminGuard struct {
+	lock, lastAdmin string
+	err             error
+}
+
+var (
+	companyAdmins = adminGuard{
+		lock: `SELECT 1 FROM companies WHERE id = $1 FOR NO KEY UPDATE`,
+		lastAdmin: `SELECT COALESCE(COUNT(*) = 1 AND BOOL_OR(id = $2), false)
+			FROM users WHERE company_id = $1 AND company_role = 'admin'`,
+		err: ErrLastCompanyAdmin,
+	}
+	teamAdmins = adminGuard{
+		lock: `SELECT 1 FROM teams WHERE id = $1 FOR NO KEY UPDATE`,
+		lastAdmin: `SELECT COALESCE(COUNT(*) = 1 AND BOOL_OR(user_id = $2), false)
+			FROM team_members WHERE team_id = $1 AND role = 'admin'`,
+		err: ErrLastTeamAdmin,
+	}
+)
+
+// write runs fn in a transaction that first locks the company or team row,
+// so its membership writes (promotions included) run one at a time and the
+// admin read next sees every earlier one: READ COMMITTED takes a new snapshot
+// per statement. Locking only the admin rows would miss an admin promoted
+// after the read started. When demote is set, it fails with g.err if userID
+// is the only admin. FOR NO KEY UPDATE leaves foreign-key checks (KEY SHARE)
+// on the row free, and the parent is locked before users or team_members rows,
+// in the same order as CompanyRepo.Delete and the team delete cascade.
+// READ COMMITTED is set explicitly: under a repeatable read default (server
+// setting or db.url) the snapshot would predate the wait for the lock.
+func (g adminGuard) write(
+	ctx context.Context, db *DB, demote bool, scopeID, userID string, fn func(pgx.Tx) error,
+) error {
+	return pgx.BeginTxFunc(ctx, db.Pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		// No row (an unknown or deleted parent) is left to fn's write to report.
+		if _, err := tx.Exec(ctx, g.lock, scopeID); err != nil {
+			return err
+		}
+		if demote {
+			var last bool
+			if err := tx.QueryRow(ctx, g.lastAdmin, scopeID, userID).Scan(&last); err != nil {
+				return err
+			}
+			if last {
+				return g.err
+			}
+		}
+		return fn(tx)
+	})
 }
 
 // isNoRows reports a query that matched nothing. A malformed id (pg 22P02) is

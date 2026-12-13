@@ -65,16 +65,6 @@ function conditionText(t: Tr, query: RuleGroupType, issues: RuleIssue[]): string
   return formatQuery(query, "natural_language");
 }
 
-function outcomeText(outcome: Outcome, names: string[]): string {
-  if (outcome.mode === "percentage") {
-    return names.map((name) => `${name}: ${outcome.percentages[name] ?? 0}%`).join(", ");
-  }
-  if (outcome.mode === "progressive") {
-    return `${outcome.prog.initialVariation} → ${outcome.prog.endVariation}`;
-  }
-  return outcome.single;
-}
-
 // One-line version of what a rule serves, for the collapsed row.
 function OutcomeSummary({ outcome, names }: { outcome: Outcome; names: string[] }) {
   const pill = (name: string) =>
@@ -142,7 +132,7 @@ export function RulesEditor({
     refocusId.current = id;
     setOpenId(open ? id : null);
   };
-  const summaryId = useId();
+  const editorId = useId();
   const [targetingTipHidden, hideTargetingTip] = useDismissedTip("targeting");
   const [defaultRuleTipHidden, hideDefaultRuleTip] = useDismissedTip("default-rule");
   const addRule = () => {
@@ -237,8 +227,11 @@ export function RulesEditor({
             const issues = ruleIssues(r, variationNames);
             const invalid = issues.length > 0;
             const rangeIssue = issues.includes("range");
-            const rangeIssueId = `${summaryId}-${r.id}-range`;
+            const rangeIssueId = `${editorId}-${r.id}-range`;
             const condition = conditionText(t, r.query, issues);
+            const distributionDescriptionId = r.outcome.mode === "percentage"
+              ? `${editorId}-${r.id}-distribution`
+              : undefined;
             return (
               <Collapsible
                 key={r.id}
@@ -282,11 +275,12 @@ export function RulesEditor({
                           "flex min-w-0 flex-1 items-center gap-2 text-left text-xs",
                           r.disable && "opacity-50",
                         )}
-                        aria-label={t("flag.wizard.ruleEdit", { name: label })}
-                        aria-describedby={`${summaryId}-${r.id}`}
+                        aria-describedby={distributionDescriptionId}
                       >
-                        <span id={`${summaryId}-${r.id}`} className="sr-only">
-                          {condition}. {t("flag.wizard.then")} {outcomeText(r.outcome, variationNames)}
+                        <span className="sr-only">
+                          {r.name.trim()
+                            ? t("flag.wizard.ruleEdit")
+                            : t("flag.wizard.ruleEditUnnamed", { name: String(i + 1) })}
                         </span>
                         {keyword}
                         <span className="max-w-40 shrink-0 truncate font-medium">{r.name}</span>
@@ -294,6 +288,13 @@ export function RulesEditor({
                           {condition}
                         </span>
                         <OutcomeSummary outcome={r.outcome} names={variationNames} />
+                        {distributionDescriptionId && (
+                          <span id={distributionDescriptionId} hidden>
+                            {t("flag.wizard.then")} {variationNames
+                              .map((name) => `${name}: ${r.outcome.percentages[name] ?? 0}%`)
+                              .join(", ")}
+                          </span>
+                        )}
                       </button>
                     </CollapsibleTrigger>
                   )}

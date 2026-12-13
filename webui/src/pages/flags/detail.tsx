@@ -738,7 +738,7 @@ export function FlagDetailPage() {
 
                 {section === "codeSample" && (
                   <div>
-                    <FlagCodeSampleTab flag={flag} canReadKeys={canEdit} />
+                    <FlagCodeSampleTab flag={flag} canReadKeys={canEdit} teamId={flagset?.teamId} />
                   </div>
                 )}
               </div>

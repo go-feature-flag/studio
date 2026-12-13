@@ -67,7 +67,8 @@ services:
   seed:
     image: postgres:18-alpine
     environment: { PGHOST: postgres, PGUSER: goff, PGPASSWORD: goff, PGDATABASE: goff_studio }
-    # Studio creates the schema at startup: wait for the last column the seed uses.
+    # Studio creates the schema at startup: wait for the last column the seed uses,
+    # or, on images without it, for Studio to be ready (its migrations are done).
     # Then wait for Studio to be ready, so the relay proxy (which waits for this
     # container) only starts when everything else is up: Studio's image has no
     # shell for a healthcheck of its own.
@@ -75,7 +76,8 @@ services:
       - sh
       - -c
       - |
-        until psql -c 'SELECT relay_proxy_secret FROM companies LIMIT 0' >/dev/null 2>&1; do sleep 1; done
+        until psql -c 'SELECT relay_proxy_url FROM companies LIMIT 0' >/dev/null 2>&1 ||
+          wget -q -O /dev/null http://studio:8080/ready; do sleep 1; done
         psql -v ON_ERROR_STOP=1 -f /demo-seed.sql
         until wget -q -O /dev/null http://studio:8080/ready; do sleep 1; done
     volumes: ["./server/management/scripts/demo-seed.sql:/demo-seed.sql:ro"]

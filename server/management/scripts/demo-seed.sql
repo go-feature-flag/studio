@@ -9,6 +9,13 @@ BEGIN
 
     INSERT INTO companies (id, display_name, relay_proxy_secret, relay_proxy_secret_created_at)
     VALUES ('01a2324c-8922-78bd-baf0-99274dc84b1a', 'GOFF', 'goff_rp_demo_only_not_for_production', NOW());
+    -- The relay-proxy service's published port, so the code samples work as copied. Dynamic SQL:
+    -- images before migration 0008 have no relay_proxy_url column.
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_name = 'companies' AND column_name = 'relay_proxy_url') THEN
+        EXECUTE 'UPDATE companies SET relay_proxy_url = $1 WHERE id = $2'
+            USING 'http://localhost:1031', '01a2324c-8922-78bd-baf0-99274dc84b1a'::uuid;
+    END IF;
 
     -- oidc_sub is the Keycloak id of admin@local (keycloak-realm.json): the first login updates this row.
     INSERT INTO users (id, email, name, oidc_sub, is_super_admin, company_id, company_role)

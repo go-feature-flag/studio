@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/gofeatureflag/flag-management-system/server/management/model"
 	"github.com/gofeatureflag/flag-management-system/server/management/repository"
 	"github.com/gofeatureflag/flag-management-system/server/management/service"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -38,9 +40,11 @@ func TestCompanyServiceCreate(t *testing.T) {
 		f := founder(t)
 		req := companyReq("Acme", f.Email)
 		req.Description = "desc"
+		req.RelayProxyURL = "https://relay.acme.com"
 		c, err := svc.Create(ctx, actor.ID, req)
 		require.NoError(t, err)
 		assert.Equal(t, "Acme", c.DisplayName)
+		assert.Equal(t, "https://relay.acme.com", c.RelayProxyURL)
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionCreate, model.AuditTargetCompany))
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionCreate, model.AuditTargetCompanyMember), "admin added")
 		role, err := svc.Role(ctx, c.ID, f.ID)
@@ -56,6 +60,11 @@ func TestCompanyServiceCreate(t *testing.T) {
 		wantMsg    string
 	}{
 		{name: "blank name and admin", req: companyReq("  ", " "), wantFields: []string{"displayName", "adminEmail"}},
+		{name: "invalid relay proxy URL", req: func() *model.CreateCompanyWithAdminRequest {
+			r := companyReq("X", "x@acme.com")
+			r.RelayProxyURL = "not a url"
+			return r
+		}(), wantFields: []string{"relayProxyUrl"}},
 		{name: "unknown admin", req: companyReq("X", "nobody@acme.com"), wantErr: service.ErrNotFound,
 			wantMsg: "user with email nobody@acme.com not found"},
 		{name: "admin already in a company", req: companyReq("X", "actor@acme.com"), wantErr: service.ErrConflict,
@@ -125,6 +134,46 @@ func TestCompanyServiceGetUpdateDelete(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "Acme Inc", c.DisplayName)
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionUpdate, model.AuditTargetCompany))
+	})
+
+	t.Run("update relay proxy URL: set trimmed, then clear", func(t *testing.T) {
+		c, err := svc.Update(ctx, actor.ID, company.ID, &model.UpdateCompanyRequest{
+			RelayProxyURL: new("  https://relay.acme.com  "),
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "https://relay.acme.com", c.RelayProxyURL)
+
+		c, err = svc.Update(ctx, actor.ID, company.ID, &model.UpdateCompanyRequest{RelayProxyURL: new(" ")})
+		require.NoError(t, err)
+		assert.Empty(t, c.RelayProxyURL)
+		assert.Equal(t, 3, auditCount(t, db, model.AuditActionUpdate, model.AuditTargetCompany))
+	})
+
+	t.Run("update invalid relay proxy URL -> validation error", func(t *testing.T) {
+		tests := []struct {
+			name string
+			url  string
+		}{
+			{name: "not a URL", url: "not a url"},
+			{name: "not http(s)", url: "ftp://relay.acme.com"},
+			{name: "no host", url: "https://"},
+			{name: "too long", url: "https://relay.acme.com/" + strings.Repeat("a", 2048)},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				_, err := svc.Update(ctx, actor.ID, company.ID, &model.UpdateCompanyRequest{
+					RelayProxyURL: new(tt.url),
+				})
+				assert.Equal(t, []string{"relayProxyUrl"}, validationFields(t, err))
+			})
+		}
+	})
+
+	t.Run("update reports every invalid field", func(t *testing.T) {
+		_, err := svc.Update(ctx, actor.ID, company.ID, &model.UpdateCompanyRequest{
+			DisplayName: new(" "), RelayProxyURL: new("ftp://x"),
+		})
+		assert.Equal(t, []string{"displayName", "relayProxyUrl"}, validationFields(t, err))
 	})
 
 	t.Run("update missing -> not found", func(t *testing.T) {
@@ -293,6 +342,92 @@ func TestCompanyServiceMembers(t *testing.T) {
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionDelete, model.AuditTargetCompanyMember))
 		assertLastAudit(t, db, model.AuditTargetCompanyMember, user.ID, `{"role":"admin"}`, "")
 		assert.ErrorIs(t, svc.RemoveMember(ctx, actor.ID, company.ID, user.ID), service.ErrNotFound)
+	})
+
+	// The guard relies on READ COMMITTED: a repeatable read default (set on
+	// the server or in db.url) would count admins from before the wait.
+	rrCfg := db.Pool.Config()
+	rrCfg.ConnConfig.RuntimeParams["default_transaction_isolation"] = "repeatable read"
+	rrPool, err := pgxpool.NewWithConfig(ctx, rrCfg)
+	require.NoError(t, err)
+	t.Cleanup(rrPool.Close)
+	for _, conn := range []struct {
+		name string
+		db   *repository.DB
+	}{{"default", db}, {"repeatable read default", &repository.DB{Pool: rrPool}}} {
+		t.Run("two admins demoting each other concurrently keep one: "+conn.name, func(t *testing.T) {
+			svc := newCompanyService(conn.db)
+			co := testutil.SeedCompany(t, db, "Race "+conn.name)
+			a := testutil.SeedUser(t, db, "race-a-"+conn.name+"@acme.com", "A", false)
+			b := testutil.SeedUser(t, db, "race-b-"+conn.name+"@acme.com", "B", false)
+			testutil.SetCompanyMember(t, db, co.ID, a.ID, model.CompanyRoleAdmin)
+			testutil.SetCompanyMember(t, db, co.ID, b.ID, model.CompanyRoleAdmin)
+			// Locking both admins' rows holds each write after its last-admin
+			// check, where a check-then-act guard lets both through.
+			release := holdLock(t, db, `SELECT 1 FROM users WHERE id IN ($1, $2) FOR NO KEY UPDATE`, a.ID, b.ID)
+			demote := start(t, db, func() error {
+				return svc.UpdateMember(ctx, actor.ID, co.ID, a.ID, model.CompanyRoleMember)
+			})
+			remove := start(t, db, func() error { return svc.RemoveMember(ctx, actor.ID, co.ID, b.ID) })
+			release()
+			require.NoError(t, demote())
+			require.ErrorIs(t, remove(), service.ErrConflict)
+			var admins int
+			require.NoError(t, db.Pool.QueryRow(ctx,
+				`SELECT COUNT(*) FROM users WHERE company_id = $1 AND company_role = 'admin'`, co.ID).Scan(&admins))
+			assert.Equal(t, 1, admins)
+		})
+	}
+
+	t.Run("removing a member doesn't deadlock with a team add", func(t *testing.T) {
+		teams := newTeamService(db)
+		co := testutil.SeedCompany(t, db, "Deadlock")
+		team := testutil.SeedTeam(t, db, co.ID, "Platform")
+		var admins [3]*model.User
+		for i := range admins {
+			admins[i] = testutil.SeedUser(t, db, fmt.Sprintf("dl-%d@acme.com", i), "A", false)
+			testutil.SetCompanyMember(t, db, co.ID, admins[i].ID, model.CompanyRoleAdmin)
+		}
+		a, b := admins[0], admins[1]
+		testutil.AddTeamMember(t, db, team.ID, a.ID, model.RoleAdmin)
+		// Holding the team row and a's team membership stops both writes
+		// mid-way, so they then run together: the add's foreign-key check on b
+		// must not wait for locks the removal holds while it waits on a's row.
+		release := holdLock(t, db, `SELECT 1 FROM teams t JOIN team_members m ON m.team_id = t.id
+			WHERE t.id = $1 AND m.user_id = $2 FOR NO KEY UPDATE`, team.ID, a.ID)
+		add := start(t, db, func() error {
+			_, _, err := teams.AddMember(ctx, actor.ID, team.ID, &model.AddMemberRequest{Email: b.Email, Role: model.RoleEditor})
+			return err
+		})
+		remove := start(t, db, func() error { return svc.RemoveMember(ctx, actor.ID, co.ID, a.ID) })
+		require.Equal(t, 2, lockWaiters(db), "both writes wait on the held lock")
+		release()
+		assert.NoError(t, add())
+		assert.NoError(t, remove())
+	})
+
+	t.Run("deleting a company doesn't deadlock with an add", func(t *testing.T) {
+		co := testutil.SeedCompany(t, db, "Doomed")
+		admin := testutil.SeedUser(t, db, "doomed-admin@acme.com", "A", false)
+		testutil.SetCompanyMember(t, db, co.ID, admin.ID, model.CompanyRoleAdmin)
+		joiner := testutil.SeedUser(t, db, "doomed-joiner@acme.com", "J", false)
+		// Holding the joiner's row stops the add after its guard, with the
+		// delete then waiting on the add.
+		release := holdLock(t, db, `SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE`, joiner.ID)
+		add := start(t, db, func() error {
+			_, _, err := svc.AddMember(ctx, actor.ID, co.ID, &model.AddCompanyMemberRequest{
+				Email: joiner.Email, Role: model.CompanyRoleMember,
+			})
+			return err
+		})
+		del := start(t, db, func() error { return svc.Delete(ctx, actor.ID, co.ID) })
+		require.Equal(t, 2, lockWaiters(db), "both writes wait on a lock")
+		release()
+		assert.NoError(t, add())
+		assert.NoError(t, del())
+		m, err := svc.Membership(ctx, joiner.ID)
+		require.NoError(t, err)
+		assert.Nil(t, m, "detached by the delete that ran after the add")
 	})
 }
 

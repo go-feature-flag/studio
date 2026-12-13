@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { API_KEY_PLACEHOLDER, CODE_SAMPLES } from "./code-samples";
+import { API_KEY_PLACEHOLDER, CODE_SAMPLES, SAMPLE_ENDPOINT } from "./code-samples";
 import { REGISTERED_LANGUAGES } from "@/components/ui/code-block";
 
 describe("CODE_SAMPLES", () => {
@@ -12,6 +12,14 @@ describe("CODE_SAMPLES", () => {
       expect(s.code, `sample "${s.id}" must contain ${API_KEY_PLACEHOLDER}`).toContain(
         API_KEY_PLACEHOLDER,
       );
+    }
+  });
+
+  it("every sample points at a relay proxy placeholder, never a real host the API key would be sent to", () => {
+    expect(SAMPLE_ENDPOINT).toBe("<your-relay-proxy-url>");
+    for (const s of CODE_SAMPLES) {
+      expect(s.code, `sample "${s.id}"`).toContain(SAMPLE_ENDPOINT);
+      expect(s.code, `sample "${s.id}"`).not.toMatch(/https?:\/\//);
     }
   });
 

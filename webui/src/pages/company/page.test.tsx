@@ -27,6 +27,9 @@ vi.mock("./members", () => ({ CompanyMembersCard: ({ companyId }: { companyId: s
 vi.mock("./relay-proxy-card", () => ({
   CompanyRelayProxyCard: ({ companyId }: { companyId: string }) => <p>relay:{companyId}</p>,
 }));
+vi.mock("./relay-proxy-url-card", () => ({
+  CompanyRelayProxyUrlCard: ({ companyId }: { companyId: string }) => <p>relay-url:{companyId}</p>,
+}));
 vi.mock("./teams", () => ({ CompanyTeamsCard: ({ companyId }: { companyId: string }) => <p>teams:{companyId}</p> }));
 
 import { CompanyPage } from "./page";
@@ -88,15 +91,15 @@ describe("CompanyPage", () => {
   }
 
   const sections = [
-    { name: "default section shows details", section: undefined, want: "details:c1" },
-    { name: "members section", section: "members" as const, want: "members:c1" },
-    { name: "teams section", section: "teams" as const, want: "teams:c1" },
-    { name: "relay proxy section", section: "relayProxy" as const, want: "relay:c1" },
+    { name: "default section shows details", section: undefined, want: ["details:c1"] },
+    { name: "members section", section: "members" as const, want: ["members:c1"] },
+    { name: "teams section", section: "teams" as const, want: ["teams:c1"] },
+    { name: "relay proxy section", section: "relayProxy" as const, want: ["relay-url:c1", "relay:c1"] },
   ];
   for (const tt of sections) {
     it(`${tt.name}, titled with the company name and marked in the nav`, () => {
       renderPage(tt.section);
-      expect(screen.getByText(tt.want)).toBeInTheDocument();
+      for (const want of tt.want) expect(screen.getByText(want)).toBeInTheDocument();
       expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Acme");
       const current = tt.section ?? "details";
       for (const s of ["details", "members", "teams", "relayProxy"]) {
