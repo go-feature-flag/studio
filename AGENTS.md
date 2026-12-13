@@ -8,7 +8,7 @@ but must be explicit. See [Compatibility](#compatibility).
 - `server/management/` — Go module for the management API: `api/` (routes, middleware), `handler/`,
   `service/`, `repository/`, `model/`, `config/`, `db/migrations/`, `telemetry/`, `docs/` (generated swagger).
 - `webui/` — frontend (Vite, React, Refine, pnpm). Run from `webui/`: `pnpm install`, `pnpm dev`,
-  `pnpm exec eslint .`, `pnpm build`, `pnpm test:run`. CI: `.github/workflows/webui.yml`.
+  `pnpm lint`, `pnpm build`, `pnpm test:run`. CI: `.github/workflows/webui.yml`.
 - `docs/deployment.md` — operator docs (config keys, migrations, relay proxy setup).
 - `TODOS.md` — known follow-ups, ordered by priority (P0–P3).
 
