@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -300,15 +301,31 @@ func TestCompanyRepoCreateWithAdmin(t *testing.T) {
 		name    string
 		adminID string
 		mono    bool
-		wantErr error
+		// lockHeld makes another transaction hold the mono create lock, and
+		// this create give up waiting for it.
+		lockHeld bool
+		wantErr  error
 	}{
-		{"admin already in a company rolls the company back", founder.ID, false, repository.ErrConflictOrNotFound},
-		{"unknown admin rolls the company back", "00000000-0000-0000-0000-000000000000", false,
+		{"admin already in a company rolls the company back", founder.ID, false, false,
 			repository.ErrConflictOrNotFound},
-		{"mono: a second company is refused", "", true, repository.ErrCompanyExists},
+		{"unknown admin rolls the company back", "00000000-0000-0000-0000-000000000000", false, false,
+			repository.ErrConflictOrNotFound},
+		{"mono: a second company is refused", "", true, false, repository.ErrCompanyExists},
+		{"mono: giving up on the lock rolls the company back", "", true, true, context.DeadlineExceeded},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			ctx := ctx
+			if tt.lockHeld {
+				tx, err := db.Pool.Begin(ctx)
+				require.NoError(t, err)
+				defer func() { _ = tx.Rollback(context.Background()) }()
+				_, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('goff-studio:mono-company', 0))`)
+				require.NoError(t, err)
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, 200*time.Millisecond)
+				defer cancel()
+			}
 			_, _, err := repo.CreateWithAdmin(ctx, &model.CreateCompanyRequest{DisplayName: "Beta"}, tt.adminID, tt.mono)
 			assert.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, 1, countCompanies(), "no company left behind")

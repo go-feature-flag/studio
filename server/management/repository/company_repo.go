@@ -169,19 +169,27 @@ func (r *CompanyRepo) CreateWithAdmin(
 ) (*model.Company, *model.CompanyMember, error) {
 	var c model.Company
 	var admin *model.CompanyMember
-	// READ COMMITTED: ensureNoCompany must see a company committed while it
-	// waited on the lock, and the users updates below re-check company_id
-	// against concurrent commits instead of failing to serialize.
+	// READ COMMITTED: the insert's mono check must see a company committed
+	// while this create waited on the lock, and the users updates below
+	// re-check company_id against concurrent commits instead of failing to
+	// serialize.
 	err := pgx.BeginTxFunc(ctx, r.db.Pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		if mono {
-			if err := ensureNoCompany(ctx, tx); err != nil {
+			// Serializes mono creates. The check is in the insert, a later
+			// statement, so its snapshot is taken once the lock is held.
+			_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('goff-studio:mono-company', 0))`)
+			if err != nil {
 				return err
 			}
 		}
 		err := scanCompany(tx.QueryRow(ctx,
-			`INSERT INTO companies (display_name, description, relay_proxy_url) VALUES ($1, $2, $3)
+			`INSERT INTO companies (display_name, description, relay_proxy_url)
+			 SELECT $1, $2, $3 WHERE NOT $4 OR NOT EXISTS (SELECT 1 FROM companies)
 			 RETURNING `+companyCols,
-			req.DisplayName, req.Description, req.RelayProxyURL), &c)
+			req.DisplayName, req.Description, req.RelayProxyURL, mono), &c)
+		if isNoRows(err) {
+			return ErrCompanyExists
+		}
 		if err != nil {
 			return err
 		}
@@ -210,24 +218,6 @@ func (r *CompanyRepo) CreateWithAdmin(
 		return nil, nil, err
 	}
 	return &c, admin, nil
-}
-
-// ensureNoCompany fails with ErrCompanyExists when a company exists. The
-// advisory lock serializes mono company creates; the check is a separate
-// statement so its snapshot is taken once the lock is held.
-func ensureNoCompany(ctx context.Context, tx pgx.Tx) error {
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('goff-studio:mono-company', 0))`)
-	if err != nil {
-		return err
-	}
-	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM companies)`).Scan(&exists); err != nil {
-		return err
-	}
-	if exists {
-		return ErrCompanyExists
-	}
-	return nil
 }
 
 // UpdateMemberRole sets an existing member's role and returns the previous one.
