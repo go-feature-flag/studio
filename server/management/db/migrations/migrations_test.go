@@ -46,7 +46,7 @@ func TestUpConcurrentAndIdempotent(t *testing.T) {
 	var tables int
 	require.NoError(t, db.Pool.QueryRow(t.Context(),
 		`SELECT COUNT(*) FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'goose_db_version'`).Scan(&tables))
-	assert.Equal(t, 10, tables)
+	assert.Equal(t, 11, tables)
 }
 
 // Every migration's Down undoes its Up: down to zero leaves no table, and
