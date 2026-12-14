@@ -19,11 +19,12 @@ import type {
   FlagInstance,
   Flagset,
   PaginatedResponse,
+  TeamDashboard,
   User,
 } from "@/types/api";
 import { ActivityCard } from "./activity-card";
 import { AttentionCard } from "./attention-card";
-import { CARD_LIMIT, dayPart, firstName, flagTotals, staleVariation } from "./dashboard";
+import { CARD_LIMIT, dayPart, firstName, flagTotals } from "./dashboard";
 import { FlagsetsTable } from "./flagsets-table";
 import { RolloutsCard } from "./rollouts-card";
 
@@ -42,8 +43,11 @@ export function HomePage() {
     method: "get",
     queryOptions: { queryKey: ["team-flagsets", activeTeamId], enabled },
   });
-  // ponytail: stats cover the first 200 flags only (pageSize cap); move them to
-  // a server-side summary if teams outgrow it. See TODOS.md.
+  const { query: dashboardQuery } = useCustom<TeamDashboard>({
+    url: `${API_URL}/teams/${activeTeamId}/dashboard`,
+    method: "get",
+    queryOptions: { queryKey: ["team-dashboard", activeTeamId], enabled },
+  });
   const { query: flagsQuery } = useCustom<PaginatedResponse<FlagInstance>>({
     url: `${API_URL}/teams/${activeTeamId}/flags?pageSize=200`,
     method: "get",
@@ -68,10 +72,7 @@ export function HomePage() {
   );
   const flags = useMemo(() => flagsQuery.data?.data?.data ?? [], [flagsQuery.data]);
   const totals = flagTotals(flagsets);
-  const stale = flags.filter((f) => staleVariation(f) !== undefined);
-  const rollouts = flags.filter((f) => f.progressiveRollout);
-  const unowned = flags.filter((f) => !f.ownerId);
-  const attention = new Set([...stale, ...unowned].map((f) => f.id)).size;
+  const dashboard = dashboardQuery.data?.data;
 
   // Flag targets come named by the server; flagset ids resolve via this list.
   const nameById = useMemo(
@@ -91,16 +92,15 @@ export function HomePage() {
     );
   }
 
-  const flagsLoaded = !flagsQuery.isLoading;
   return (
     <ListView className="gap-6">
       <div className="flex flex-wrap items-end gap-4">
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
-          {flagsLoaded && (
+          {dashboard && (
             <p className="mt-1 text-sm text-muted-foreground">
-              {t("home.summaryRollouts", { count: rollouts.length })} ·{" "}
-              {t("home.summaryAttention", { count: attention })}
+              {t("home.summaryRollouts", { count: dashboard.rolloutCount })} ·{" "}
+              {t("home.summaryAttention", { count: dashboard.attentionCount })}
             </p>
           )}
         </div>
@@ -123,7 +123,7 @@ export function HomePage() {
         />
         <Stat
           label={t("home.stats.rollouts")}
-          value={flagsLoaded ? rollouts.length : undefined}
+          value={dashboard?.rolloutCount}
           detail={t("home.stats.rolloutsDetail")}
         />
         <Stat
@@ -133,15 +133,19 @@ export function HomePage() {
         />
         <Stat
           label={t("home.stats.stale")}
-          value={flagsLoaded ? stale.length : undefined}
+          value={dashboard?.staleCount}
           detail={t("home.stats.staleDetail")}
-          warn={stale.length > 0}
+          warn={!!dashboard?.staleCount}
         />
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <AttentionCard stale={stale} unowned={unowned.length} count={attention} />
-        <RolloutsCard rollouts={rollouts} />
+        <AttentionCard
+          stale={dashboard?.stale ?? []}
+          unowned={dashboard?.unownedCount ?? 0}
+          count={dashboard?.attentionCount ?? 0}
+        />
+        <RolloutsCard rollouts={dashboard?.rollouts ?? []} />
         <ActivityCard entries={activityQuery.data?.data?.data ?? []} nameById={nameById} />
         <FlagsetsTable flagsets={flagsets} />
       </div>

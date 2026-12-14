@@ -183,6 +183,7 @@ func TestServiceQueryErrors(t *testing.T) {
 		{"flag: delete", func() error { return flags.Delete(ctx, id, id) }},
 		{"flag: evaluate", func() error { _, err := flags.Evaluate(ctx, id, &model.EvaluateFlagRequest{}); return err }},
 		{"flag: team owners", func() error { _, err := flags.ListTeamOwners(ctx, id); return err }},
+		{"flag: dashboard", func() error { _, err := flags.Dashboard(ctx, id); return err }},
 		{"version: list", func() error { _, _, err := versions.List(ctx, id, 1, 50); return err }},
 		{"version: get", func() error { _, err := versions.Get(ctx, id, 1); return err }},
 		{"version: rollback", func() error { _, _, err := versions.Rollback(ctx, id, id, 1, ""); return err }},
