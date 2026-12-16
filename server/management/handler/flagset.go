@@ -52,7 +52,7 @@ func (h *FlagsetHandler) Create(c *echo.Context) error {
 		return bindError(c, err)
 	}
 	claims := middleware.MustClaims(c)
-	fs, err := h.svc.Create(c.Request().Context(), claims.UserID, c.Param("teamId"), &req)
+	fs, err := h.svc.Create(c.Request().Context(), claims.Actor(), c.Param("teamId"), &req)
 	if err != nil {
 		return writeServiceError(c, err, "failed to create flagset")
 	}
@@ -98,7 +98,7 @@ func (h *FlagsetHandler) Update(c *echo.Context) error {
 		return bindError(c, err)
 	}
 	claims := middleware.MustClaims(c)
-	fs, err := h.svc.Update(c.Request().Context(), claims.UserID, c.Param("id"), &req)
+	fs, err := h.svc.Update(c.Request().Context(), claims.Actor(), c.Param("id"), &req)
 	if err != nil {
 		return writeServiceError(c, err, "failed to update flagset")
 	}
@@ -117,7 +117,7 @@ func (h *FlagsetHandler) Update(c *echo.Context) error {
 // @Router   /flagsets/{id} [delete]
 func (h *FlagsetHandler) Delete(c *echo.Context) error {
 	claims := middleware.MustClaims(c)
-	if err := h.svc.Delete(c.Request().Context(), claims.UserID, c.Param("id")); err != nil {
+	if err := h.svc.Delete(c.Request().Context(), claims.Actor(), c.Param("id")); err != nil {
 		return writeServiceError(c, err, "failed to delete flagset")
 	}
 	return noContent(c)
@@ -161,7 +161,7 @@ func (h *FlagsetHandler) CreateAPIKey(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return bindError(c, err)
 	}
-	out, err := h.svc.CreateAPIKey(c.Request().Context(), claims.UserID, c.Param("id"), req.Label)
+	out, err := h.svc.CreateAPIKey(c.Request().Context(), claims.Actor(), c.Param("id"), req.Label)
 	if err != nil {
 		return writeServiceError(c, err, "failed to create api key")
 	}
@@ -181,7 +181,7 @@ func (h *FlagsetHandler) CreateAPIKey(c *echo.Context) error {
 // @Router   /flagsets/{id}/api-keys/{keyId} [delete]
 func (h *FlagsetHandler) DeleteAPIKey(c *echo.Context) error {
 	claims := middleware.MustClaims(c)
-	err := h.svc.DeleteAPIKey(c.Request().Context(), claims.UserID, c.Param("id"), c.Param("keyId"))
+	err := h.svc.DeleteAPIKey(c.Request().Context(), claims.Actor(), c.Param("id"), c.Param("keyId"))
 	if err != nil {
 		return writeServiceError(c, err, "failed to delete api key")
 	}
@@ -230,7 +230,7 @@ func (h *FlagsetHandler) ReplaceNotifiers(c *echo.Context) error {
 	if req.Notifiers == nil {
 		return writeServiceError(c, model.ValidationErrors{{Field: "notifiers", Message: "notifiers is required"}}, "")
 	}
-	ns, err := h.svc.ReplaceNotifiers(c.Request().Context(), claims.UserID, c.Param("id"), req.Notifiers)
+	ns, err := h.svc.ReplaceNotifiers(c.Request().Context(), claims.Actor(), c.Param("id"), req.Notifiers)
 	if err != nil {
 		return writeServiceError(c, err, "failed to save notifiers")
 	}
@@ -279,7 +279,7 @@ func (h *FlagsetHandler) ReplaceExporters(c *echo.Context) error {
 	if req.Exporters == nil {
 		return writeServiceError(c, model.ValidationErrors{{Field: "exporters", Message: "exporters is required"}}, "")
 	}
-	es, err := h.svc.ReplaceExporters(c.Request().Context(), claims.UserID, c.Param("id"), req.Exporters)
+	es, err := h.svc.ReplaceExporters(c.Request().Context(), claims.Actor(), c.Param("id"), req.Exporters)
 	if err != nil {
 		return writeServiceError(c, err, "failed to save exporters")
 	}

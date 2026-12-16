@@ -34,7 +34,7 @@ func (h *OnboardingHandler) CreateCompany(c *echo.Context) error {
 	}
 	claims := middleware.MustClaims(c)
 	// Super admin comes from the session, not the stored flag (see the service).
-	co, err := h.svc.CreateCompanyForNewUser(c.Request().Context(), claims.UserID, claims.IsSuperAdmin, &req)
+	co, err := h.svc.CreateCompanyForNewUser(c.Request().Context(), claims.Actor(), claims.IsSuperAdmin, &req)
 	if err != nil {
 		return writeServiceError(c, err, "failed to create company")
 	}

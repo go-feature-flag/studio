@@ -79,6 +79,9 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
+// Actor is the caller as the author of a write.
+func (c *Claims) Actor() model.Actor { return model.UserActor(c.UserID) }
+
 func (s *AuthService) isAdminEmail(email string) bool {
 	_, ok := s.adminEmails[strings.ToLower(email)]
 	return ok

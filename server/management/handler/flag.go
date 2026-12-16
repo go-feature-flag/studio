@@ -233,7 +233,7 @@ func (h *FlagHandler) Create(c *echo.Context) error {
 		return bindError(c, err)
 	}
 	claims := middleware.MustClaims(c)
-	f, err := h.svc.Create(c.Request().Context(), claims.UserID, c.Param("flagsetId"), &req)
+	f, err := h.svc.Create(c.Request().Context(), claims.Actor(), c.Param("flagsetId"), &req)
 	if err != nil {
 		return writeServiceError(c, err, "failed to create flag")
 	}
@@ -307,7 +307,7 @@ func (h *FlagHandler) Update(c *echo.Context) error {
 		return bindError(c, err)
 	}
 	claims := middleware.MustClaims(c)
-	f, err := h.svc.Update(c.Request().Context(), claims.UserID, c.Param("id"), &req)
+	f, err := h.svc.Update(c.Request().Context(), claims.Actor(), c.Param("id"), &req)
 	if err != nil {
 		return writeServiceError(c, err, "failed to update flag")
 	}
@@ -339,7 +339,7 @@ func (h *FlagHandler) Disable(c *echo.Context) error {
 		return writeServiceError(c, model.ValidationErrors{{Field: "disabled", Message: "disabled is required"}}, "")
 	}
 	claims := middleware.MustClaims(c)
-	if err := h.svc.SetDisabled(c.Request().Context(), claims.UserID, c.Param("id"), *req.Disabled); err != nil {
+	if err := h.svc.SetDisabled(c.Request().Context(), claims.Actor(), c.Param("id"), *req.Disabled); err != nil {
 		return writeServiceError(c, err, "failed to set disabled")
 	}
 	return noContent(c)
@@ -357,7 +357,7 @@ func (h *FlagHandler) Disable(c *echo.Context) error {
 // @Router   /flags/{id} [delete]
 func (h *FlagHandler) Delete(c *echo.Context) error {
 	claims := middleware.MustClaims(c)
-	if err := h.svc.Delete(c.Request().Context(), claims.UserID, c.Param("id")); err != nil {
+	if err := h.svc.Delete(c.Request().Context(), claims.Actor(), c.Param("id")); err != nil {
 		return writeServiceError(c, err, "failed to delete flag")
 	}
 	return noContent(c)

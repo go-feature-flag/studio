@@ -30,12 +30,12 @@ func TestNoOpWritesAreNotRecorded(t *testing.T) {
 	testutil.AddTeamMember(t, db, team.ID, member.ID, model.RoleViewer)
 
 	// State the no-ops below repeat: a flagset setting and a saved flag payload.
-	_, err = flagsets.Update(ctx, actor.ID, fs.ID, &model.UpdateFlagsetRequest{
+	_, err = flagsets.Update(ctx, model.UserActor(actor.ID), fs.ID, &model.UpdateFlagsetRequest{
 		EvaluationContextEnrichment: json.RawMessage(`{"a":1,"b":[2]}`),
 	})
 	require.NoError(t, err)
 	flag := testutil.SeedFlag(t, db, fs.ID, "f", nil, &actor.ID)
-	saved, err := flags.Update(ctx, actor.ID, flag.ID, &model.UpdateFlagRequest{Payload: json.RawMessage(testutil.DefaultFlagPayload)})
+	saved, err := flags.Update(ctx, model.UserActor(actor.ID), flag.ID, &model.UpdateFlagRequest{Payload: json.RawMessage(testutil.DefaultFlagPayload)})
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -43,46 +43,46 @@ func TestNoOpWritesAreNotRecorded(t *testing.T) {
 		write func() error
 	}{
 		{"team: empty body", func() error {
-			_, err := teams.Update(ctx, actor.ID, team.ID, &model.UpdateTeamRequest{})
+			_, err := teams.Update(ctx, model.UserActor(actor.ID), team.ID, &model.UpdateTeamRequest{})
 			return err
 		}},
 		{"team: same values", func() error {
-			_, err := teams.Update(ctx, actor.ID, team.ID, &model.UpdateTeamRequest{
+			_, err := teams.Update(ctx, model.UserActor(actor.ID), team.ID, &model.UpdateTeamRequest{
 				Name: new(" " + team.Name + " "), Description: new(team.Description)})
 			return err
 		}},
 		{"team: re-add with the same role", func() error {
-			_, _, err := teams.AddMember(ctx, actor.ID, team.ID, &model.AddMemberRequest{Email: member.Email, Role: model.RoleViewer})
+			_, _, err := teams.AddMember(ctx, model.UserActor(actor.ID), team.ID, &model.AddMemberRequest{Email: member.Email, Role: model.RoleViewer})
 			return err
 		}},
 		{"team: update to the same role", func() error {
-			return teams.UpdateMember(ctx, actor.ID, team.ID, member.ID, model.RoleViewer)
+			return teams.UpdateMember(ctx, model.UserActor(actor.ID), team.ID, member.ID, model.RoleViewer)
 		}},
 		{"company: empty body", func() error {
-			_, err := companies.Update(ctx, actor.ID, company.ID, &model.UpdateCompanyRequest{})
+			_, err := companies.Update(ctx, model.UserActor(actor.ID), company.ID, &model.UpdateCompanyRequest{})
 			return err
 		}},
 		{"company: same name", func() error {
-			_, err := companies.Update(ctx, actor.ID, company.ID, &model.UpdateCompanyRequest{DisplayName: new(company.DisplayName)})
+			_, err := companies.Update(ctx, model.UserActor(actor.ID), company.ID, &model.UpdateCompanyRequest{DisplayName: new(company.DisplayName)})
 			return err
 		}},
 		{"flagset: empty body", func() error {
-			_, err := flagsets.Update(ctx, actor.ID, fs.ID, &model.UpdateFlagsetRequest{})
+			_, err := flagsets.Update(ctx, model.UserActor(actor.ID), fs.ID, &model.UpdateFlagsetRequest{})
 			return err
 		}},
 		{"flagset: same JSON, other key order and spacing", func() error {
-			_, err := flagsets.Update(ctx, actor.ID, fs.ID, &model.UpdateFlagsetRequest{
+			_, err := flagsets.Update(ctx, model.UserActor(actor.ID), fs.ID, &model.UpdateFlagsetRequest{
 				EvaluationContextEnrichment: json.RawMessage(`{ "b": [2], "a": 1 }`)})
 			return err
 		}},
 		{"flag: byte-identical payload", func() error {
-			got, err := flags.Update(ctx, actor.ID, flag.ID, &model.UpdateFlagRequest{Payload: json.RawMessage(testutil.DefaultFlagPayload)})
+			got, err := flags.Update(ctx, model.UserActor(actor.ID), flag.ID, &model.UpdateFlagRequest{Payload: json.RawMessage(testutil.DefaultFlagPayload)})
 			if err == nil {
 				assert.Equal(t, saved.CurrentVersion, got.CurrentVersion)
 			}
 			return err
 		}},
-		{"flag: enable an enabled flag", func() error { return flags.SetDisabled(ctx, actor.ID, flag.ID, false) }},
+		{"flag: enable an enabled flag", func() error { return flags.SetDisabled(ctx, model.UserActor(actor.ID), flag.ID, false) }},
 	}
 	count := func(q string) int {
 		var n int
@@ -122,72 +122,78 @@ func TestServiceQueryErrors(t *testing.T) {
 		name string
 		call func() error
 	}{
-		{"company: create", func() error { _, err := companies.Create(ctx, id, companyReq("x", "a@x.com")); return err }},
-		{"company: create (mono)", func() error { _, err := mono.Create(ctx, id, companyReq("x", "a@x.com")); return err }},
-		{"company: list", func() error { _, err := companies.List(ctx, id, false); return err }},
-		{"company: update", func() error {
-			_, err := companies.Update(ctx, id, id, &model.UpdateCompanyRequest{})
+		{"company: create", func() error {
+			_, err := companies.Create(ctx, model.UserActor(id), companyReq("x", "a@x.com"))
 			return err
 		}},
-		{"company: delete", func() error { return companies.Delete(ctx, id, id) }},
+		{"company: create (mono)", func() error { _, err := mono.Create(ctx, model.UserActor(id), companyReq("x", "a@x.com")); return err }},
+		{"company: list", func() error { _, err := companies.List(ctx, id, false); return err }},
+		{"company: update", func() error {
+			_, err := companies.Update(ctx, model.UserActor(id), id, &model.UpdateCompanyRequest{})
+			return err
+		}},
+		{"company: delete", func() error { return companies.Delete(ctx, model.UserActor(id), id) }},
 		{"company: add member", func() error {
-			_, _, err := companies.AddMember(ctx, id, id,
+			_, _, err := companies.AddMember(ctx, model.UserActor(id), id,
 				&model.AddCompanyMemberRequest{Email: "a@x.com", Role: model.CompanyRoleMember})
 			return err
 		}},
-		{"company: update member", func() error { return companies.UpdateMember(ctx, id, id, id, model.CompanyRoleMember) }},
-		{"company: remove member", func() error { return companies.RemoveMember(ctx, id, id, id) }},
+		{"company: update member", func() error { return companies.UpdateMember(ctx, model.UserActor(id), id, id, model.CompanyRoleMember) }},
+		{"company: remove member", func() error { return companies.RemoveMember(ctx, model.UserActor(id), id, id) }},
 		{"company: role", func() error { _, err := companies.Role(ctx, id, id); return err }},
 		{"company: relay proxy secret lookup", func() error {
 			_, err := companies.CompanyIDByRelayProxySecret(ctx, "goff_rp_x")
 			return err
 		}},
 		{"company: rotate relay proxy secret", func() error {
-			_, err := companies.RotateRelayProxySecret(ctx, id, id, &model.RotateRelayProxySecretRequest{})
+			_, err := companies.RotateRelayProxySecret(ctx, model.UserActor(id), id, &model.RotateRelayProxySecretRequest{})
 			return err
 		}},
 		{"team: create", func() error {
-			_, err := teams.Create(ctx, id, id, &model.CreateTeamRequest{Name: "x", AdminEmail: "a@x.com"})
+			_, err := teams.Create(ctx, model.UserActor(id), id, &model.CreateTeamRequest{Name: "x", AdminEmail: "a@x.com"})
 			return err
 		}},
-		{"team: update", func() error { _, err := teams.Update(ctx, id, id, &model.UpdateTeamRequest{}); return err }},
-		{"team: delete", func() error { return teams.Delete(ctx, id, id) }},
+		{"team: update", func() error {
+			_, err := teams.Update(ctx, model.UserActor(id), id, &model.UpdateTeamRequest{})
+			return err
+		}},
+		{"team: delete", func() error { return teams.Delete(ctx, model.UserActor(id), id) }},
 		{"team: addable members", func() error { _, err := teams.AddableMembers(ctx, id); return err }},
 		{"team: add member", func() error {
-			_, _, err := teams.AddMember(ctx, id, id, &model.AddMemberRequest{Email: "a@x.com", Role: model.RoleViewer})
+			_, _, err := teams.AddMember(ctx, model.UserActor(id), id, &model.AddMemberRequest{Email: "a@x.com", Role: model.RoleViewer})
 			return err
 		}},
-		{"team: update member", func() error { return teams.UpdateMember(ctx, id, id, id, model.RoleViewer) }},
-		{"team: remove member", func() error { return teams.RemoveMember(ctx, id, id, id) }},
+		{"team: update member", func() error { return teams.UpdateMember(ctx, model.UserActor(id), id, id, model.RoleViewer) }},
+		{"team: remove member", func() error { return teams.RemoveMember(ctx, model.UserActor(id), id, id) }},
 		{"team: role", func() error { _, err := teams.Role(ctx, id, id); return err }},
 		{"flagset: create", func() error {
-			_, err := flagsets.Create(ctx, id, id, &model.CreateFlagsetRequest{Name: "x"})
+			_, err := flagsets.Create(ctx, model.UserActor(id), id, &model.CreateFlagsetRequest{Name: "x"})
 			return err
 		}},
 		{"flagset: update", func() error {
-			_, err := flagsets.Update(ctx, id, id, &model.UpdateFlagsetRequest{})
+			_, err := flagsets.Update(ctx, model.UserActor(id), id, &model.UpdateFlagsetRequest{})
 			return err
 		}},
-		{"flagset: delete", func() error { return flagsets.Delete(ctx, id, id) }},
-		{"flagset: create api key", func() error { _, err := flagsets.CreateAPIKey(ctx, id, id, "x"); return err }},
-		{"flagset: delete api key", func() error { return flagsets.DeleteAPIKey(ctx, id, id, id) }},
+		{"flagset: delete", func() error { return flagsets.Delete(ctx, model.UserActor(id), id) }},
+		{"flagset: create api key", func() error { _, err := flagsets.CreateAPIKey(ctx, model.UserActor(id), id, "x"); return err }},
+		{"flagset: delete api key", func() error { return flagsets.DeleteAPIKey(ctx, model.UserActor(id), id, id) }},
 		{"flag: create", func() error {
-			_, err := flags.Create(ctx, id, id, &model.CreateFlagRequest{Name: "f", Payload: payload})
+			_, err := flags.Create(ctx, model.UserActor(id), id, &model.CreateFlagRequest{Name: "f", Payload: payload})
 			return err
 		}},
 		{"flag: update", func() error {
-			_, err := flags.Update(ctx, id, id, &model.UpdateFlagRequest{Payload: payload})
+			_, err := flags.Update(ctx, model.UserActor(id), id, &model.UpdateFlagRequest{Payload: payload})
 			return err
 		}},
-		{"flag: set disabled", func() error { return flags.SetDisabled(ctx, id, id, true) }},
-		{"flag: delete", func() error { return flags.Delete(ctx, id, id) }},
+		{"flag: set disabled", func() error { return flags.SetDisabled(ctx, model.UserActor(id), id, true) }},
+		{"flag: delete", func() error { return flags.Delete(ctx, model.UserActor(id), id) }},
 		{"flag: evaluate", func() error { _, err := flags.Evaluate(ctx, id, &model.EvaluateFlagRequest{}); return err }},
 		{"flag: team owners", func() error { _, err := flags.ListTeamOwners(ctx, id); return err }},
 		{"version: list", func() error { _, _, err := versions.List(ctx, id, 1, 50); return err }},
 		{"version: get", func() error { _, err := versions.Get(ctx, id, 1); return err }},
-		{"version: rollback", func() error { _, _, err := versions.Rollback(ctx, id, id, 1, ""); return err }},
+		{"version: rollback", func() error { _, _, err := versions.Rollback(ctx, model.UserActor(id), id, 1, ""); return err }},
 		{"onboarding: create company", func() error {
-			_, err := onboarding.CreateCompanyForNewUser(ctx, id, false, &model.CreateCompanyRequest{DisplayName: "X"})
+			_, err := onboarding.CreateCompanyForNewUser(ctx, model.UserActor(id), false, &model.CreateCompanyRequest{DisplayName: "X"})
 			return err
 		}},
 		{"audit: membership lookup", func() error {

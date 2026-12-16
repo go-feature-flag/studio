@@ -60,7 +60,7 @@ func TestFlagServiceCreate(t *testing.T) {
 	}
 	for _, tt := range happy {
 		t.Run(fmt.Sprintf("happy path creates flag + version transactionally (disabled=%t)", tt.disabled), func(t *testing.T) {
-			f, err := svc.Create(ctx, actor.ID, fs.ID, &model.CreateFlagRequest{
+			f, err := svc.Create(ctx, model.UserActor(actor.ID), fs.ID, &model.CreateFlagRequest{
 				Name:     tt.name,
 				Comment:  "initial",
 				Payload:  json.RawMessage(testutil.DefaultFlagPayload),
@@ -109,7 +109,7 @@ func TestFlagServiceCreate(t *testing.T) {
 	}
 	for _, tt := range validation {
 		t.Run(tt.name+" -> validation error", func(t *testing.T) {
-			_, err := svc.Create(ctx, actor.ID, fs.ID, &tt.req)
+			_, err := svc.Create(ctx, model.UserActor(actor.ID), fs.ID, &tt.req)
 			fields := validationFields(t, err)
 			for _, f := range tt.wantFields {
 				assert.Contains(t, fields, f)
@@ -118,7 +118,7 @@ func TestFlagServiceCreate(t *testing.T) {
 	}
 
 	t.Run("missing flagset -> not found", func(t *testing.T) {
-		_, err := svc.Create(ctx, actor.ID, "00000000-0000-0000-0000-000000000000",
+		_, err := svc.Create(ctx, model.UserActor(actor.ID), "00000000-0000-0000-0000-000000000000",
 			&model.CreateFlagRequest{Name: "x", Payload: json.RawMessage(testutil.DefaultFlagPayload)})
 		assert.ErrorIs(t, err, service.ErrNotFound)
 	})
@@ -133,7 +133,7 @@ func TestFlagServiceUpdate(t *testing.T) {
 	flag := testutil.SeedFlag(t, db, fs.ID, "my-flag", nil, &actor.ID)
 
 	t.Run("happy path adds a new version and bumps current", func(t *testing.T) {
-		updated, err := svc.Update(ctx, actor.ID, flag.ID, &model.UpdateFlagRequest{
+		updated, err := svc.Update(ctx, model.UserActor(actor.ID), flag.ID, &model.UpdateFlagRequest{
 			Comment: "tweak",
 			Payload: json.RawMessage(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"off"}}`),
 		})
@@ -158,13 +158,13 @@ func TestFlagServiceUpdate(t *testing.T) {
 	}
 	for _, tt := range updateValidation {
 		t.Run(tt.name+" -> validation error", func(t *testing.T) {
-			_, err := svc.Update(ctx, actor.ID, flag.ID, &model.UpdateFlagRequest{Payload: json.RawMessage(tt.payload)})
+			_, err := svc.Update(ctx, model.UserActor(actor.ID), flag.ID, &model.UpdateFlagRequest{Payload: json.RawMessage(tt.payload)})
 			assert.Contains(t, validationFields(t, err), tt.wantField)
 		})
 	}
 
 	t.Run("missing flag -> not found", func(t *testing.T) {
-		_, err := svc.Update(ctx, actor.ID, "00000000-0000-0000-0000-000000000000",
+		_, err := svc.Update(ctx, model.UserActor(actor.ID), "00000000-0000-0000-0000-000000000000",
 			&model.UpdateFlagRequest{Payload: json.RawMessage(testutil.DefaultFlagPayload)})
 		assert.ErrorIs(t, err, service.ErrNotFound)
 	})
@@ -179,7 +179,7 @@ func TestFlagServiceDisableAndDelete(t *testing.T) {
 	flag := testutil.SeedFlag(t, db, fs.ID, "my-flag", nil, &actor.ID)
 
 	t.Run("set disabled happy path with audit", func(t *testing.T) {
-		require.NoError(t, svc.SetDisabled(ctx, actor.ID, flag.ID, true))
+		require.NoError(t, svc.SetDisabled(ctx, model.UserActor(actor.ID), flag.ID, true))
 		got, err := svc.Get(ctx, flag.ID)
 		require.NoError(t, err)
 		assert.True(t, got.Disabled)
@@ -187,36 +187,36 @@ func TestFlagServiceDisableAndDelete(t *testing.T) {
 	})
 
 	t.Run("re-enabling is audited the other way", func(t *testing.T) {
-		require.NoError(t, svc.SetDisabled(ctx, actor.ID, flag.ID, false))
+		require.NoError(t, svc.SetDisabled(ctx, model.UserActor(actor.ID), flag.ID, false))
 		assertLastAudit(t, db, model.AuditTargetFlag, flag.ID, `{"disabled":true}`, `{"disabled":false}`)
 	})
 
 	t.Run("set disabled missing flag -> not found", func(t *testing.T) {
-		err := svc.SetDisabled(ctx, actor.ID, "00000000-0000-0000-0000-000000000000", true)
+		err := svc.SetDisabled(ctx, model.UserActor(actor.ID), "00000000-0000-0000-0000-000000000000", true)
 		assert.ErrorIs(t, err, service.ErrNotFound)
 	})
 
 	t.Run("delete (soft) happy path with audit", func(t *testing.T) {
-		require.NoError(t, svc.Delete(ctx, actor.ID, flag.ID))
+		require.NoError(t, svc.Delete(ctx, model.UserActor(actor.ID), flag.ID))
 		_, err := svc.Get(ctx, flag.ID)
 		assert.ErrorIs(t, err, service.ErrNotFound, "soft-deleted flag should not be returned by Get")
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionDelete, model.AuditTargetFlag))
 	})
 
 	t.Run("delete missing flag -> not found", func(t *testing.T) {
-		err := svc.Delete(ctx, actor.ID, "00000000-0000-0000-0000-000000000000")
+		err := svc.Delete(ctx, model.UserActor(actor.ID), "00000000-0000-0000-0000-000000000000")
 		assert.ErrorIs(t, err, service.ErrNotFound)
 	})
 
 	t.Run("deleted flag's name can be reused", func(t *testing.T) {
-		f, err := svc.Create(ctx, actor.ID, fs.ID, &model.CreateFlagRequest{
+		f, err := svc.Create(ctx, model.UserActor(actor.ID), fs.ID, &model.CreateFlagRequest{
 			Name: "my-flag", Payload: json.RawMessage(testutil.DefaultFlagPayload),
 		})
 		require.NoError(t, err)
 		assert.NotEqual(t, flag.ID, f.ID)
 
 		// ...but two live flags still can't share a name.
-		_, err = svc.Create(ctx, actor.ID, fs.ID, &model.CreateFlagRequest{
+		_, err = svc.Create(ctx, model.UserActor(actor.ID), fs.ID, &model.CreateFlagRequest{
 			Name: "my-flag", Payload: json.RawMessage(testutil.DefaultFlagPayload),
 		})
 		assert.ErrorIs(t, err, service.ErrConflict)
@@ -237,7 +237,7 @@ func TestFlagServiceConcurrentUpdates(t *testing.T) {
 	for i := range n {
 		go func() {
 			// Distinct payloads: an identical save is a no-op.
-			_, err := svc.Update(ctx, actor.ID, flag.ID, &model.UpdateFlagRequest{
+			_, err := svc.Update(ctx, model.UserActor(actor.ID), flag.ID, &model.UpdateFlagRequest{
 				Payload: json.RawMessage(fmt.Sprintf(
 					`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"metadata":{"n":%d}}`, i)),
 			})
@@ -311,21 +311,21 @@ func TestFlagServiceWritesAreAtomic(t *testing.T) {
 				_, _ = db.Pool.Exec(context.Background(), "DROP TRIGGER fail_write ON "+tt.table)
 			})
 
-			_, err = svc.Create(ctx, actor.ID, fs.ID,
+			_, err = svc.Create(ctx, model.UserActor(actor.ID), fs.ID,
 				&model.CreateFlagRequest{Name: "new", Payload: tagged, Disabled: true})
 			require.ErrorContains(t, err, "write down")
 			if !tt.disabledOnly {
-				_, err = svc.Create(ctx, actor.ID, fs.ID, &model.CreateFlagRequest{Name: "new", Payload: tagged})
+				_, err = svc.Create(ctx, model.UserActor(actor.ID), fs.ID, &model.CreateFlagRequest{Name: "new", Payload: tagged})
 				require.ErrorContains(t, err, "write down")
-				_, err = svc.Update(ctx, actor.ID, flag.ID, &model.UpdateFlagRequest{
+				_, err = svc.Update(ctx, model.UserActor(actor.ID), flag.ID, &model.UpdateFlagRequest{
 					Payload: json.RawMessage(testutil.DefaultFlagPayload)})
 				require.ErrorContains(t, err, "write down")
 			}
 			if tt.disableFails {
-				require.ErrorContains(t, svc.SetDisabled(ctx, actor.ID, flag.ID, true), "write down")
+				require.ErrorContains(t, svc.SetDisabled(ctx, model.UserActor(actor.ID), flag.ID, true), "write down")
 			}
 			if tt.deleteFails {
-				require.ErrorContains(t, svc.Delete(ctx, actor.ID, flag.ID), "write down")
+				require.ErrorContains(t, svc.Delete(ctx, model.UserActor(actor.ID), flag.ID), "write down")
 			}
 
 			var created int
@@ -360,7 +360,7 @@ func TestFlagServiceUpdateRacingDelete(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := svc.Update(ctx, actor.ID, flag.ID, &model.UpdateFlagRequest{
+		_, err := svc.Update(ctx, model.UserActor(actor.ID), flag.ID, &model.UpdateFlagRequest{
 			Payload: json.RawMessage(testutil.DefaultFlagPayload),
 		})
 		done <- err
@@ -384,7 +384,7 @@ func TestFlagAuditKeepsCompanyAfterTeamDelete(t *testing.T) {
 	fs := testutil.SeedFlagset(t, db, team.ID, "default")
 	actor := testutil.SeedUser(t, db, "actor@acme.com", "Actor", true)
 
-	_, err := svc.Create(ctx, actor.ID, fs.ID, &model.CreateFlagRequest{
+	_, err := svc.Create(ctx, model.UserActor(actor.ID), fs.ID, &model.CreateFlagRequest{
 		Name: "my-flag", Payload: json.RawMessage(testutil.DefaultFlagPayload),
 	})
 	require.NoError(t, err)
@@ -457,7 +457,7 @@ func TestFlagServiceEvaluate(t *testing.T) {
 		res, err := svc.Evaluate(ctx, flag.ID, req)
 		require.NoError(t, err)
 		assert.NotEqual(t, "DISABLED", res.Reason, "enabled flag")
-		require.NoError(t, svc.SetDisabled(ctx, actor.ID, flag.ID, true))
+		require.NoError(t, svc.SetDisabled(ctx, model.UserActor(actor.ID), flag.ID, true))
 		res, err = svc.Evaluate(ctx, flag.ID, req)
 		require.NoError(t, err)
 		assert.Equal(t, "DISABLED", res.Reason)
@@ -494,7 +494,7 @@ func TestFlagServiceTagSyncAndNormalization(t *testing.T) {
 	actor := testutil.SeedUser(t, db, "tags@acme.com", "Tagger", true)
 
 	// Create normalizes metadata.tags in the stored payload AND mirrors them.
-	f, err := svc.Create(ctx, actor.ID, fs.ID, &model.CreateFlagRequest{
+	f, err := svc.Create(ctx, model.UserActor(actor.ID), fs.ID, &model.CreateFlagRequest{
 		Name: "tagged",
 		Payload: json.RawMessage(
 			`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"metadata":{"tags":["Prod","prod","  beta  "]}}`),
@@ -509,7 +509,7 @@ func TestFlagServiceTagSyncAndNormalization(t *testing.T) {
 	assert.Contains(t, string(stored.Payload), `"tags":["Prod","beta"]`)
 
 	// Update replaces the mirror set.
-	_, err = svc.Update(ctx, actor.ID, f.ID, &model.UpdateFlagRequest{
+	_, err = svc.Update(ctx, model.UserActor(actor.ID), f.ID, &model.UpdateFlagRequest{
 		Payload: json.RawMessage(
 			`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"metadata":{"tags":["canary"]}}`),
 	})
@@ -517,14 +517,14 @@ func TestFlagServiceTagSyncAndNormalization(t *testing.T) {
 	assert.Equal(t, []string{"canary"}, tagRowsFor(t, db, f.ID))
 
 	// CRITICAL regression: removing all tags clears the mirror rows.
-	_, err = svc.Update(ctx, actor.ID, f.ID, &model.UpdateFlagRequest{
+	_, err = svc.Update(ctx, model.UserActor(actor.ID), f.ID, &model.UpdateFlagRequest{
 		Payload: json.RawMessage(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"}}`),
 	})
 	require.NoError(t, err)
 	assert.Empty(t, tagRowsFor(t, db, f.ID))
 
 	// Validation rejects an over-long tag before anything is written.
-	_, err = svc.Create(ctx, actor.ID, fs.ID, &model.CreateFlagRequest{
+	_, err = svc.Create(ctx, model.UserActor(actor.ID), fs.ID, &model.CreateFlagRequest{
 		Name: "bad",
 		Payload: json.RawMessage(
 			`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"metadata":{"tags":["a,b"]}}`),
@@ -533,7 +533,7 @@ func TestFlagServiceTagSyncAndNormalization(t *testing.T) {
 	assert.ErrorAs(t, err, &ve)
 
 	// ListTeamTags surfaces distinct team tags via the service.
-	_, err = svc.Update(ctx, actor.ID, f.ID, &model.UpdateFlagRequest{
+	_, err = svc.Update(ctx, model.UserActor(actor.ID), f.ID, &model.UpdateFlagRequest{
 		Payload: json.RawMessage(
 			`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"metadata":{"tags":["x","y"]}}`),
 	})
@@ -546,14 +546,14 @@ func TestFlagServiceTagSyncAndNormalization(t *testing.T) {
 	// the old metadata editor) is accepted, stays editable, keeps the scalar
 	// verbatim, and mirrors no rows — validation must NOT reject the non-array
 	// value, or the flag would become uneditable.
-	legacy, err := svc.Create(ctx, actor.ID, fs.ID, &model.CreateFlagRequest{
+	legacy, err := svc.Create(ctx, model.UserActor(actor.ID), fs.ID, &model.CreateFlagRequest{
 		Name: "legacy-scalar",
 		Payload: json.RawMessage(
 			`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"metadata":{"tags":"legacy"}}`),
 	})
 	require.NoError(t, err)
 	assert.Empty(t, tagRowsFor(t, db, legacy.ID))
-	_, err = svc.Update(ctx, actor.ID, legacy.ID, &model.UpdateFlagRequest{
+	_, err = svc.Update(ctx, model.UserActor(actor.ID), legacy.ID, &model.UpdateFlagRequest{
 		Payload: json.RawMessage(
 			`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"metadata":{"tags":"legacy"}}`),
 	})

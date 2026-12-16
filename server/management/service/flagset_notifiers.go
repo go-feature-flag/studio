@@ -26,7 +26,7 @@ func (s *FlagsetService) ListNotifiers(ctx context.Context, id string) ([]model.
 // The audit entry records names, kinds and states only: URLs and secrets are
 // credentials.
 func (s *FlagsetService) ReplaceNotifiers(
-	ctx context.Context, actorID, id string, ns []model.Notifier,
+	ctx context.Context, actor model.Actor, id string, ns []model.Notifier,
 ) ([]model.Notifier, error) {
 	if ns == nil {
 		ns = []model.Notifier{}
@@ -34,14 +34,14 @@ func (s *FlagsetService) ReplaceNotifiers(
 	if err := validateNotifiers(ns); err != nil {
 		return nil, err
 	}
-	return replaceFlagsetList(ctx, s, actorID, id, ns, s.repo.GetNotifiers, s.repo.UpdateNotifiers, notifiersAudit)
+	return replaceFlagsetList(ctx, s, actor, id, ns, s.repo.GetNotifiers, s.repo.UpdateNotifiers, notifiersAudit)
 }
 
 // replaceFlagsetList stores the whole notifier or exporter list of a flagset,
 // already validated, unless it is the stored one. audit is what the audit
 // entry keeps of a list.
 func replaceFlagsetList[T any](
-	ctx context.Context, s *FlagsetService, actorID, id string, items []T,
+	ctx context.Context, s *FlagsetService, actor model.Actor, id string, items []T,
 	get func(context.Context, string) ([]T, error),
 	update func(context.Context, string, []T) error,
 	audit func([]T) map[string]any,
@@ -61,7 +61,7 @@ func replaceFlagsetList[T any](
 		return nil, writeError(err)
 	}
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, TeamID: &fs.TeamID, FlagsetID: &fs.ID,
+		Actor: actor, TeamID: &fs.TeamID, FlagsetID: &fs.ID,
 		Action: model.AuditActionUpdate, TargetType: model.AuditTargetFlagset, TargetID: fs.ID,
 		Before: audit(before), After: audit(items),
 	})

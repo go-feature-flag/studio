@@ -68,7 +68,7 @@ func (h *TeamHandler) Update(c *echo.Context) error {
 		return bindError(c, err)
 	}
 	claims := middleware.MustClaims(c)
-	t, err := h.svc.Update(c.Request().Context(), claims.UserID, c.Param("id"), &req)
+	t, err := h.svc.Update(c.Request().Context(), claims.Actor(), c.Param("id"), &req)
 	if err != nil {
 		return writeServiceError(c, err, "failed to update team")
 	}
@@ -87,7 +87,7 @@ func (h *TeamHandler) Update(c *echo.Context) error {
 // @Router  /teams/{id} [delete]
 func (h *TeamHandler) Delete(c *echo.Context) error {
 	claims := middleware.MustClaims(c)
-	if err := h.svc.Delete(c.Request().Context(), claims.UserID, c.Param("id")); err != nil {
+	if err := h.svc.Delete(c.Request().Context(), claims.Actor(), c.Param("id")); err != nil {
 		return writeServiceError(c, err, "failed to delete team")
 	}
 	return noContent(c)
@@ -151,7 +151,7 @@ func (h *TeamHandler) AddMember(c *echo.Context) error {
 		return bindError(c, err)
 	}
 	claims := middleware.MustClaims(c)
-	m, added, err := h.svc.AddMember(c.Request().Context(), claims.UserID, c.Param("id"), &req)
+	m, added, err := h.svc.AddMember(c.Request().Context(), claims.Actor(), c.Param("id"), &req)
 	if err != nil {
 		return writeServiceError(c, err, "failed to add member")
 	}
@@ -183,7 +183,7 @@ func (h *TeamHandler) UpdateMember(c *echo.Context) error {
 		return bindError(c, err)
 	}
 	claims := middleware.MustClaims(c)
-	err := h.svc.UpdateMember(c.Request().Context(), claims.UserID, c.Param("id"), c.Param("uid"), req.Role)
+	err := h.svc.UpdateMember(c.Request().Context(), claims.Actor(), c.Param("id"), c.Param("uid"), req.Role)
 	if err != nil {
 		return writeServiceError(c, err, "failed to update member")
 	}
@@ -204,7 +204,7 @@ func (h *TeamHandler) UpdateMember(c *echo.Context) error {
 // @Router  /teams/{id}/members/{uid} [delete]
 func (h *TeamHandler) RemoveMember(c *echo.Context) error {
 	claims := middleware.MustClaims(c)
-	if err := h.svc.RemoveMember(c.Request().Context(), claims.UserID, c.Param("id"), c.Param("uid")); err != nil {
+	if err := h.svc.RemoveMember(c.Request().Context(), claims.Actor(), c.Param("id"), c.Param("uid")); err != nil {
 		return writeServiceError(c, err, "failed to remove member")
 	}
 	return noContent(c)
