@@ -235,6 +235,32 @@ describe("VariationsEditor (boolean)", () => {
   });
 });
 
+describe("VariationsEditor (json)", () => {
+  const t = ((key: string) => key) as unknown as Tr;
+
+  it("edits JSON values in a multi-line textarea and keeps names in inputs", () => {
+    const value = JSON.stringify({ a: { b: [1, 2] } }, null, 2);
+    const { container } = render(
+      <VariationsEditor
+        t={t}
+        type="json"
+        variations={[
+          { id: 1, name: "control", value },
+          { id: 2, name: "treatment", value: "{" },
+        ]}
+        setVariations={() => {}}
+      />,
+    );
+    const areas = Array.from(container.querySelectorAll("textarea"));
+    expect(areas.map((a) => a.value)).toEqual([value, "{"]);
+    expect(Array.from(container.querySelectorAll("input")).map((i) => i.value)).toEqual([
+      "control",
+      "treatment",
+    ]);
+    expect(areas[1].className).toContain("border-destructive");
+  });
+});
+
 describe("VariationsEditor (editing)", () => {
   const t = ((key: string) => key) as unknown as Tr;
 

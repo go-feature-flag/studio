@@ -70,6 +70,27 @@ export const JsonFlag: Story = {
     ],
   },
 };
+export const NestedJsonFlag: Story = {
+  args: {
+    type: "json",
+    initial: [
+      {
+        id: nextId(),
+        name: "control",
+        value: JSON.stringify({ items: { "1001": {}, "1002": { enabled: false } } }, null, 2),
+      },
+      {
+        id: nextId(),
+        name: "treatment",
+        value: JSON.stringify(
+          { items: { "1001": { enabled: false }, "1002": { strategy: { optimize: { minRate: 0.35 } } } } },
+          null,
+          2,
+        ),
+      },
+    ],
+  },
+};
 export const InvalidValues: Story = {
   args: {
     type: "int",
