@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.1.0-beta.6](https://github.com/go-feature-flag/studio/compare/v0.1.0-beta.5...v0.1.0-beta.6) (2026-12-21)
+
+
+### 🚀 New Features
+
+* add a relay proxy with demo data to the root compose.yaml ([#165](https://github.com/go-feature-flag/studio/issues/165)) ([976235a](https://github.com/go-feature-flag/studio/commit/976235afde3adbb79e21e5474b54ac33ca9e4766))
+
+
+### 🐛 Bug Fixes
+
+* create flags with "enable on save" off disabled in one request (adds optional "disabled" on flag create) ([#185](https://github.com/go-feature-flag/studio/issues/185)) ([c795569](https://github.com/go-feature-flag/studio/commit/c795569bb7226b2a7c588e517fd7ff0e9014d75a)), refs [#170](https://github.com/go-feature-flag/studio/issues/170)
+* **server:** keep at least one company and team admin under concurrent changes ([#186](https://github.com/go-feature-flag/studio/issues/186)) ([91fcc90](https://github.com/go-feature-flag/studio/commit/91fcc904699b63dfe10eb53eeac6d351e7033616))
+* **server:** return 409 when two first companies are created at once in mono company mode ([#187](https://github.com/go-feature-flag/studio/issues/187)) ([806d227](https://github.com/go-feature-flag/studio/commit/806d227f81010bac3c25356d067aafb00b8f0871))
+* **server:** validate scheduled rollout steps the way GO Feature Flag applies them ([#183](https://github.com/go-feature-flag/studio/issues/183)) ([e471f3d](https://github.com/go-feature-flag/studio/commit/e471f3d736d8b57aa27ddcaff66f79dbb2bd3195))
+* **webui:** move focus like the browser when Tab closes a dropdown menu ([#192](https://github.com/go-feature-flag/studio/issues/192)) ([496eadb](https://github.com/go-feature-flag/studio/commit/496eadbf55aedd8ac00f36e263cb3988eb3c826f)), refs [#178](https://github.com/go-feature-flag/studio/issues/178)
+* **webui:** name flags beyond the first 200 in the audit log and "Recently edited" ([#188](https://github.com/go-feature-flag/studio/issues/188)) ([048b4c9](https://github.com/go-feature-flag/studio/commit/048b4c9ed935a0ab30c5dbf6d494ac645a4f9464)), refs [#173](https://github.com/go-feature-flag/studio/issues/173)
+* **webui:** stop code samples from sending the API key to api.gofeatureflag.io ([#184](https://github.com/go-feature-flag/studio/issues/184)) ([48f96b6](https://github.com/go-feature-flag/studio/commit/48f96b650844790d76adae5c7b6898f7620d74cc))
+
+
+### 🔧 Chores
+
+* **ci:** bump actions/setup-node ([#203](https://github.com/go-feature-flag/studio/issues/203)) ([e195959](https://github.com/go-feature-flag/studio/commit/e19595956612a4af8fde14518f0005caaffbcc14))
+* **ci:** bump amannn/action-semantic-pull-request ([#195](https://github.com/go-feature-flag/studio/issues/195)) ([d201433](https://github.com/go-feature-flag/studio/commit/d201433c55fbc8771219a10743187b2829b0c992))
+* **ci:** bump marocchino/sticky-pull-request-comment ([#217](https://github.com/go-feature-flag/studio/issues/217)) ([3f5e346](https://github.com/go-feature-flag/studio/commit/3f5e346ff345c4353a3a5677b3203f55ab9f6baf))
+* **ci:** bump the actions-minor-and-patch group with 2 updates ([#216](https://github.com/go-feature-flag/studio/issues/216)) ([073b390](https://github.com/go-feature-flag/studio/commit/073b390aad2055686cc89d8fedd800bfb1076db5))
+* **server:** bump go directive from 1.26.11 to 1.26.12 ([#211](https://github.com/go-feature-flag/studio/issues/211)) ([cc764bc](https://github.com/go-feature-flag/studio/commit/cc764bcee104c0fd4d8e731743d9b3b71b410542))
+* **server:** bump the go-minor-and-patch group ([#194](https://github.com/go-feature-flag/studio/issues/194)) ([d9dfcce](https://github.com/go-feature-flag/studio/commit/d9dfcced10cff8947b021ba0cf7cd77111eb9be1))
+* **server:** bump the go-minor-and-patch group ([#204](https://github.com/go-feature-flag/studio/issues/204)) ([1f699d9](https://github.com/go-feature-flag/studio/commit/1f699d961f34c2e7069b1a9516f8c32a8c43fde8))
+* **server:** bump the go-minor-and-patch group ([#215](https://github.com/go-feature-flag/studio/issues/215)) ([98d06d6](https://github.com/go-feature-flag/studio/commit/98d06d6a306241ef1a33ea375901babaefb1edcd))
+* **webui:** bump @eslint/js from 9.39.4 to 9.39.5 in /webui ([#210](https://github.com/go-feature-flag/studio/issues/210)) ([660c9bc](https://github.com/go-feature-flag/studio/commit/660c9bcb2fc9f38e5509ae3db7d6f9d5cdc9ebe3))
+* **webui:** bump @testing-library/jest-dom in /webui ([#197](https://github.com/go-feature-flag/studio/issues/197)) ([d27b185](https://github.com/go-feature-flag/studio/commit/d27b1854ac2c5327e397bff6c11f943251e1224d))
+* **webui:** bump @typescript-eslint/eslint-plugin in /webui ([#200](https://github.com/go-feature-flag/studio/issues/200)) ([3b09245](https://github.com/go-feature-flag/studio/commit/3b09245555a391478b6d197503477be0a14b11ba))
+* **webui:** bump lucide-react from 0.487.0 to 1.88.0 in /webui ([#201](https://github.com/go-feature-flag/studio/issues/201)) ([b9f1458](https://github.com/go-feature-flag/studio/commit/b9f1458a31ee19a3629f7e596cb33d0df300081b))
+* **webui:** bump react-querybuilder from 7.7.1 to 8.29.0 in /webui ([#199](https://github.com/go-feature-flag/studio/issues/199)) ([1a59ae1](https://github.com/go-feature-flag/studio/commit/1a59ae1b7c370353281e85c66b01aa474e8220a0))
+* **webui:** bump the npm-minor-and-patch group ([#196](https://github.com/go-feature-flag/studio/issues/196)) ([3742b1c](https://github.com/go-feature-flag/studio/commit/3742b1c94e11187c975ee696ed4decb50d66eec4))
+* **webui:** bump the npm-minor-and-patch group ([#205](https://github.com/go-feature-flag/studio/issues/205)) ([4b02811](https://github.com/go-feature-flag/studio/commit/4b028110577786b0d5a66c7f129c79035a2f031c))
+* **webui:** bump the npm-minor-and-patch group ([#218](https://github.com/go-feature-flag/studio/issues/218)) ([99bc51e](https://github.com/go-feature-flag/studio/commit/99bc51e485fade47f2290f3b48bf932650d790a9))
+* **webui:** run CI builds and tests in parallel ([#202](https://github.com/go-feature-flag/studio/issues/202)) ([4b4d58e](https://github.com/go-feature-flag/studio/commit/4b4d58ea6c8fbe7f5a1c9d123f1ac6387065d50e))
+
+
+### 📚 Documentation
+
+* refresh AGENTS.md for beta compatibility rules ([#166](https://github.com/go-feature-flag/studio/issues/166)) ([67a0f6c](https://github.com/go-feature-flag/studio/commit/67a0f6cd225d9e4a2e58fde76c6c5b1698acb54e))
+
 ## [0.1.0-beta.5](https://github.com/go-feature-flag/studio/compare/v0.1.0-beta.4...v0.1.0-beta.5) (2026-12-01)
 
 
