@@ -155,6 +155,8 @@ func TestFlagServiceUpdate(t *testing.T) {
 		{"changing flag type (immutable)", `{"variations":{"a":"x","b":"y"},"defaultRule":{"variation":"a"}}`,
 			"payload.variations"},
 		{"payload without default rule", `{"variations":{"on":true}}`, "payload.defaultRule"},
+		{"NUL the relay proxy can't read", `{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},` +
+			`"metadata":{"description":"a\u0000b"}}`, "payload"},
 	}
 	for _, tt := range updateValidation {
 		t.Run(tt.name+" -> validation error", func(t *testing.T) {
@@ -421,6 +423,13 @@ func TestFlagServiceListAndFlagsetID(t *testing.T) {
 		owners, err := svc.ListTeamOwners(ctx, fs.TeamID)
 		require.NoError(t, err)
 		assert.Equal(t, []model.FlagOwner{{ID: actor.ID, Name: "Actor"}}, owners)
+	})
+
+	t.Run("dashboard", func(t *testing.T) {
+		d, err := svc.Dashboard(ctx, fs.TeamID)
+		require.NoError(t, err)
+		// Both flags serve one variation to everyone, but were created just now.
+		assert.Equal(t, &model.TeamDashboard{Stale: []model.StaleFlag{}, Rollouts: []model.DashboardRollout{}}, d)
 	})
 
 	t.Run("team id for flag", func(t *testing.T) {
