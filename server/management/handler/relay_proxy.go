@@ -49,7 +49,7 @@ func (h *CompanyHandler) RotateRelayProxySecret(c *echo.Context) error {
 		return bindError(c, err)
 	}
 	claims := middleware.MustClaims(c)
-	s, err := h.svc.RotateRelayProxySecret(c.Request().Context(), claims.UserID, c.Param("companyId"), &req)
+	s, err := h.svc.RotateRelayProxySecret(c.Request().Context(), claims.Actor(), c.Param("companyId"), &req)
 	if err != nil {
 		return writeServiceError(c, err, "failed to rotate relay proxy secret")
 	}
@@ -67,7 +67,7 @@ func (h *CompanyHandler) RotateRelayProxySecret(c *echo.Context) error {
 // @Router   /companies/{companyId}/relay-proxy-secret/previous [delete]
 func (h *CompanyHandler) RevokePreviousRelayProxySecret(c *echo.Context) error {
 	claims := middleware.MustClaims(c)
-	err := h.svc.RevokePreviousRelayProxySecret(c.Request().Context(), claims.UserID, c.Param("companyId"))
+	err := h.svc.RevokePreviousRelayProxySecret(c.Request().Context(), claims.Actor(), c.Param("companyId"))
 	if err != nil {
 		return writeServiceError(c, err, "failed to revoke the previous relay proxy secret")
 	}

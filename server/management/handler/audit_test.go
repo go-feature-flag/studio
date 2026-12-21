@@ -19,7 +19,7 @@ func TestAuditHandler(t *testing.T) {
 
 	// Generate at least one audit entry via a real service call.
 	testutil.SeedUser(t, s.db, "founder@logged.com", "Founder", false)
-	_, err := s.companySvc.Create(t.Context(), actor.ID, &model.CreateCompanyWithAdminRequest{
+	_, err := s.companySvc.Create(t.Context(), model.UserActor(actor.ID), &model.CreateCompanyWithAdminRequest{
 		CreateCompanyRequest: model.CreateCompanyRequest{DisplayName: "Logged"}, AdminEmail: "founder@logged.com",
 	})
 	require.NoError(t, err)
@@ -104,10 +104,10 @@ func TestAuditHandlerMemberScope(t *testing.T) {
 
 	for _, team := range []*model.Team{teamX, teamY} {
 		fs := testutil.SeedFlagset(t, s.db, team.ID, "default")
-		_, err := s.flagsetSvc.Update(ctx, admin.ID, fs.ID, &model.UpdateFlagsetRequest{Description: ptr("changed")})
+		_, err := s.flagsetSvc.Update(ctx, model.UserActor(admin.ID), fs.ID, &model.UpdateFlagsetRequest{Description: ptr("changed")})
 		require.NoError(t, err)
 	}
-	_, err := s.companySvc.Update(ctx, admin.ID, co.ID, &model.UpdateCompanyRequest{Description: ptr("changed")})
+	_, err := s.companySvc.Update(ctx, model.UserActor(admin.ID), co.ID, &model.UpdateCompanyRequest{Description: ptr("changed")})
 	require.NoError(t, err)
 
 	// teamsSeen lists the team ids of the entries visible to userID ("" for

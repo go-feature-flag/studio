@@ -72,7 +72,7 @@ func isObjectOrNull(v any) bool {
 // Create creates the flagset with a "default" API key, so it is usable
 // immediately; both are written in one transaction.
 func (s *FlagsetService) Create(
-	ctx context.Context, actorID, teamID string, req *model.CreateFlagsetRequest,
+	ctx context.Context, actor model.Actor, teamID string, req *model.CreateFlagsetRequest,
 ) (*model.Flagset, error) {
 	err := flagsetSettings{
 		name:       &req.Name,
@@ -81,15 +81,15 @@ func (s *FlagsetService) Create(
 	if err != nil {
 		return nil, err
 	}
-	fs, k, err := s.repo.CreateWithAPIKey(ctx, teamID, req, "default", newSecret("goff_"), actorID)
+	fs, k, err := s.repo.CreateWithAPIKey(ctx, teamID, req, "default", newSecret("goff_"), actor.UserID)
 	if err != nil {
 		return nil, writeError(err)
 	}
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, TeamID: &teamID, FlagsetID: &fs.ID,
+		Actor: actor, TeamID: &teamID, FlagsetID: &fs.ID,
 		Action: model.AuditActionCreate, TargetType: model.AuditTargetFlagset, TargetID: fs.ID, After: fs,
 	})
-	s.auditAPIKey(ctx, actorID, fs, model.AuditActionCreate, k.ID, k.Label)
+	s.auditAPIKey(ctx, actor, fs, model.AuditActionCreate, k.ID, k.Label)
 	return fs, nil
 }
 
@@ -107,7 +107,7 @@ func (s *FlagsetService) ListByTeam(ctx context.Context, teamID string) ([]model
 }
 
 func (s *FlagsetService) Update(
-	ctx context.Context, actorID, id string, req *model.UpdateFlagsetRequest,
+	ctx context.Context, actor model.Actor, id string, req *model.UpdateFlagsetRequest,
 ) (*model.Flagset, error) {
 	err := flagsetSettings{
 		name:       req.Name,
@@ -129,7 +129,7 @@ func (s *FlagsetService) Update(
 		return nil, writeError(err)
 	}
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, TeamID: &fs.TeamID, FlagsetID: &fs.ID,
+		Actor: actor, TeamID: &fs.TeamID, FlagsetID: &fs.ID,
 		Action: model.AuditActionUpdate, TargetType: model.AuditTargetFlagset, TargetID: fs.ID,
 		Before: before, After: fs,
 	})
@@ -148,7 +148,7 @@ func flagsetChanges(req *model.UpdateFlagsetRequest, before *model.Flagset) bool
 		changes(req.Environment, before.Environment)
 }
 
-func (s *FlagsetService) Delete(ctx context.Context, actorID, id string) error {
+func (s *FlagsetService) Delete(ctx context.Context, actor model.Actor, id string) error {
 	before, err := s.Get(ctx, id)
 	if err != nil {
 		return err
@@ -157,7 +157,7 @@ func (s *FlagsetService) Delete(ctx context.Context, actorID, id string) error {
 		return writeError(err)
 	}
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, TeamID: &before.TeamID, FlagsetID: &id,
+		Actor: actor, TeamID: &before.TeamID, FlagsetID: &id,
 		Action: model.AuditActionDelete, TargetType: model.AuditTargetFlagset, TargetID: id, Before: before,
 	})
 	return nil
@@ -165,7 +165,9 @@ func (s *FlagsetService) Delete(ctx context.Context, actorID, id string) error {
 
 // CreateAPIKey adds a key to the flagset. The repository refuses a deleted
 // flagset, including one deleted concurrently, with ErrNotFound.
-func (s *FlagsetService) CreateAPIKey(ctx context.Context, actorID, id, label string) (*model.FlagsetAPIKey, error) {
+func (s *FlagsetService) CreateAPIKey(
+	ctx context.Context, actor model.Actor, id, label string,
+) (*model.FlagsetAPIKey, error) {
 	if err := validateName(&label, "label"); err != nil {
 		return nil, err
 	}
@@ -173,11 +175,11 @@ func (s *FlagsetService) CreateAPIKey(ctx context.Context, actorID, id, label st
 	if err != nil {
 		return nil, err
 	}
-	k, err := s.repo.InsertAPIKey(ctx, id, label, newSecret("goff_"), actorID)
+	k, err := s.repo.InsertAPIKey(ctx, id, label, newSecret("goff_"), actor.UserID)
 	if err != nil {
 		return nil, writeError(err)
 	}
-	s.auditAPIKey(ctx, actorID, fs, model.AuditActionCreate, k.ID, label)
+	s.auditAPIKey(ctx, actor, fs, model.AuditActionCreate, k.ID, label)
 	return k, nil
 }
 
@@ -190,7 +192,7 @@ func (s *FlagsetService) ListAPIKeys(ctx context.Context, id string) ([]model.Fl
 
 // DeleteAPIKey revokes a key of the flagset. The repository scopes the delete
 // to the flagset, so a key of another tenant's flagset is not found.
-func (s *FlagsetService) DeleteAPIKey(ctx context.Context, actorID, id, keyID string) error {
+func (s *FlagsetService) DeleteAPIKey(ctx context.Context, actor model.Actor, id, keyID string) error {
 	fs, err := s.Get(ctx, id)
 	if err != nil {
 		return err
@@ -199,17 +201,17 @@ func (s *FlagsetService) DeleteAPIKey(ctx context.Context, actorID, id, keyID st
 	if err != nil {
 		return writeError(err)
 	}
-	s.auditAPIKey(ctx, actorID, fs, model.AuditActionDelete, keyID, k.Label)
+	s.auditAPIKey(ctx, actor, fs, model.AuditActionDelete, keyID, k.Label)
 	return nil
 }
 
 // auditAPIKey records a key event with its label (after a create, before a
 // delete); the key itself is a secret and never logged.
 func (s *FlagsetService) auditAPIKey(
-	ctx context.Context, actorID string, fs *model.Flagset, action model.AuditAction, keyID, label string,
+	ctx context.Context, actor model.Actor, fs *model.Flagset, action model.AuditAction, keyID, label string,
 ) {
 	in := repository.AuditInput{
-		ActorUserID: &actorID, TeamID: &fs.TeamID, FlagsetID: &fs.ID,
+		Actor: actor, TeamID: &fs.TeamID, FlagsetID: &fs.ID,
 		Action: action, TargetType: model.AuditTargetAPIKey, TargetID: keyID,
 	}
 	snapshot := map[string]string{"label": label}

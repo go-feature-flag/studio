@@ -55,7 +55,7 @@ func (h *CompanyHandler) Create(c *echo.Context) error {
 		return bindError(c, err)
 	}
 	claims := middleware.MustClaims(c)
-	co, err := h.svc.Create(c.Request().Context(), claims.UserID, &req)
+	co, err := h.svc.Create(c.Request().Context(), claims.Actor(), &req)
 	if err != nil {
 		return writeServiceError(c, err, "failed to create company")
 	}
@@ -100,7 +100,7 @@ func (h *CompanyHandler) Update(c *echo.Context) error {
 		return bindError(c, err)
 	}
 	claims := middleware.MustClaims(c)
-	co, err := h.svc.Update(c.Request().Context(), claims.UserID, c.Param("companyId"), &req)
+	co, err := h.svc.Update(c.Request().Context(), claims.Actor(), c.Param("companyId"), &req)
 	if err != nil {
 		return writeServiceError(c, err, "failed to update company")
 	}
@@ -119,7 +119,7 @@ func (h *CompanyHandler) Update(c *echo.Context) error {
 // @Router  /companies/{companyId} [delete]
 func (h *CompanyHandler) Delete(c *echo.Context) error {
 	claims := middleware.MustClaims(c)
-	if err := h.svc.Delete(c.Request().Context(), claims.UserID, c.Param("companyId")); err != nil {
+	if err := h.svc.Delete(c.Request().Context(), claims.Actor(), c.Param("companyId")); err != nil {
 		return writeServiceError(c, err, "failed to delete company")
 	}
 	return noContent(c)
@@ -165,7 +165,7 @@ func (h *CompanyHandler) AddMember(c *echo.Context) error {
 		return bindError(c, err)
 	}
 	claims := middleware.MustClaims(c)
-	m, added, err := h.svc.AddMember(c.Request().Context(), claims.UserID, c.Param("companyId"), &req)
+	m, added, err := h.svc.AddMember(c.Request().Context(), claims.Actor(), c.Param("companyId"), &req)
 	if err != nil {
 		return writeServiceError(c, err, "failed to add company member")
 	}
@@ -197,7 +197,7 @@ func (h *CompanyHandler) UpdateMember(c *echo.Context) error {
 		return bindError(c, err)
 	}
 	claims := middleware.MustClaims(c)
-	err := h.svc.UpdateMember(c.Request().Context(), claims.UserID, c.Param("companyId"), c.Param("uid"), req.Role)
+	err := h.svc.UpdateMember(c.Request().Context(), claims.Actor(), c.Param("companyId"), c.Param("uid"), req.Role)
 	if err != nil {
 		return writeServiceError(c, err, "failed to update company member")
 	}
@@ -218,7 +218,7 @@ func (h *CompanyHandler) UpdateMember(c *echo.Context) error {
 // @Router  /companies/{companyId}/members/{uid} [delete]
 func (h *CompanyHandler) RemoveMember(c *echo.Context) error {
 	claims := middleware.MustClaims(c)
-	if err := h.svc.RemoveMember(c.Request().Context(), claims.UserID, c.Param("companyId"), c.Param("uid")); err != nil {
+	if err := h.svc.RemoveMember(c.Request().Context(), claims.Actor(), c.Param("companyId"), c.Param("uid")); err != nil {
 		return writeServiceError(c, err, "failed to remove company member")
 	}
 	return noContent(c)
@@ -263,7 +263,7 @@ func (h *CompanyHandler) CreateTeam(c *echo.Context) error {
 		return bindError(c, err)
 	}
 	claims := middleware.MustClaims(c)
-	t, err := h.team.Create(c.Request().Context(), claims.UserID, c.Param("companyId"), &req)
+	t, err := h.team.Create(c.Request().Context(), claims.Actor(), c.Param("companyId"), &req)
 	if err != nil {
 		return writeServiceError(c, err, "failed to create team")
 	}

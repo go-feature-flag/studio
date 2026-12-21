@@ -56,14 +56,14 @@ func recordAuditEvents(t *testing.T, db *repository.DB, fx auditFixture) {
 	t.Helper()
 	fs, flag := auditFlagsetID, auditFlagID
 	events := []repository.AuditInput{
-		{ActorUserID: &fx.admin, CompanyID: &fx.companyA,
+		{Actor: model.UserActor(fx.admin), CompanyID: &fx.companyA,
 			Action: model.AuditActionUpdate, TargetType: model.AuditTargetCompany, TargetID: "e1"},
 		// Team only: company_id resolves from the team.
-		{ActorUserID: &fx.member, TeamID: &fx.teamA1,
+		{Actor: model.UserActor(fx.member), TeamID: &fx.teamA1,
 			Action: model.AuditActionCreate, TargetType: model.AuditTargetTeam, TargetID: "e2"},
-		{ActorUserID: &fx.admin, TeamID: &fx.teamA1, FlagsetID: &fs,
+		{Actor: model.UserActor(fx.admin), TeamID: &fx.teamA1, FlagsetID: &fs,
 			Action: model.AuditActionCreate, TargetType: model.AuditTargetFlagset, TargetID: "e3"},
-		{ActorUserID: &fx.member, TeamID: &fx.teamA1, FlagsetID: &fs, FlagID: &flag,
+		{Actor: model.UserActor(fx.member), TeamID: &fx.teamA1, FlagsetID: &fs, FlagID: &flag,
 			Action: model.AuditActionUpdate, TargetType: model.AuditTargetFlag, TargetID: "e4"},
 		{CompanyID: &fx.companyA, TeamID: &fx.teamA2,
 			Action: model.AuditActionUpdate, TargetType: model.AuditTargetTeam, TargetID: "e5"},
@@ -247,21 +247,23 @@ func TestAuditRepoRecord(t *testing.T) {
 	}{
 		{
 			name: "team only resolves the company and snapshots the actor email",
-			in:   repository.AuditInput{ActorUserID: &fx.member, TeamID: &fx.teamA1, After: map[string]any{"name": "A1"}},
+			in:   repository.AuditInput{Actor: model.UserActor(fx.member), TeamID: &fx.teamA1, After: map[string]any{"name": "A1"}},
 			check: func(t *testing.T, e model.AuditEntry) {
 				assert.Equal(t, fx.companyA, *e.CompanyID)
+				assert.Equal(t, fx.member, *e.ActorUserID)
 				assert.Equal(t, "member@acme.com", *e.ActorEmail)
 				assert.JSONEq(t, `{"name":"A1"}`, string(e.After))
 			},
 		},
 		{
-			name: "nil, typed nil and empty raw payloads are stored as NULL",
+			name: "a zero actor and nil, typed nil and empty raw payloads are stored as NULL",
 			in: repository.AuditInput{CompanyID: &fx.companyA,
 				Before: (*model.Team)(nil), After: json.RawMessage{}, Metadata: nil},
 			check: func(t *testing.T, e model.AuditEntry) {
 				assert.Nil(t, e.Before)
 				assert.Nil(t, e.After)
 				assert.Nil(t, e.Metadata)
+				assert.Nil(t, e.ActorUserID)
 				assert.Nil(t, e.ActorEmail)
 			},
 		},
@@ -332,7 +334,7 @@ func TestAuditRepoActorEmailSurvivesUserDelete(t *testing.T) {
 	repo := repository.NewAuditRepo(db)
 	ctx := t.Context()
 
-	require.NoError(t, repo.Record(ctx, nil, repository.AuditInput{ActorUserID: &fx.admin, CompanyID: &fx.companyA,
+	require.NoError(t, repo.Record(ctx, nil, repository.AuditInput{Actor: model.UserActor(fx.admin), CompanyID: &fx.companyA,
 		Action: model.AuditActionUpdate, TargetType: model.AuditTargetCompany, TargetID: fx.companyA}))
 	_, err := db.Pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, fx.admin)
 	require.NoError(t, err)

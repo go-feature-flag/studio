@@ -25,14 +25,14 @@ func TestCompanyServiceRelayProxySecret(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, got)
 
-	first, err := svc.RotateRelayProxySecret(ctx, admin.ID, acme.ID, &model.RotateRelayProxySecretRequest{})
+	first, err := svc.RotateRelayProxySecret(ctx, model.UserActor(admin.ID), acme.ID, &model.RotateRelayProxySecretRequest{})
 	require.NoError(t, err)
 	assert.Regexp(t, regexp.MustCompile(`^goff_rp_[0-9a-f]{64}$`), first.Secret)
 	got, err = svc.RelayProxySecret(ctx, acme.ID)
 	require.NoError(t, err)
 	assert.Equal(t, first.Secret, got.Secret)
 
-	second, err := svc.RotateRelayProxySecret(ctx, admin.ID, acme.ID,
+	second, err := svc.RotateRelayProxySecret(ctx, model.UserActor(admin.ID), acme.ID,
 		&model.RotateRelayProxySecretRequest{KeepPreviousSeconds: 3600})
 	require.NoError(t, err)
 	assert.NotEqual(t, first.Secret, second.Secret)
@@ -49,7 +49,7 @@ func TestCompanyServiceRelayProxySecret(t *testing.T) {
 	assert.Equal(t, 2, auditCount(t, db, model.AuditActionUpdate, model.AuditTargetCompany))
 
 	for _, keep := range []int{0, 3600} {
-		rejected, err := svc.RotateRelayProxySecret(ctx, admin.ID, acme.ID,
+		rejected, err := svc.RotateRelayProxySecret(ctx, model.UserActor(admin.ID), acme.ID,
 			&model.RotateRelayProxySecretRequest{KeepPreviousSeconds: keep})
 		assert.ErrorIs(t, err, service.ErrConflict)
 		assert.Equal(t, "previous relay proxy secret is still valid; wait for it to expire or revoke it before rotating again",
@@ -79,7 +79,7 @@ func TestCompanyServiceRelayProxySecret(t *testing.T) {
 		})
 	}
 
-	require.NoError(t, svc.RevokePreviousRelayProxySecret(ctx, admin.ID, acme.ID))
+	require.NoError(t, svc.RevokePreviousRelayProxySecret(ctx, model.UserActor(admin.ID), acme.ID))
 	_, err = svc.CompanyIDByRelayProxySecret(ctx, first.Secret)
 	assert.ErrorIs(t, err, service.ErrUnauthenticated, "a revoked previous secret is refused")
 	got, err = svc.RelayProxySecret(ctx, acme.ID)
@@ -96,7 +96,7 @@ func TestCompanyServiceRelayProxySecret(t *testing.T) {
 	}
 	for _, tt := range invalid {
 		t.Run("keepPreviousSeconds "+tt.name, func(t *testing.T) {
-			_, err := svc.RotateRelayProxySecret(ctx, admin.ID, acme.ID,
+			_, err := svc.RotateRelayProxySecret(ctx, model.UserActor(admin.ID), acme.ID,
 				&model.RotateRelayProxySecretRequest{KeepPreviousSeconds: tt.keep})
 			var verrs model.ValidationErrors
 			require.ErrorAs(t, err, &verrs)
@@ -106,9 +106,9 @@ func TestCompanyServiceRelayProxySecret(t *testing.T) {
 	}
 
 	unknown := "00000000-0000-0000-0000-000000000000"
-	_, err = svc.RotateRelayProxySecret(ctx, admin.ID, unknown, &model.RotateRelayProxySecretRequest{})
+	_, err = svc.RotateRelayProxySecret(ctx, model.UserActor(admin.ID), unknown, &model.RotateRelayProxySecretRequest{})
 	assert.ErrorIs(t, err, service.ErrNotFound)
-	assert.ErrorIs(t, svc.RevokePreviousRelayProxySecret(ctx, admin.ID, unknown), service.ErrNotFound)
+	assert.ErrorIs(t, svc.RevokePreviousRelayProxySecret(ctx, model.UserActor(admin.ID), unknown), service.ErrNotFound)
 }
 
 func TestFlagsetServiceRelayProxyFlagSets(t *testing.T) {

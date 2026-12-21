@@ -29,7 +29,7 @@ func TestFlagsetServiceCRUD(t *testing.T) {
 	team := seedTeamForFlagset(t, db)
 	actor := testutil.SeedUser(t, db, "actor@acme.com", "Actor", true)
 
-	created, err := svc.Create(ctx, actor.ID, team.ID, &model.CreateFlagsetRequest{Name: " default "})
+	created, err := svc.Create(ctx, model.UserActor(actor.ID), team.ID, &model.CreateFlagsetRequest{Name: " default "})
 	require.NoError(t, err)
 	assert.Equal(t, "default", created.Name, "name is trimmed")
 	assert.Equal(t, team.ID, created.TeamID)
@@ -42,7 +42,7 @@ func TestFlagsetServiceCRUD(t *testing.T) {
 	assert.Equal(t, "default", keys[0].Label)
 
 	t.Run("duplicate name -> conflict", func(t *testing.T) {
-		_, err := svc.Create(ctx, actor.ID, team.ID, &model.CreateFlagsetRequest{Name: "default"})
+		_, err := svc.Create(ctx, model.UserActor(actor.ID), team.ID, &model.CreateFlagsetRequest{Name: "default"})
 		assert.ErrorIs(t, err, service.ErrConflict)
 	})
 
@@ -61,7 +61,7 @@ func TestFlagsetServiceCRUD(t *testing.T) {
 	})
 
 	t.Run("update with audit", func(t *testing.T) {
-		fs, err := svc.Update(ctx, actor.ID, created.ID, &model.UpdateFlagsetRequest{
+		fs, err := svc.Update(ctx, model.UserActor(actor.ID), created.ID, &model.UpdateFlagsetRequest{
 			Description:                     new("updated"),
 			EvaluationContextEnrichment:     json.RawMessage(`null`),
 			DefaultTestingEvaluationContext: json.RawMessage(`{"targetingKey":"k"}`),
@@ -78,7 +78,7 @@ func TestFlagsetServiceCRUD(t *testing.T) {
 			PollingInterval: new(5000), StartWithRetrieverError: new(true), EnablePollingJitter: new(true),
 			DisableNotifierOnInit: new(true), Environment: new(" production "),
 		}
-		fs, err := svc.Update(ctx, actor.ID, created.ID, req)
+		fs, err := svc.Update(ctx, model.UserActor(actor.ID), created.ID, req)
 		require.NoError(t, err)
 		assert.Equal(t, model.RelayProxySettings{
 			PollingInterval: 5000, StartWithRetrieverError: true, EnablePollingJitter: true, DisableNotifierOnInit: true,
@@ -86,28 +86,28 @@ func TestFlagsetServiceCRUD(t *testing.T) {
 		}, fs.RelayProxySettings, "environment is trimmed")
 		assert.Equal(t, 2, auditCount(t, db, model.AuditActionUpdate, model.AuditTargetFlagset))
 		// Same values: no-op, no audit entry.
-		_, err = svc.Update(ctx, actor.ID, created.ID, req)
+		_, err = svc.Update(ctx, model.UserActor(actor.ID), created.ID, req)
 		require.NoError(t, err)
 		assert.Equal(t, 2, auditCount(t, db, model.AuditActionUpdate, model.AuditTargetFlagset))
 		// Empty text unsets the option.
-		fs, err = svc.Update(ctx, actor.ID, created.ID, &model.UpdateFlagsetRequest{Environment: new("")})
+		fs, err = svc.Update(ctx, model.UserActor(actor.ID), created.ID, &model.UpdateFlagsetRequest{Environment: new("")})
 		require.NoError(t, err)
 		assert.Empty(t, fs.Environment)
 		assert.True(t, fs.EnablePollingJitter, "absent options are preserved")
 	})
 
 	t.Run("update missing -> not found", func(t *testing.T) {
-		_, err := svc.Update(ctx, actor.ID, "00000000-0000-0000-0000-000000000000",
+		_, err := svc.Update(ctx, model.UserActor(actor.ID), "00000000-0000-0000-0000-000000000000",
 			&model.UpdateFlagsetRequest{Description: new("x")})
 		assert.ErrorIs(t, err, service.ErrNotFound)
 	})
 
 	t.Run("delete with audit", func(t *testing.T) {
-		require.NoError(t, svc.Delete(ctx, actor.ID, created.ID))
+		require.NoError(t, svc.Delete(ctx, model.UserActor(actor.ID), created.ID))
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionDelete, model.AuditTargetFlagset))
 		_, err := svc.Get(ctx, created.ID)
 		assert.ErrorIs(t, err, service.ErrNotFound)
-		assert.ErrorIs(t, svc.Delete(ctx, actor.ID, created.ID), service.ErrNotFound)
+		assert.ErrorIs(t, svc.Delete(ctx, model.UserActor(actor.ID), created.ID), service.ErrNotFound)
 	})
 }
 
@@ -133,7 +133,7 @@ func TestFlagsetServiceValidation(t *testing.T) {
 	}
 	for _, tt := range createTests {
 		t.Run("create: "+tt.name, func(t *testing.T) {
-			_, err := svc.Create(t.Context(), "", team.ID, &tt.req)
+			_, err := svc.Create(t.Context(), model.UserActor(""), team.ID, &tt.req)
 			assert.Equal(t, tt.wantFields, validationFields(t, err))
 		})
 	}
@@ -161,7 +161,7 @@ func TestFlagsetServiceValidation(t *testing.T) {
 	}
 	for _, tt := range updateTests {
 		t.Run("update: "+tt.name, func(t *testing.T) {
-			_, err := svc.Update(t.Context(), "", fs.ID, &tt.req)
+			_, err := svc.Update(t.Context(), model.UserActor(""), fs.ID, &tt.req)
 			assert.Equal(t, tt.wantFields, validationFields(t, err))
 		})
 	}
@@ -176,7 +176,7 @@ func TestFlagsetServiceAPIKeys(t *testing.T) {
 	fs := testutil.SeedFlagset(t, db, team.ID, "default")
 	otherFs := testutil.SeedFlagset(t, db, team.ID, "other")
 
-	k, err := svc.CreateAPIKey(ctx, actor.ID, fs.ID, "ci")
+	k, err := svc.CreateAPIKey(ctx, model.UserActor(actor.ID), fs.ID, "ci")
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(k.APIKey, "goff_"))
 	assert.Len(t, k.APIKey, len("goff_")+64)
@@ -185,7 +185,7 @@ func TestFlagsetServiceAPIKeys(t *testing.T) {
 	assertLastAudit(t, db, model.AuditTargetAPIKey, k.ID, "", `{"label":"ci"}`)
 
 	t.Run("blank label -> validation error", func(t *testing.T) {
-		_, err := svc.CreateAPIKey(ctx, actor.ID, fs.ID, "  ")
+		_, err := svc.CreateAPIKey(ctx, model.UserActor(actor.ID), fs.ID, "  ")
 		assert.Equal(t, []string{"label"}, validationFields(t, err))
 	})
 
@@ -195,30 +195,30 @@ func TestFlagsetServiceAPIKeys(t *testing.T) {
 	})
 
 	t.Run("missing or deleted flagset -> not found", func(t *testing.T) {
-		_, err := svc.CreateAPIKey(ctx, actor.ID, "00000000-0000-0000-0000-000000000000", "x")
+		_, err := svc.CreateAPIKey(ctx, model.UserActor(actor.ID), "00000000-0000-0000-0000-000000000000", "x")
 		assert.ErrorIs(t, err, service.ErrNotFound)
 		gone := testutil.SeedFlagset(t, db, team.ID, "gone")
-		require.NoError(t, svc.Delete(ctx, actor.ID, gone.ID))
-		_, err = svc.CreateAPIKey(ctx, actor.ID, gone.ID, "x")
+		require.NoError(t, svc.Delete(ctx, model.UserActor(actor.ID), gone.ID))
+		_, err = svc.CreateAPIKey(ctx, model.UserActor(actor.ID), gone.ID, "x")
 		assert.ErrorIs(t, err, service.ErrNotFound)
 	})
 
 	t.Run("key of another flagset -> not found", func(t *testing.T) {
-		assert.ErrorIs(t, svc.DeleteAPIKey(ctx, actor.ID, otherFs.ID, k.ID), service.ErrNotFound)
+		assert.ErrorIs(t, svc.DeleteAPIKey(ctx, model.UserActor(actor.ID), otherFs.ID, k.ID), service.ErrNotFound)
 	})
 
 	t.Run("delete with audit", func(t *testing.T) {
-		require.NoError(t, svc.DeleteAPIKey(ctx, actor.ID, fs.ID, k.ID))
+		require.NoError(t, svc.DeleteAPIKey(ctx, model.UserActor(actor.ID), fs.ID, k.ID))
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionDelete, model.AuditTargetAPIKey))
 		assertLastAudit(t, db, model.AuditTargetAPIKey, k.ID, `{"label":"ci"}`, "")
 		keys, err := svc.ListAPIKeys(ctx, fs.ID)
 		require.NoError(t, err)
 		assert.Empty(t, keys)
-		assert.ErrorIs(t, svc.DeleteAPIKey(ctx, actor.ID, fs.ID, k.ID), service.ErrNotFound)
+		assert.ErrorIs(t, svc.DeleteAPIKey(ctx, model.UserActor(actor.ID), fs.ID, k.ID), service.ErrNotFound)
 	})
 
 	t.Run("delete on missing flagset -> not found", func(t *testing.T) {
-		err := svc.DeleteAPIKey(ctx, actor.ID, "00000000-0000-0000-0000-000000000000", k.ID)
+		err := svc.DeleteAPIKey(ctx, model.UserActor(actor.ID), "00000000-0000-0000-0000-000000000000", k.ID)
 		assert.ErrorIs(t, err, service.ErrNotFound)
 	})
 }
@@ -229,9 +229,9 @@ func TestFlagsetServiceNotifiers(t *testing.T) {
 	ctx := t.Context()
 	team := seedTeamForFlagset(t, db)
 	actor := testutil.SeedUser(t, db, "actor@acme.com", "Actor", true)
-	fs, err := svc.Create(ctx, actor.ID, team.ID, &model.CreateFlagsetRequest{Name: "prod"})
+	fs, err := svc.Create(ctx, model.UserActor(actor.ID), team.ID, &model.CreateFlagsetRequest{Name: "prod"})
 	require.NoError(t, err)
-	_, err = svc.CreateAPIKey(ctx, actor.ID, fs.ID, "relay")
+	_, err = svc.CreateAPIKey(ctx, model.UserActor(actor.ID), fs.ID, "relay")
 	require.NoError(t, err)
 	missing := "00000000-0000-0000-0000-000000000000"
 
@@ -263,7 +263,7 @@ func TestFlagsetServiceNotifiers(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := svc.ReplaceNotifiers(ctx, actor.ID, tt.id, tt.notifiers)
+			_, err := svc.ReplaceNotifiers(ctx, model.UserActor(actor.ID), tt.id, tt.notifiers)
 			switch {
 			case tt.wantFields != nil:
 				assert.Equal(t, tt.wantFields, validationFields(t, err))
@@ -285,7 +285,7 @@ func TestFlagsetServiceNotifiers(t *testing.T) {
 	}
 
 	t.Run("audit and relay proxy flagSets", func(t *testing.T) {
-		_, err := svc.ReplaceNotifiers(ctx, actor.ID, fs.ID, ns)
+		_, err := svc.ReplaceNotifiers(ctx, model.UserActor(actor.ID), fs.ID, ns)
 		require.NoError(t, err)
 		var after string
 		require.NoError(t, db.Pool.QueryRow(ctx,
@@ -313,9 +313,9 @@ func TestFlagsetServiceExporters(t *testing.T) {
 	ctx := t.Context()
 	team := seedTeamForFlagset(t, db)
 	actor := testutil.SeedUser(t, db, "actor@acme.com", "Actor", true)
-	fs, err := svc.Create(ctx, actor.ID, team.ID, &model.CreateFlagsetRequest{Name: "prod"})
+	fs, err := svc.Create(ctx, model.UserActor(actor.ID), team.ID, &model.CreateFlagsetRequest{Name: "prod"})
 	require.NoError(t, err)
-	_, err = svc.CreateAPIKey(ctx, actor.ID, fs.ID, "relay")
+	_, err = svc.CreateAPIKey(ctx, model.UserActor(actor.ID), fs.ID, "relay")
 	require.NoError(t, err)
 	missing := "00000000-0000-0000-0000-000000000000"
 
@@ -347,7 +347,7 @@ func TestFlagsetServiceExporters(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := svc.ReplaceExporters(ctx, actor.ID, tt.id, tt.exporters)
+			_, err := svc.ReplaceExporters(ctx, model.UserActor(actor.ID), tt.id, tt.exporters)
 			switch {
 			case tt.wantFields != nil:
 				assert.Equal(t, tt.wantFields, validationFields(t, err))
@@ -369,7 +369,7 @@ func TestFlagsetServiceExporters(t *testing.T) {
 	}
 
 	t.Run("audit and relay proxy flagSets", func(t *testing.T) {
-		_, err := svc.ReplaceExporters(ctx, actor.ID, fs.ID, es)
+		_, err := svc.ReplaceExporters(ctx, model.UserActor(actor.ID), fs.ID, es)
 		require.NoError(t, err)
 		var after string
 		require.NoError(t, db.Pool.QueryRow(ctx,

@@ -28,21 +28,21 @@ func NewOnboardingService(
 // must come from the authenticated session (AuthService.Authenticate), not
 // the user row, so a revoked super admin can't use a live session for this.
 func (s *OnboardingService) CreateCompanyForNewUser(
-	ctx context.Context, userID string, superAdmin bool, req *model.CreateCompanyRequest,
+	ctx context.Context, actor model.Actor, superAdmin bool, req *model.CreateCompanyRequest,
 ) (*model.Company, error) {
 	errs := validateName(&req.DisplayName, "displayName")
 	errs = append(errs, validateRelayProxyURL(&req.RelayProxyURL)...)
 	if err := errs.Err(); err != nil {
 		return nil, err
 	}
-	u, err := s.users.GetByID(ctx, userID)
+	u, err := s.users.GetByID(ctx, actor.UserID)
 	if err != nil {
 		return nil, err
 	}
 	if u.CompanyID != nil || (s.mono && !superAdmin) {
 		return nil, ErrForbidden
 	}
-	c, m, err := s.companies.CreateWithAdmin(ctx, req, userID, s.mono)
+	c, m, err := s.companies.CreateWithAdmin(ctx, req, actor.UserID, s.mono)
 	if err != nil {
 		// The user joined a company (or was deleted) since the check above.
 		if errors.Is(err, repository.ErrConflictOrNotFound) {
@@ -51,12 +51,12 @@ func (s *OnboardingService) CreateCompanyForNewUser(
 		return nil, writeError(err)
 	}
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &userID, CompanyID: &c.ID,
+		Actor: actor, CompanyID: &c.ID,
 		Action: model.AuditActionCreate, TargetType: model.AuditTargetCompany, TargetID: c.ID, After: c,
 	})
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &userID, CompanyID: &c.ID,
-		Action: model.AuditActionCreate, TargetType: model.AuditTargetCompanyMember, TargetID: userID, After: m,
+		Actor: actor, CompanyID: &c.ID,
+		Action: model.AuditActionCreate, TargetType: model.AuditTargetCompanyMember, TargetID: actor.UserID, After: m,
 	})
 	return c, nil
 }
