@@ -25,7 +25,8 @@ import type { FlagPayload, FlagRule, FlagType } from "@/types/api";
 
 export function valueToInput(v: unknown): string {
   if (typeof v === "string") return v;
-  return JSON.stringify(v); // boolean -> "true"/"false", number -> "5", object -> "{…}"
+  if (typeof v === "object" && v !== null) return JSON.stringify(v, null, 2);
+  return JSON.stringify(v); // boolean -> "true"/"false", number -> "5"
 }
 
 export function parseQuery(q?: string): RuleGroupType {
