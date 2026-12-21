@@ -69,6 +69,11 @@ func (c *Config) validateAPI() []error {
 		errs = append(errs, errors.New("auth.jwtSecret must be at least 32 chars"))
 	}
 	errs = appendDurationError(errs, "auth.sessionMaxAge", c.Auth.SessionMaxAge)
+	// Capped: the TTL is how late a logout applies on other replicas.
+	if ttl := c.Auth.SessionCacheTTL; ttl != 0 && (ttl < time.Second || ttl > time.Minute) {
+		errs = append(errs, errors.New("auth.sessionCacheTTL must be 0 (off) or between 1s and 1m; "+
+			"durations need a unit, e.g. 5s"))
+	}
 	if !validRedirect(c.Auth.PostLoginRedirect) {
 		errs = append(errs, errors.New("auth.postLoginRedirect must be a path starting with a single / "+
 			"or an absolute http(s) URL"))

@@ -40,7 +40,6 @@ func RequireAuth(auth *service.AuthService, cookieName string) echo.MiddlewareFu
 			if err != nil || cookie.Value == "" {
 				return unauth(c)
 			}
-			// ponytail: one PK lookup per request; add a short TTL cache if it shows in profiles.
 			claims, err := auth.Authenticate(c.Request().Context(), cookie.Value)
 			if errors.Is(err, service.ErrUnauthenticated) {
 				return unauth(c)

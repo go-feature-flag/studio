@@ -56,6 +56,12 @@ func TestConfigValidate(t *testing.T) {
 		{"one second passes", func(c *Config) {
 			c.Server.ShutdownTimeout, c.DB.ConnMaxLifetime, c.Auth.SessionMaxAge = time.Second, time.Second, time.Second
 		}, ""},
+		{"session cache off", func(c *Config) { c.Auth.SessionCacheTTL = 0 }, ""},
+		{"session cache of one minute", func(c *Config) { c.Auth.SessionCacheTTL = time.Minute }, ""},
+		{"bare number session cache TTL (5ns)", func(c *Config) { c.Auth.SessionCacheTTL = 5 },
+			"auth.sessionCacheTTL must be 0 (off) or between 1s and 1m"},
+		{"session cache TTL above a minute", func(c *Config) { c.Auth.SessionCacheTTL = time.Minute + time.Second },
+			"auth.sessionCacheTTL"},
 		{"scopes without openid", func(c *Config) { c.OIDC.Scopes = []string{"profile", "email"} }, "oidc.scopes"},
 		{"zero session max age", func(c *Config) { c.Auth.SessionMaxAge = 0 }, "auth.sessionMaxAge"},
 		{"unknown log level", func(c *Config) { c.Log.Level = "verbose" }, "log.level"},
