@@ -111,6 +111,7 @@ func structToMap(c Config) map[string]any {
 		"db.migrate":                c.DB.Migrate,
 		"oidc.scopes":               c.OIDC.Scopes,
 		"auth.sessionmaxage":        c.Auth.SessionMaxAge,
+		"auth.sessioncachettl":      c.Auth.SessionCacheTTL,
 		"auth.cookiesecure":         c.Auth.CookieSecure,
 		"auth.postloginredirect":    c.Auth.PostLoginRedirect,
 		"log.level":                 c.Log.Level,
