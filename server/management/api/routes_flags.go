@@ -21,7 +21,8 @@ func registerFlagRoutes(g *echo.Group, h Handlers, s Services) {
 	f := g.Group("/flags/:id")
 	f.GET("", h.Flags.Get, viewer)
 	// Evaluation is CPU-bound and viewer-reachable: cap it per user.
-	evalLimit := rateLimit(20, func(c *echo.Context) (string, error) { return middleware.MustClaims(c).UserID, nil })
+	evalLimit := rateLimit("evaluate", 20,
+		func(c *echo.Context) (string, error) { return middleware.MustClaims(c).UserID, nil }, s.RateLimits)
 	f.POST("/evaluate", h.Flags.Evaluate, viewer, evalLimit)
 	f.PUT("", h.Flags.Update, editor)
 	f.POST("/disable", h.Flags.Disable, editor)

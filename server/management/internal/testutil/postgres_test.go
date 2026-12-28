@@ -26,6 +26,8 @@ func TestStartPostgresEmptiesEveryTable(t *testing.T) {
 	require.NoError(t, repository.NewAuditRepo(db).Record(ctx, nil, repository.AuditInput{
 		CompanyID: &company.ID, Action: model.AuditActionCreate, TargetType: model.AuditTargetCompany, TargetID: company.ID,
 	}))
+	_, _, err = repository.NewRateLimitRepo(db).Take(ctx, "login:198.51.100.1", 5, 5)
+	require.NoError(t, err)
 
 	tables, err := migratedTables(ctx, db)
 	require.NoError(t, err)
