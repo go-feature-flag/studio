@@ -29,7 +29,7 @@ func NewTeamService(
 }
 
 func (s *TeamService) Create(
-	ctx context.Context, actorID, companyID string, req *model.CreateTeamRequest,
+	ctx context.Context, actor model.Actor, companyID string, req *model.CreateTeamRequest,
 ) (*model.Team, error) {
 	errs := validateName(&req.Name, "name")
 	if companyID == "" {
@@ -57,11 +57,11 @@ func (s *TeamService) Create(
 		return nil, writeError(err)
 	}
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, CompanyID: &companyID, TeamID: &t.ID,
+		Actor: actor, CompanyID: &companyID, TeamID: &t.ID,
 		Action: model.AuditActionCreate, TargetType: model.AuditTargetTeam, TargetID: t.ID, After: t,
 	})
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, CompanyID: &companyID, TeamID: &t.ID,
+		Actor: actor, CompanyID: &companyID, TeamID: &t.ID,
 		Action: model.AuditActionCreate, TargetType: model.AuditTargetTeamMember, TargetID: admin.ID, After: m,
 	})
 	return t, nil
@@ -80,7 +80,7 @@ func (s *TeamService) Get(ctx context.Context, id string) (*model.Team, error) {
 }
 
 func (s *TeamService) Update(
-	ctx context.Context, actorID, id string, req *model.UpdateTeamRequest,
+	ctx context.Context, actor model.Actor, id string, req *model.UpdateTeamRequest,
 ) (*model.Team, error) {
 	before, err := s.teams.GetByID(ctx, id)
 	if err != nil {
@@ -99,13 +99,13 @@ func (s *TeamService) Update(
 		return nil, writeError(err)
 	}
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, CompanyID: &t.CompanyID, TeamID: &t.ID,
+		Actor: actor, CompanyID: &t.CompanyID, TeamID: &t.ID,
 		Action: model.AuditActionUpdate, TargetType: model.AuditTargetTeam, TargetID: t.ID, Before: before, After: t,
 	})
 	return t, nil
 }
 
-func (s *TeamService) Delete(ctx context.Context, actorID, id string) error {
+func (s *TeamService) Delete(ctx context.Context, actor model.Actor, id string) error {
 	before, err := s.teams.GetByID(ctx, id)
 	if err != nil {
 		return err
@@ -119,7 +119,7 @@ func (s *TeamService) Delete(ctx context.Context, actorID, id string) error {
 	// Recorded after the delete so a failed delete leaves no entry. audit_log
 	// has no foreign keys, and CompanyID is passed because the team is gone.
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, CompanyID: &before.CompanyID, TeamID: &id,
+		Actor: actor, CompanyID: &before.CompanyID, TeamID: &id,
 		Action: model.AuditActionDelete, TargetType: model.AuditTargetTeam, TargetID: id, Before: before,
 	})
 	return nil
@@ -160,7 +160,7 @@ func (s *TeamService) AddableMembers(ctx context.Context, teamID string) ([]mode
 // AddMember adds the user to the team, or sets their role when they are
 // already on it. The bool reports whether the user was newly added.
 func (s *TeamService) AddMember(
-	ctx context.Context, actorID, teamID string, req *model.AddMemberRequest,
+	ctx context.Context, actor model.Actor, teamID string, req *model.AddMemberRequest,
 ) (*model.TeamMember, bool, error) {
 	var errs model.ValidationErrors
 	req.Email = strings.TrimSpace(req.Email)
@@ -193,7 +193,7 @@ func (s *TeamService) AddMember(
 	// An add records the member; a role change records the roles on both
 	// sides, the same shape as UpdateMember.
 	in := repository.AuditInput{
-		ActorUserID: &actorID, CompanyID: &team.CompanyID, TeamID: &teamID,
+		Actor: actor, CompanyID: &team.CompanyID, TeamID: &teamID,
 		Action: model.AuditActionCreate, TargetType: model.AuditTargetTeamMember, TargetID: u.ID, After: m,
 	}
 	added := prev == ""
@@ -207,7 +207,9 @@ func (s *TeamService) AddMember(
 	return m, added, nil
 }
 
-func (s *TeamService) UpdateMember(ctx context.Context, actorID, teamID, userID string, role model.Role) error {
+func (s *TeamService) UpdateMember(
+	ctx context.Context, actor model.Actor, teamID, userID string, role model.Role,
+) error {
 	if !role.IsValid() {
 		return model.ValidationErrors{errInvalidRole}
 	}
@@ -219,20 +221,20 @@ func (s *TeamService) UpdateMember(ctx context.Context, actorID, teamID, userID 
 		return nil
 	}
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, TeamID: &teamID,
+		Actor: actor, TeamID: &teamID,
 		Action: model.AuditActionUpdate, TargetType: model.AuditTargetTeamMember, TargetID: userID,
 		Before: memberRole{string(prev)}, After: memberRole{string(role)},
 	})
 	return nil
 }
 
-func (s *TeamService) RemoveMember(ctx context.Context, actorID, teamID, userID string) error {
+func (s *TeamService) RemoveMember(ctx context.Context, actor model.Actor, teamID, userID string) error {
 	prev, err := s.teams.RemoveMember(ctx, teamID, userID)
 	if err != nil {
 		return writeError(err)
 	}
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, TeamID: &teamID,
+		Actor: actor, TeamID: &teamID,
 		Action: model.AuditActionDelete, TargetType: model.AuditTargetTeamMember, TargetID: userID,
 		Before: memberRole{string(prev)},
 	})

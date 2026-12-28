@@ -48,7 +48,7 @@ func (s *VersionService) Get(ctx context.Context, flagID string, num int) (*mode
 // locked inside the transaction, so a rollback racing a delete returns
 // ErrNotFound and one racing a save records the version it replaced.
 func (s *VersionService) Rollback(
-	ctx context.Context, actorID, flagID string, num int, comment string,
+	ctx context.Context, actor model.Actor, flagID string, num int, comment string,
 ) (v *model.FlagVersion, created bool, err error) {
 	src, err := s.Get(ctx, flagID, num)
 	if err != nil {
@@ -82,13 +82,13 @@ func (s *VersionService) Rollback(
 			return nil
 		}
 		after := *before
-		v, err := saveFlagVersion(ctx, tx, s.flags, s.versions, &after, src.Payload, comment, actorID)
+		v, err := saveFlagVersion(ctx, tx, s.flags, s.versions, &after, src.Payload, comment, actor)
 		if err != nil {
 			return err
 		}
 		out = v
 		return s.audit.Record(ctx, tx, repository.AuditInput{
-			ActorUserID: &actorID, TeamID: &teamID, FlagsetID: &before.FlagsetID, FlagID: &flagID,
+			Actor: actor, TeamID: &teamID, FlagsetID: &before.FlagsetID, FlagID: &flagID,
 			Action: model.AuditActionRollback, TargetType: model.AuditTargetFlag, TargetID: flagID,
 			Before: before, After: &after, Metadata: map[string]int{"restoredVersion": num},
 		})

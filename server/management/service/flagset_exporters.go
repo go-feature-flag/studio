@@ -40,7 +40,7 @@ func (s *FlagsetService) ListExporters(ctx context.Context, id string) ([]model.
 // flagset. The audit entry records names, kinds and states only: the other
 // fields can be credentials.
 func (s *FlagsetService) ReplaceExporters(
-	ctx context.Context, actorID, id string, es []model.Exporter,
+	ctx context.Context, actor model.Actor, id string, es []model.Exporter,
 ) ([]model.Exporter, error) {
 	if es == nil {
 		es = []model.Exporter{}
@@ -48,7 +48,7 @@ func (s *FlagsetService) ReplaceExporters(
 	if err := validateExporters(es); err != nil {
 		return nil, err
 	}
-	return replaceFlagsetList(ctx, s, actorID, id, es, s.repo.GetExporters, s.repo.UpdateExporters, exportersAudit)
+	return replaceFlagsetList(ctx, s, actor, id, es, s.repo.GetExporters, s.repo.UpdateExporters, exportersAudit)
 }
 
 func exportersAudit(es []model.Exporter) map[string]any {

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/gofeatureflag/flag-management-system/server/management/internal/testutil"
+	"github.com/gofeatureflag/flag-management-system/server/management/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -114,7 +115,7 @@ func TestFlagsetHandlerAPIKeys(t *testing.T) {
 
 	t.Run("ListAPIKeys", func(t *testing.T) {
 		listed := testutil.SeedFlagset(t, s.db, team.ID, "listed")
-		key, err := s.flagsetSvc.CreateAPIKey(t.Context(), actor.ID, listed.ID, "ci")
+		key, err := s.flagsetSvc.CreateAPIKey(t.Context(), model.UserActor(actor.ID), listed.ID, "ci")
 		require.NoError(t, err)
 		c, rec := reqCtx(http.MethodGet, "")
 		params(c, "id", listed.ID)
@@ -125,7 +126,7 @@ func TestFlagsetHandlerAPIKeys(t *testing.T) {
 	})
 
 	t.Run("DeleteAPIKey success", func(t *testing.T) {
-		key, err := s.flagsetSvc.CreateAPIKey(t.Context(), actor.ID, fs.ID, "to-revoke")
+		key, err := s.flagsetSvc.CreateAPIKey(t.Context(), model.UserActor(actor.ID), fs.ID, "to-revoke")
 		require.NoError(t, err)
 		c, rec := reqCtx(http.MethodDelete, "")
 		params(c, "id", fs.ID, "keyId", key.ID)
@@ -136,7 +137,7 @@ func TestFlagsetHandlerAPIKeys(t *testing.T) {
 
 	t.Run("DeleteAPIKey of another flagset -> 404", func(t *testing.T) {
 		other := testutil.SeedFlagset(t, s.db, team.ID, "other")
-		key, err := s.flagsetSvc.CreateAPIKey(t.Context(), actor.ID, other.ID, "theirs")
+		key, err := s.flagsetSvc.CreateAPIKey(t.Context(), model.UserActor(actor.ID), other.ID, "theirs")
 		require.NoError(t, err)
 		c, rec := reqCtx(http.MethodDelete, "")
 		params(c, "id", fs.ID, "keyId", key.ID)

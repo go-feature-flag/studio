@@ -29,17 +29,18 @@ type AuditRepo struct{ db *DB }
 func NewAuditRepo(db *DB) *AuditRepo { return &AuditRepo{db: db} }
 
 type AuditInput struct {
-	ActorUserID *string
-	CompanyID   *string
-	TeamID      *string
-	FlagsetID   *string
-	FlagID      *string
-	Action      model.AuditAction
-	TargetType  model.AuditTargetType
-	TargetID    string
-	Before      any
-	After       any
-	Metadata    any
+	// Actor is who made the change; the zero value records no actor.
+	Actor      model.Actor
+	CompanyID  *string
+	TeamID     *string
+	FlagsetID  *string
+	FlagID     *string
+	Action     model.AuditAction
+	TargetType model.AuditTargetType
+	TargetID   string
+	Before     any
+	After      any
+	Metadata   any
 }
 
 // Record writes an audit entry, inside tx when it is not nil. CompanyID may be
@@ -85,8 +86,12 @@ func (r *AuditRepo) record(ctx context.Context, exec execFunc, in AuditInput) er
 	      FROM (SELECT COALESCE($2::uuid, (SELECT company_id FROM teams WHERE id = $3::uuid)) AS id) c
 	      WHERE c.id IS NOT NULL
 	        AND NOT EXISTS (SELECT 1 FROM teams t WHERE t.id = $3::uuid AND t.company_id <> c.id)`
+	var actorUserID *string
+	if in.Actor.UserID != "" {
+		actorUserID = &in.Actor.UserID
+	}
 	args := []any{
-		in.ActorUserID, in.CompanyID, in.TeamID, in.FlagsetID, in.FlagID,
+		actorUserID, in.CompanyID, in.TeamID, in.FlagsetID, in.FlagID,
 		in.Action, in.TargetType, in.TargetID, before, after, meta,
 	}
 	ct, err := exec(ctx, q, args...)

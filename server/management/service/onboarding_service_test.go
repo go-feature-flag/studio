@@ -28,7 +28,7 @@ func TestOnboardingCreateCompanyForNewUser(t *testing.T) {
 
 	t.Run("happy path: user becomes company admin with audit", func(t *testing.T) {
 		u := testutil.SeedUser(t, db, "founder@acme.com", "Founder", false)
-		c, err := svc.CreateCompanyForNewUser(ctx, u.ID, false, &model.CreateCompanyRequest{
+		c, err := svc.CreateCompanyForNewUser(ctx, model.UserActor(u.ID), false, &model.CreateCompanyRequest{
 			DisplayName: "Acme", RelayProxyURL: " https://relay.acme.com ",
 		})
 		require.NoError(t, err)
@@ -65,14 +65,14 @@ func TestOnboardingCreateCompanyForNewUser(t *testing.T) {
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				_, err := svc.CreateCompanyForNewUser(ctx, u.ID, false, &tt.req)
+				_, err := svc.CreateCompanyForNewUser(ctx, model.UserActor(u.ID), false, &tt.req)
 				assert.Equal(t, tt.wantFields, validationFields(t, err))
 			})
 		}
 	})
 
 	t.Run("unknown user -> not found", func(t *testing.T) {
-		_, err := svc.CreateCompanyForNewUser(ctx, "00000000-0000-0000-0000-000000000000", false,
+		_, err := svc.CreateCompanyForNewUser(ctx, model.UserActor("00000000-0000-0000-0000-000000000000"), false,
 			&model.CreateCompanyRequest{DisplayName: "X"})
 		assert.ErrorIs(t, err, service.ErrNotFound)
 	})
@@ -82,7 +82,7 @@ func TestOnboardingCreateCompanyForNewUser(t *testing.T) {
 		u := testutil.SeedUser(t, db, "member@existing.com", "M", false)
 		testutil.SetCompanyMember(t, db, company.ID, u.ID, model.CompanyRoleMember)
 
-		_, err := svc.CreateCompanyForNewUser(ctx, u.ID, false, &model.CreateCompanyRequest{DisplayName: "New"})
+		_, err := svc.CreateCompanyForNewUser(ctx, model.UserActor(u.ID), false, &model.CreateCompanyRequest{DisplayName: "New"})
 		assert.ErrorIs(t, err, service.ErrForbidden)
 	})
 }
@@ -97,16 +97,16 @@ func TestOnboardingMonoCompany(t *testing.T) {
 	ctx := t.Context()
 
 	user := testutil.SeedUser(t, db, "user@acme.com", "User", false)
-	_, err := svc.CreateCompanyForNewUser(ctx, user.ID, false, &model.CreateCompanyRequest{DisplayName: "Acme"})
+	_, err := svc.CreateCompanyForNewUser(ctx, model.UserActor(user.ID), false, &model.CreateCompanyRequest{DisplayName: "Acme"})
 	require.ErrorIs(t, err, service.ErrForbidden, "non-super-admin cannot create the company")
 
 	// The session decides, not the stored flag: a super admin removed from
 	// adminEmails keeps is_super_admin in the DB until their next login.
 	admin := testutil.SeedUser(t, db, "admin@acme.com", "Admin", true)
-	_, err = svc.CreateCompanyForNewUser(ctx, admin.ID, false, &model.CreateCompanyRequest{DisplayName: "Acme"})
+	_, err = svc.CreateCompanyForNewUser(ctx, model.UserActor(admin.ID), false, &model.CreateCompanyRequest{DisplayName: "Acme"})
 	require.ErrorIs(t, err, service.ErrForbidden, "revoked super admin")
 
-	c, err := svc.CreateCompanyForNewUser(ctx, admin.ID, true, &model.CreateCompanyRequest{DisplayName: "Acme"})
+	c, err := svc.CreateCompanyForNewUser(ctx, model.UserActor(admin.ID), true, &model.CreateCompanyRequest{DisplayName: "Acme"})
 	require.NoError(t, err)
 	m, err := companySvc.Membership(ctx, admin.ID)
 	require.NoError(t, err)
@@ -119,9 +119,9 @@ func TestOnboardingMonoCompany(t *testing.T) {
 	assert.Equal(t, model.CompanyRoleMember, m.Role)
 
 	admin2 := testutil.SeedUser(t, db, "admin2@acme.com", "Admin2", true)
-	_, err = svc.CreateCompanyForNewUser(ctx, admin2.ID, true, &model.CreateCompanyRequest{DisplayName: "Second"})
+	_, err = svc.CreateCompanyForNewUser(ctx, model.UserActor(admin2.ID), true, &model.CreateCompanyRequest{DisplayName: "Second"})
 	assert.ErrorIs(t, err, service.ErrConflict, "onboarding: second company")
-	_, err = companySvc.Create(ctx, admin2.ID, companyReq("Second", admin2.Email))
+	_, err = companySvc.Create(ctx, model.UserActor(admin2.ID), companyReq("Second", admin2.Email))
 	assert.ErrorIs(t, err, service.ErrConflict, "POST /companies: second company")
 	var n int
 	require.NoError(t, db.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM companies`).Scan(&n))

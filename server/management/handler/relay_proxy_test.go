@@ -96,7 +96,7 @@ func TestFlagsetHandlerRelayProxy(t *testing.T) {
 	acme := testutil.SeedCompany(t, s.db, "Acme")
 	fs := testutil.SeedFlagset(t, s.db, testutil.SeedTeam(t, s.db, acme.ID, "Platform").ID, "prod")
 	user := testutil.SeedUser(t, s.db, "u@acme.com", "U", false)
-	_, err := s.flagsetSvc.CreateAPIKey(t.Context(), user.ID, fs.ID, "ci")
+	_, err := s.flagsetSvc.CreateAPIKey(t.Context(), model.UserActor(user.ID), fs.ID, "ci")
 	require.NoError(t, err)
 	testutil.SeedFlag(t, s.db, fs.ID, "my-flag", nil, nil)
 	relayProxyCtx := func(companyID, flagsetID string) (*echo.Context, func() (int, []byte)) {

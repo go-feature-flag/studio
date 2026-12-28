@@ -41,7 +41,7 @@ func TestCompanyServiceCreate(t *testing.T) {
 		req := companyReq("Acme", f.Email)
 		req.Description = "desc"
 		req.RelayProxyURL = "https://relay.acme.com"
-		c, err := svc.Create(ctx, actor.ID, req)
+		c, err := svc.Create(ctx, model.UserActor(actor.ID), req)
 		require.NoError(t, err)
 		assert.Equal(t, "Acme", c.DisplayName)
 		assert.Equal(t, "https://relay.acme.com", c.RelayProxyURL)
@@ -74,7 +74,7 @@ func TestCompanyServiceCreate(t *testing.T) {
 	for _, tt := range errTests {
 		t.Run(tt.name, func(t *testing.T) {
 			before := auditCount(t, db, model.AuditActionCreate, model.AuditTargetCompany)
-			_, err := svc.Create(ctx, actor.ID, tt.req)
+			_, err := svc.Create(ctx, model.UserActor(actor.ID), tt.req)
 			if tt.wantFields != nil {
 				assert.Equal(t, tt.wantFields, validationFields(t, err))
 			} else {
@@ -97,7 +97,7 @@ func TestCompanyServiceCreate(t *testing.T) {
 				`DROP TRIGGER fail_company ON companies; DROP FUNCTION fail_company();`)
 		})
 		before := auditCount(t, db, model.AuditActionCreate, model.AuditTargetCompany)
-		_, err = svc.Create(ctx, actor.ID, companyReq("Down", f.Email))
+		_, err = svc.Create(ctx, model.UserActor(actor.ID), companyReq("Down", f.Email))
 		require.ErrorContains(t, err, "companies down")
 		assert.Equal(t, before, auditCount(t, db, model.AuditActionCreate, model.AuditTargetCompany))
 		m, err := svc.Membership(ctx, f.ID)
@@ -106,9 +106,9 @@ func TestCompanyServiceCreate(t *testing.T) {
 	})
 
 	t.Run("display name limit counts characters, not bytes", func(t *testing.T) {
-		_, err := svc.Create(ctx, actor.ID, companyReq(strings.Repeat("é", 120), founder(t).Email))
+		_, err := svc.Create(ctx, model.UserActor(actor.ID), companyReq(strings.Repeat("é", 120), founder(t).Email))
 		require.NoError(t, err)
-		_, err = svc.Create(ctx, actor.ID, companyReq(strings.Repeat("é", 121), founder(t).Email))
+		_, err = svc.Create(ctx, model.UserActor(actor.ID), companyReq(strings.Repeat("é", 121), founder(t).Email))
 		assert.Equal(t, []string{"displayName"}, validationFields(t, err))
 	})
 }
@@ -128,7 +128,7 @@ func TestCompanyServiceGetUpdateDelete(t *testing.T) {
 	})
 
 	t.Run("update happy path with audit", func(t *testing.T) {
-		c, err := svc.Update(ctx, actor.ID, company.ID, &model.UpdateCompanyRequest{
+		c, err := svc.Update(ctx, model.UserActor(actor.ID), company.ID, &model.UpdateCompanyRequest{
 			DisplayName: new("Acme Inc"),
 		})
 		require.NoError(t, err)
@@ -137,13 +137,13 @@ func TestCompanyServiceGetUpdateDelete(t *testing.T) {
 	})
 
 	t.Run("update relay proxy URL: set trimmed, then clear", func(t *testing.T) {
-		c, err := svc.Update(ctx, actor.ID, company.ID, &model.UpdateCompanyRequest{
+		c, err := svc.Update(ctx, model.UserActor(actor.ID), company.ID, &model.UpdateCompanyRequest{
 			RelayProxyURL: new("  https://relay.acme.com  "),
 		})
 		require.NoError(t, err)
 		assert.Equal(t, "https://relay.acme.com", c.RelayProxyURL)
 
-		c, err = svc.Update(ctx, actor.ID, company.ID, &model.UpdateCompanyRequest{RelayProxyURL: new(" ")})
+		c, err = svc.Update(ctx, model.UserActor(actor.ID), company.ID, &model.UpdateCompanyRequest{RelayProxyURL: new(" ")})
 		require.NoError(t, err)
 		assert.Empty(t, c.RelayProxyURL)
 		assert.Equal(t, 3, auditCount(t, db, model.AuditActionUpdate, model.AuditTargetCompany))
@@ -161,7 +161,7 @@ func TestCompanyServiceGetUpdateDelete(t *testing.T) {
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				_, err := svc.Update(ctx, actor.ID, company.ID, &model.UpdateCompanyRequest{
+				_, err := svc.Update(ctx, model.UserActor(actor.ID), company.ID, &model.UpdateCompanyRequest{
 					RelayProxyURL: new(tt.url),
 				})
 				assert.Equal(t, []string{"relayProxyUrl"}, validationFields(t, err))
@@ -170,20 +170,20 @@ func TestCompanyServiceGetUpdateDelete(t *testing.T) {
 	})
 
 	t.Run("update reports every invalid field", func(t *testing.T) {
-		_, err := svc.Update(ctx, actor.ID, company.ID, &model.UpdateCompanyRequest{
+		_, err := svc.Update(ctx, model.UserActor(actor.ID), company.ID, &model.UpdateCompanyRequest{
 			DisplayName: new(" "), RelayProxyURL: new("ftp://x"),
 		})
 		assert.Equal(t, []string{"displayName", "relayProxyUrl"}, validationFields(t, err))
 	})
 
 	t.Run("update missing -> not found", func(t *testing.T) {
-		_, err := svc.Update(ctx, actor.ID, "00000000-0000-0000-0000-000000000000",
+		_, err := svc.Update(ctx, model.UserActor(actor.ID), "00000000-0000-0000-0000-000000000000",
 			&model.UpdateCompanyRequest{DisplayName: new("X")})
 		assert.ErrorIs(t, err, service.ErrNotFound)
 	})
 
 	t.Run("update empty display name -> validation error", func(t *testing.T) {
-		_, err := svc.Update(ctx, actor.ID, company.ID, &model.UpdateCompanyRequest{
+		_, err := svc.Update(ctx, model.UserActor(actor.ID), company.ID, &model.UpdateCompanyRequest{
 			DisplayName: new("   "),
 		})
 		assert.Equal(t, []string{"displayName"}, validationFields(t, err))
@@ -192,14 +192,14 @@ func TestCompanyServiceGetUpdateDelete(t *testing.T) {
 	t.Run("delete a company with members records audit and removes it", func(t *testing.T) {
 		member := testutil.SeedUser(t, db, "m@acme.com", "M", false)
 		testutil.SetCompanyMember(t, db, company.ID, member.ID, model.CompanyRoleAdmin)
-		require.NoError(t, svc.Delete(ctx, actor.ID, company.ID))
+		require.NoError(t, svc.Delete(ctx, model.UserActor(actor.ID), company.ID))
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionDelete, model.AuditTargetCompany))
 		_, err := svc.Get(ctx, company.ID)
 		assert.ErrorIs(t, err, service.ErrNotFound)
 	})
 
 	t.Run("delete missing -> not found, no audit", func(t *testing.T) {
-		assert.ErrorIs(t, svc.Delete(ctx, actor.ID, company.ID), service.ErrNotFound)
+		assert.ErrorIs(t, svc.Delete(ctx, model.UserActor(actor.ID), company.ID), service.ErrNotFound)
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionDelete, model.AuditTargetCompany))
 	})
 }
@@ -246,7 +246,7 @@ func TestCompanyServiceMembers(t *testing.T) {
 	user := testutil.SeedUser(t, db, "u@acme.com", "U", false)
 
 	t.Run("add member happy path with audit", func(t *testing.T) {
-		m, added, err := svc.AddMember(ctx, actor.ID, company.ID, &model.AddCompanyMemberRequest{
+		m, added, err := svc.AddMember(ctx, model.UserActor(actor.ID), company.ID, &model.AddCompanyMemberRequest{
 			Email: "u@acme.com", Role: model.CompanyRoleMember,
 		})
 		require.NoError(t, err)
@@ -258,7 +258,7 @@ func TestCompanyServiceMembers(t *testing.T) {
 	})
 
 	t.Run("re-add existing member reports not added", func(t *testing.T) {
-		_, added, err := svc.AddMember(ctx, actor.ID, company.ID, &model.AddCompanyMemberRequest{
+		_, added, err := svc.AddMember(ctx, model.UserActor(actor.ID), company.ID, &model.AddCompanyMemberRequest{
 			Email: "u@acme.com", Role: model.CompanyRoleMember,
 		})
 		require.NoError(t, err)
@@ -269,14 +269,14 @@ func TestCompanyServiceMembers(t *testing.T) {
 	})
 
 	t.Run("add member invalid request -> every field reported", func(t *testing.T) {
-		_, _, err := svc.AddMember(ctx, actor.ID, company.ID, &model.AddCompanyMemberRequest{
+		_, _, err := svc.AddMember(ctx, model.UserActor(actor.ID), company.ID, &model.AddCompanyMemberRequest{
 			Email: " ", Role: model.CompanyRole("bogus"),
 		})
 		assert.Equal(t, []string{"email", "role"}, validationFields(t, err))
 	})
 
 	t.Run("add unknown email -> not found", func(t *testing.T) {
-		_, _, err := svc.AddMember(ctx, actor.ID, company.ID, &model.AddCompanyMemberRequest{
+		_, _, err := svc.AddMember(ctx, model.UserActor(actor.ID), company.ID, &model.AddCompanyMemberRequest{
 			Email: "nobody@acme.com", Role: model.CompanyRoleMember,
 		})
 		assert.ErrorIs(t, err, service.ErrNotFound)
@@ -285,7 +285,7 @@ func TestCompanyServiceMembers(t *testing.T) {
 	t.Run("add user already in another company -> not found", func(t *testing.T) {
 		u2 := testutil.SeedUser(t, db, "u2@beta.com", "U2", false)
 		testutil.SetCompanyMember(t, db, other.ID, u2.ID, model.CompanyRoleMember)
-		_, _, err := svc.AddMember(ctx, actor.ID, company.ID, &model.AddCompanyMemberRequest{
+		_, _, err := svc.AddMember(ctx, model.UserActor(actor.ID), company.ID, &model.AddCompanyMemberRequest{
 			Email: "u2@beta.com", Role: model.CompanyRoleMember,
 		})
 		assert.ErrorIs(t, err, service.ErrNotFound)
@@ -299,49 +299,49 @@ func TestCompanyServiceMembers(t *testing.T) {
 	})
 
 	t.Run("update member role happy path", func(t *testing.T) {
-		err := svc.UpdateMember(ctx, actor.ID, company.ID, user.ID, model.CompanyRoleAdmin)
+		err := svc.UpdateMember(ctx, model.UserActor(actor.ID), company.ID, user.ID, model.CompanyRoleAdmin)
 		require.NoError(t, err)
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionUpdate, model.AuditTargetCompanyMember))
 		assertLastAudit(t, db, model.AuditTargetCompanyMember, user.ID, `{"role":"member"}`, `{"role":"admin"}`)
-		require.NoError(t, svc.UpdateMember(ctx, actor.ID, company.ID, user.ID, model.CompanyRoleAdmin))
+		require.NoError(t, svc.UpdateMember(ctx, model.UserActor(actor.ID), company.ID, user.ID, model.CompanyRoleAdmin))
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionUpdate, model.AuditTargetCompanyMember),
 			"same role again: not audited")
 	})
 
 	t.Run("update member invalid role -> validation error", func(t *testing.T) {
-		err := svc.UpdateMember(ctx, actor.ID, company.ID, user.ID, model.CompanyRole("bogus"))
+		err := svc.UpdateMember(ctx, model.UserActor(actor.ID), company.ID, user.ID, model.CompanyRole("bogus"))
 		assert.Equal(t, []string{"role"}, validationFields(t, err))
 	})
 
 	t.Run("update role of a non-member -> not found", func(t *testing.T) {
 		stranger := testutil.SeedUser(t, db, "stranger-upd@acme.com", "S", false)
-		err := svc.UpdateMember(ctx, actor.ID, company.ID, stranger.ID, model.CompanyRoleAdmin)
+		err := svc.UpdateMember(ctx, model.UserActor(actor.ID), company.ID, stranger.ID, model.CompanyRoleAdmin)
 		assert.ErrorIs(t, err, service.ErrNotFound)
 	})
 
 	// user is now the company's only admin.
 	t.Run("demote the last admin -> conflict", func(t *testing.T) {
-		err := svc.UpdateMember(ctx, actor.ID, company.ID, user.ID, model.CompanyRoleMember)
+		err := svc.UpdateMember(ctx, model.UserActor(actor.ID), company.ID, user.ID, model.CompanyRoleMember)
 		assert.ErrorIs(t, err, service.ErrConflict)
-		_, _, err = svc.AddMember(ctx, actor.ID, company.ID, &model.AddCompanyMemberRequest{
+		_, _, err = svc.AddMember(ctx, model.UserActor(actor.ID), company.ID, &model.AddCompanyMemberRequest{
 			Email: "u@acme.com", Role: model.CompanyRoleMember,
 		})
 		assert.ErrorIs(t, err, service.ErrConflict, "re-add as member is a demotion too")
 	})
 
 	t.Run("remove the last admin -> conflict", func(t *testing.T) {
-		err := svc.RemoveMember(ctx, actor.ID, company.ID, user.ID)
+		err := svc.RemoveMember(ctx, model.UserActor(actor.ID), company.ID, user.ID)
 		assert.ErrorIs(t, err, service.ErrConflict)
 	})
 
 	t.Run("remove member happy path", func(t *testing.T) {
 		admin2 := testutil.SeedUser(t, db, "admin2@acme.com", "A2", false)
 		testutil.SetCompanyMember(t, db, company.ID, admin2.ID, model.CompanyRoleAdmin)
-		err := svc.RemoveMember(ctx, actor.ID, company.ID, user.ID)
+		err := svc.RemoveMember(ctx, model.UserActor(actor.ID), company.ID, user.ID)
 		require.NoError(t, err)
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionDelete, model.AuditTargetCompanyMember))
 		assertLastAudit(t, db, model.AuditTargetCompanyMember, user.ID, `{"role":"admin"}`, "")
-		assert.ErrorIs(t, svc.RemoveMember(ctx, actor.ID, company.ID, user.ID), service.ErrNotFound)
+		assert.ErrorIs(t, svc.RemoveMember(ctx, model.UserActor(actor.ID), company.ID, user.ID), service.ErrNotFound)
 	})
 
 	// The guard relies on READ COMMITTED: a repeatable read default (set on
@@ -366,9 +366,9 @@ func TestCompanyServiceMembers(t *testing.T) {
 			// check, where a check-then-act guard lets both through.
 			release := holdLock(t, db, `SELECT 1 FROM users WHERE id IN ($1, $2) FOR NO KEY UPDATE`, a.ID, b.ID)
 			demote := start(t, db, func() error {
-				return svc.UpdateMember(ctx, actor.ID, co.ID, a.ID, model.CompanyRoleMember)
+				return svc.UpdateMember(ctx, model.UserActor(actor.ID), co.ID, a.ID, model.CompanyRoleMember)
 			})
-			remove := start(t, db, func() error { return svc.RemoveMember(ctx, actor.ID, co.ID, b.ID) })
+			remove := start(t, db, func() error { return svc.RemoveMember(ctx, model.UserActor(actor.ID), co.ID, b.ID) })
 			release()
 			require.NoError(t, demote())
 			require.ErrorIs(t, remove(), service.ErrConflict)
@@ -396,10 +396,10 @@ func TestCompanyServiceMembers(t *testing.T) {
 		release := holdLock(t, db, `SELECT 1 FROM teams t JOIN team_members m ON m.team_id = t.id
 			WHERE t.id = $1 AND m.user_id = $2 FOR NO KEY UPDATE`, team.ID, a.ID)
 		add := start(t, db, func() error {
-			_, _, err := teams.AddMember(ctx, actor.ID, team.ID, &model.AddMemberRequest{Email: b.Email, Role: model.RoleEditor})
+			_, _, err := teams.AddMember(ctx, model.UserActor(actor.ID), team.ID, &model.AddMemberRequest{Email: b.Email, Role: model.RoleEditor})
 			return err
 		})
-		remove := start(t, db, func() error { return svc.RemoveMember(ctx, actor.ID, co.ID, a.ID) })
+		remove := start(t, db, func() error { return svc.RemoveMember(ctx, model.UserActor(actor.ID), co.ID, a.ID) })
 		require.Equal(t, 2, lockWaiters(db), "both writes wait on the held lock")
 		release()
 		assert.NoError(t, add())
@@ -415,12 +415,12 @@ func TestCompanyServiceMembers(t *testing.T) {
 		// delete then waiting on the add.
 		release := holdLock(t, db, `SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE`, joiner.ID)
 		add := start(t, db, func() error {
-			_, _, err := svc.AddMember(ctx, actor.ID, co.ID, &model.AddCompanyMemberRequest{
+			_, _, err := svc.AddMember(ctx, model.UserActor(actor.ID), co.ID, &model.AddCompanyMemberRequest{
 				Email: joiner.Email, Role: model.CompanyRoleMember,
 			})
 			return err
 		})
-		del := start(t, db, func() error { return svc.Delete(ctx, actor.ID, co.ID) })
+		del := start(t, db, func() error { return svc.Delete(ctx, model.UserActor(actor.ID), co.ID) })
 		require.Equal(t, 2, lockWaiters(db), "both writes wait on a lock")
 		release()
 		assert.NoError(t, add())
@@ -466,9 +466,9 @@ func TestCompanyServiceMonoCompany(t *testing.T) {
 		repository.NewCompanyRepo(db), repository.NewUserRepo(db), repository.NewAuditRepo(db), true)
 	actor := testutil.SeedUser(t, db, "actor@acme.com", "Actor", true)
 
-	_, err := svc.Create(t.Context(), actor.ID, companyReq("Acme", actor.Email))
+	_, err := svc.Create(t.Context(), model.UserActor(actor.ID), companyReq("Acme", actor.Email))
 	require.NoError(t, err)
-	_, err = svc.Create(t.Context(), actor.ID, companyReq("Beta", testutil.SeedUser(t, db, "b@acme.com", "B", false).Email))
+	_, err = svc.Create(t.Context(), model.UserActor(actor.ID), companyReq("Beta", testutil.SeedUser(t, db, "b@acme.com", "B", false).Email))
 	assert.ErrorIs(t, err, service.ErrMonoCompanyExists)
 	assert.ErrorIs(t, err, service.ErrConflict)
 
@@ -478,7 +478,7 @@ func TestCompanyServiceMonoCompany(t *testing.T) {
 	co, err := repository.NewCompanyRepo(db).First(t.Context())
 	require.NoError(t, err)
 	testutil.SetCompanyMember(t, db, co.ID, user.ID, model.CompanyRoleMember)
-	err = svc.RemoveMember(t.Context(), actor.ID, co.ID, user.ID)
+	err = svc.RemoveMember(t.Context(), model.UserActor(actor.ID), co.ID, user.ID)
 	assert.ErrorIs(t, err, service.ErrMonoRemoveMember)
 	assert.ErrorIs(t, err, service.ErrConflict)
 	role, err := svc.Role(t.Context(), co.ID, user.ID)
@@ -505,11 +505,11 @@ func TestMonoCompanyConcurrentCreates(t *testing.T) {
 		second func(ctx context.Context, s services, admin *model.User) error
 	}{
 		{"POST /companies twice", func(ctx context.Context, s services, admin *model.User) error {
-			_, err := s.companies.Create(ctx, admin.ID, companyReq("Beta", admin.Email))
+			_, err := s.companies.Create(ctx, model.UserActor(admin.ID), companyReq("Beta", admin.Email))
 			return err
 		}},
 		{"POST /companies and onboarding", func(ctx context.Context, s services, admin *model.User) error {
-			_, err := s.onboarding.CreateCompanyForNewUser(ctx, admin.ID, true,
+			_, err := s.onboarding.CreateCompanyForNewUser(ctx, model.UserActor(admin.ID), true,
 				&model.CreateCompanyRequest{DisplayName: "Beta"})
 			return err
 		}},
@@ -529,7 +529,7 @@ func TestMonoCompanyConcurrentCreates(t *testing.T) {
 
 			release := holdLock(t, db, `LOCK TABLE companies IN SHARE MODE`)
 			waitFirst := start(t, db, func() error {
-				_, err := s.companies.Create(ctx, first.ID, companyReq("Acme", first.Email))
+				_, err := s.companies.Create(ctx, model.UserActor(first.ID), companyReq("Acme", first.Email))
 				return err
 			})
 			waitSecond := start(t, db, func() error { return tt.second(ctx, s, second) })

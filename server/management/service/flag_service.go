@@ -33,7 +33,7 @@ func NewFlagService(
 // transaction. The repository locks the live flagset, so a flag can't be
 // created under a flagset being deleted (ErrNotFound).
 func (s *FlagService) Create(
-	ctx context.Context, actorID, flagsetID string, req *model.CreateFlagRequest,
+	ctx context.Context, actor model.Actor, flagsetID string, req *model.CreateFlagRequest,
 ) (*model.Flag, error) {
 	payload, errs := preparePayload(req.Payload)
 	errs = append(model.ValidateFlagName(req.Name), errs...)
@@ -51,18 +51,18 @@ func (s *FlagService) Create(
 		if err != nil {
 			return err
 		}
-		if _, err := saveFlagVersion(ctx, tx, s.flags, s.versions, f, payload, req.Comment, actorID); err != nil {
+		if _, err := saveFlagVersion(ctx, tx, s.flags, s.versions, f, payload, req.Comment, actor); err != nil {
 			return err
 		}
 		if req.Disabled {
-			if err := s.flags.SetDisabled(ctx, tx, f.ID, true, &actorID); err != nil {
+			if err := s.flags.SetDisabled(ctx, tx, f.ID, true, &actor.UserID); err != nil {
 				return err
 			}
 			f.Disabled = true
 		}
 		out = f
 		return s.audit.Record(ctx, tx, repository.AuditInput{
-			ActorUserID: &actorID, TeamID: &teamID, FlagsetID: &flagsetID, FlagID: &f.ID,
+			Actor: actor, TeamID: &teamID, FlagsetID: &flagsetID, FlagID: &f.ID,
 			Action: model.AuditActionCreate, TargetType: model.AuditTargetFlag, TargetID: f.ID, After: f,
 		})
 	})
@@ -77,9 +77,9 @@ func (s *FlagService) Create(
 // save, a rollback (VersionService) and a create stay consistent.
 func saveFlagVersion(
 	ctx context.Context, tx pgx.Tx, flags *repository.FlagRepo, versions *repository.FlagVersionRepo,
-	f *model.Flag, payload json.RawMessage, comment, actorID string,
+	f *model.Flag, payload json.RawMessage, comment string, actor model.Actor,
 ) (*model.FlagVersion, error) {
-	v, err := versions.Insert(ctx, tx, f.ID, payload, comment, &actorID)
+	v, err := versions.Insert(ctx, tx, f.ID, payload, comment, &actor.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +152,7 @@ func (s *FlagService) ListTeamTags(ctx context.Context, teamID string) ([]string
 // audit entry's before is the version it actually replaced, and a save racing
 // a delete fails with ErrNotFound instead of writing to a deleted flag.
 func (s *FlagService) Update(
-	ctx context.Context, actorID, id string, req *model.UpdateFlagRequest,
+	ctx context.Context, actor model.Actor, id string, req *model.UpdateFlagRequest,
 ) (*model.Flag, error) {
 	payload, errs := preparePayload(req.Payload)
 	if err := errs.Err(); err != nil {
@@ -187,12 +187,12 @@ func (s *FlagService) Update(
 			return nil
 		}
 		after := *before
-		if _, err := saveFlagVersion(ctx, tx, s.flags, s.versions, &after, payload, req.Comment, actorID); err != nil {
+		if _, err := saveFlagVersion(ctx, tx, s.flags, s.versions, &after, payload, req.Comment, actor); err != nil {
 			return err
 		}
 		out = &after
 		return s.audit.Record(ctx, tx, repository.AuditInput{
-			ActorUserID: &actorID, TeamID: &teamID, FlagsetID: &before.FlagsetID, FlagID: &id,
+			Actor: actor, TeamID: &teamID, FlagsetID: &before.FlagsetID, FlagID: &id,
 			Action: model.AuditActionUpdate, TargetType: model.AuditTargetFlag, TargetID: id,
 			Before: before, After: &after,
 		})
@@ -211,12 +211,12 @@ type flagState struct {
 // SetDisabled turns the flag on or off. Like Update, it reads and locks the
 // flag inside the transaction, so the audit entry's before is the state it
 // actually changed.
-func (s *FlagService) SetDisabled(ctx context.Context, actorID, id string, disabled bool) error {
-	return s.lockedWrite(ctx, actorID, id, func(tx pgx.Tx, before *model.Flag) (*repository.AuditInput, error) {
+func (s *FlagService) SetDisabled(ctx context.Context, actor model.Actor, id string, disabled bool) error {
+	return s.lockedWrite(ctx, actor, id, func(tx pgx.Tx, before *model.Flag) (*repository.AuditInput, error) {
 		if before.Disabled == disabled {
 			return nil, nil
 		}
-		if err := s.flags.SetDisabled(ctx, tx, id, disabled, &actorID); err != nil {
+		if err := s.flags.SetDisabled(ctx, tx, id, disabled, &actor.UserID); err != nil {
 			return nil, err
 		}
 		return &repository.AuditInput{
@@ -226,8 +226,8 @@ func (s *FlagService) SetDisabled(ctx context.Context, actorID, id string, disab
 }
 
 // Delete soft-deletes the flag and records the state it deleted.
-func (s *FlagService) Delete(ctx context.Context, actorID, id string) error {
-	return s.lockedWrite(ctx, actorID, id, func(tx pgx.Tx, before *model.Flag) (*repository.AuditInput, error) {
+func (s *FlagService) Delete(ctx context.Context, actor model.Actor, id string) error {
+	return s.lockedWrite(ctx, actor, id, func(tx pgx.Tx, before *model.Flag) (*repository.AuditInput, error) {
 		if err := s.flags.SoftDelete(ctx, tx, id); err != nil {
 			return nil, err
 		}
@@ -240,7 +240,8 @@ func (s *FlagService) Delete(ctx context.Context, actorID, id string) error {
 // transaction (actor, team, flagset, flag and target are filled in). A nil
 // entry means write changed nothing, so nothing is audited.
 func (s *FlagService) lockedWrite(
-	ctx context.Context, actorID, id string, write func(tx pgx.Tx, before *model.Flag) (*repository.AuditInput, error),
+	ctx context.Context, actor model.Actor, id string,
+	write func(tx pgx.Tx, before *model.Flag) (*repository.AuditInput, error),
 ) error {
 	// The team is read before the transaction, so it never waits for a
 	// second pool connection while holding one.
@@ -261,7 +262,7 @@ func (s *FlagService) lockedWrite(
 		if err != nil || in == nil {
 			return err
 		}
-		in.ActorUserID, in.TeamID, in.FlagsetID, in.FlagID = &actorID, &teamID, &before.FlagsetID, &id
+		in.Actor, in.TeamID, in.FlagsetID, in.FlagID = actor, &teamID, &before.FlagsetID, &id
 		in.TargetType, in.TargetID = model.AuditTargetFlag, id
 		return s.audit.Record(ctx, tx, *in)
 	})

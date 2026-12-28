@@ -31,7 +31,7 @@ var ErrMonoCompanyExists = newPublicError(ErrConflict, "a company already exists
 // user without a company. In mono company mode every other user without a
 // company joins it as a member.
 func (s *CompanyService) Create(
-	ctx context.Context, actorID string, req *model.CreateCompanyWithAdminRequest,
+	ctx context.Context, actor model.Actor, req *model.CreateCompanyWithAdminRequest,
 ) (*model.Company, error) {
 	errs := validateName(&req.DisplayName, "displayName")
 	errs = append(errs, validateRelayProxyURL(&req.RelayProxyURL)...)
@@ -56,11 +56,11 @@ func (s *CompanyService) Create(
 		return nil, writeError(err)
 	}
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, CompanyID: &c.ID,
+		Actor: actor, CompanyID: &c.ID,
 		Action: model.AuditActionCreate, TargetType: model.AuditTargetCompany, TargetID: c.ID, After: c,
 	})
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, CompanyID: &c.ID,
+		Actor: actor, CompanyID: &c.ID,
 		Action: model.AuditActionCreate, TargetType: model.AuditTargetCompanyMember, TargetID: admin.ID, After: m,
 	})
 	return c, nil
@@ -94,7 +94,7 @@ func (s *CompanyService) List(ctx context.Context, userID string, superAdmin boo
 
 // Update edits a company.
 func (s *CompanyService) Update(
-	ctx context.Context, actorID string, id string, req *model.UpdateCompanyRequest,
+	ctx context.Context, actor model.Actor, id string, req *model.UpdateCompanyRequest,
 ) (*model.Company, error) {
 	before, err := s.companies.GetByID(ctx, id)
 	if err != nil {
@@ -119,14 +119,14 @@ func (s *CompanyService) Update(
 		return nil, writeError(err)
 	}
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, CompanyID: &c.ID,
+		Actor: actor, CompanyID: &c.ID,
 		Action: model.AuditActionUpdate, TargetType: model.AuditTargetCompany, TargetID: c.ID,
 		Before: before, After: c,
 	})
 	return c, nil
 }
 
-func (s *CompanyService) Delete(ctx context.Context, actorID, id string) error {
+func (s *CompanyService) Delete(ctx context.Context, actor model.Actor, id string) error {
 	before, err := s.companies.GetByID(ctx, id)
 	if err != nil {
 		return err
@@ -137,7 +137,7 @@ func (s *CompanyService) Delete(ctx context.Context, actorID, id string) error {
 	// Recorded after the delete so a failed delete leaves no entry; audit_log
 	// has no foreign keys, so the entry outlives the company.
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, CompanyID: &id,
+		Actor: actor, CompanyID: &id,
 		Action: model.AuditActionDelete, TargetType: model.AuditTargetCompany, TargetID: id, Before: before,
 	})
 	return nil
@@ -151,7 +151,7 @@ func (s *CompanyService) ListMembers(ctx context.Context, companyID string) ([]m
 // already a member. The bool reports whether the user was newly added, as
 // returned by the write itself.
 func (s *CompanyService) AddMember(
-	ctx context.Context, actorID, companyID string, req *model.AddCompanyMemberRequest,
+	ctx context.Context, actor model.Actor, companyID string, req *model.AddCompanyMemberRequest,
 ) (*model.CompanyMember, bool, error) {
 	var errs model.ValidationErrors
 	req.Email = strings.TrimSpace(req.Email)
@@ -187,7 +187,7 @@ func (s *CompanyService) AddMember(
 	// An add records the member; a role change records the roles on both
 	// sides, the same shape as UpdateMember.
 	in := repository.AuditInput{
-		ActorUserID: &actorID, CompanyID: &companyID,
+		Actor: actor, CompanyID: &companyID,
 		Action: model.AuditActionCreate, TargetType: model.AuditTargetCompanyMember, TargetID: u.ID, After: m,
 	}
 	added := prev == ""
@@ -202,7 +202,7 @@ func (s *CompanyService) AddMember(
 }
 
 func (s *CompanyService) UpdateMember(
-	ctx context.Context, actorID, companyID, userID string, role model.CompanyRole,
+	ctx context.Context, actor model.Actor, companyID, userID string, role model.CompanyRole,
 ) error {
 	if !role.IsValid() {
 		return model.ValidationErrors{errInvalidRole}
@@ -215,7 +215,7 @@ func (s *CompanyService) UpdateMember(
 		return nil
 	}
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, CompanyID: &companyID,
+		Actor: actor, CompanyID: &companyID,
 		Action: model.AuditActionUpdate, TargetType: model.AuditTargetCompanyMember, TargetID: userID,
 		Before: memberRole{string(prev)}, After: memberRole{string(role)},
 	})
@@ -227,7 +227,7 @@ func (s *CompanyService) UpdateMember(
 var ErrMonoRemoveMember = newPublicError(ErrConflict,
 	"members can't be removed in mono company mode: revoke their access at the identity provider")
 
-func (s *CompanyService) RemoveMember(ctx context.Context, actorID, companyID, userID string) error {
+func (s *CompanyService) RemoveMember(ctx context.Context, actor model.Actor, companyID, userID string) error {
 	if s.mono {
 		return ErrMonoRemoveMember
 	}
@@ -236,7 +236,7 @@ func (s *CompanyService) RemoveMember(ctx context.Context, actorID, companyID, u
 		return writeError(err)
 	}
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, CompanyID: &companyID,
+		Actor: actor, CompanyID: &companyID,
 		Action: model.AuditActionDelete, TargetType: model.AuditTargetCompanyMember, TargetID: userID,
 		Before: memberRole{string(prev)},
 	})

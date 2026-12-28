@@ -52,7 +52,7 @@ func TestVersionHandler(t *testing.T) {
 
 	t.Run("Rollback success", func(t *testing.T) {
 		// v2 serves "off", so rolling back to v1 creates a new current version.
-		_, err := s.flagSvc.Update(t.Context(), actor.ID, flag.ID, &model.UpdateFlagRequest{
+		_, err := s.flagSvc.Update(t.Context(), model.UserActor(actor.ID), flag.ID, &model.UpdateFlagRequest{
 			Payload: json.RawMessage(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"off"}}`),
 		})
 		require.NoError(t, err)

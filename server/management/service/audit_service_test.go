@@ -25,18 +25,18 @@ func TestAuditServiceList(t *testing.T) {
 	loner := testutil.SeedUser(t, db, "loner@x.com", "Loner", false)
 	testutil.SeedUser(t, db, "admin@beta.com", "Beta Admin", false)
 	// Each company create also records its first admin joining.
-	acme, err := companies.Create(ctx, super.ID, companyReq("Acme", admin.Email))
+	acme, err := companies.Create(ctx, model.UserActor(super.ID), companyReq("Acme", admin.Email))
 	require.NoError(t, err)
-	beta, err := companies.Create(ctx, other.ID, companyReq("Beta", "admin@beta.com"))
+	beta, err := companies.Create(ctx, model.UserActor(other.ID), companyReq("Beta", "admin@beta.com"))
 	require.NoError(t, err)
 	testutil.SetCompanyMember(t, db, acme.ID, member.ID, model.CompanyRoleMember)
 	// Acme entries: company create + its admin, team create + its admin, and a
 	// second team the member isn't on.
-	mine, err := teams.Create(ctx, admin.ID, acme.ID, &model.CreateTeamRequest{Name: "Mine", AdminEmail: member.Email})
+	mine, err := teams.Create(ctx, model.UserActor(admin.ID), acme.ID, &model.CreateTeamRequest{Name: "Mine", AdminEmail: member.Email})
 	require.NoError(t, err)
-	theirs, err := teams.Create(ctx, admin.ID, acme.ID, &model.CreateTeamRequest{Name: "Theirs", AdminEmail: admin.Email})
+	theirs, err := teams.Create(ctx, model.UserActor(admin.ID), acme.ID, &model.CreateTeamRequest{Name: "Theirs", AdminEmail: admin.Email})
 	require.NoError(t, err)
-	_, err = teams.Update(ctx, admin.ID, theirs.ID, &model.UpdateTeamRequest{Description: new("d")})
+	_, err = teams.Update(ctx, model.UserActor(admin.ID), theirs.ID, &model.UpdateTeamRequest{Description: new("d")})
 	require.NoError(t, err)
 
 	create, update := model.AuditActionCreate, model.AuditActionUpdate

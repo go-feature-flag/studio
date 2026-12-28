@@ -21,7 +21,7 @@ func (s *CompanyService) RelayProxySecret(ctx context.Context, companyID string)
 // can move to the new one. An active previous secret must expire or be
 // explicitly revoked before another rotation.
 func (s *CompanyService) RotateRelayProxySecret(
-	ctx context.Context, actorID, companyID string, req *model.RotateRelayProxySecretRequest,
+	ctx context.Context, actor model.Actor, companyID string, req *model.RotateRelayProxySecretRequest,
 ) (*model.RelayProxySecret, error) {
 	if req.KeepPreviousSeconds < 0 || req.KeepPreviousSeconds > model.MaxRelayProxyPreviousSecretSeconds {
 		msg := fmt.Sprintf("keepPreviousSeconds must be between 0 and %d", model.MaxRelayProxyPreviousSecretSeconds)
@@ -38,7 +38,7 @@ func (s *CompanyService) RotateRelayProxySecret(
 	}
 	// The secrets themselves are never logged, only when they changed.
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, CompanyID: &companyID,
+		Actor: actor, CompanyID: &companyID,
 		Action: model.AuditActionUpdate, TargetType: model.AuditTargetCompany, TargetID: companyID,
 		After: map[string]any{
 			"relayProxySecretCreatedAt":         rs.CreatedAt,
@@ -50,12 +50,14 @@ func (s *CompanyService) RotateRelayProxySecret(
 
 // RevokePreviousRelayProxySecret stops accepting the secret the last rotation
 // replaced, before its expiry. Revoking when there is none is a no-op.
-func (s *CompanyService) RevokePreviousRelayProxySecret(ctx context.Context, actorID, companyID string) error {
+func (s *CompanyService) RevokePreviousRelayProxySecret(
+	ctx context.Context, actor model.Actor, companyID string,
+) error {
 	if err := s.companies.RevokePreviousRelayProxySecret(ctx, companyID); err != nil {
 		return writeError(err)
 	}
 	_ = s.audit.Record(ctx, nil, repository.AuditInput{
-		ActorUserID: &actorID, CompanyID: &companyID,
+		Actor: actor, CompanyID: &companyID,
 		Action: model.AuditActionUpdate, TargetType: model.AuditTargetCompany, TargetID: companyID,
 		After: map[string]any{"relayProxyPreviousSecretExpiresAt": nil},
 	})

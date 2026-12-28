@@ -79,7 +79,7 @@ func TestFlagHandlerListByTeam(t *testing.T) {
 	}
 	b, _, err := s.flagSvc.List(t.Context(), fs.ID, model.FlagFilters{Name: ptr("b")})
 	require.NoError(t, err)
-	require.NoError(t, s.flagSvc.SetDisabled(t.Context(), actor.ID, b[0].ID, true))
+	require.NoError(t, s.flagSvc.SetDisabled(t.Context(), model.UserActor(actor.ID), b[0].ID, true))
 
 	tests := []struct {
 		name       string
@@ -169,7 +169,7 @@ func TestFlagHandlerSingle(t *testing.T) {
 	})
 
 	t.Run("Disable without disabled field -> 400, state unchanged", func(t *testing.T) {
-		require.NoError(t, s.flagSvc.SetDisabled(t.Context(), actor.ID, flag.ID, true))
+		require.NoError(t, s.flagSvc.SetDisabled(t.Context(), model.UserActor(actor.ID), flag.ID, true))
 		for _, body := range []string{`{}`, ""} {
 			c, rec := reqCtx(http.MethodPost, body)
 			params(c, "id", flag.ID)

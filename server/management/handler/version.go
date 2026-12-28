@@ -92,7 +92,7 @@ func (h *VersionHandler) Rollback(c *echo.Context) error {
 		return bindError(c, err)
 	}
 	claims := middleware.MustClaims(c)
-	v, isNew, err := h.svc.Rollback(c.Request().Context(), claims.UserID, c.Param("id"), num, req.Comment)
+	v, isNew, err := h.svc.Rollback(c.Request().Context(), claims.Actor(), c.Param("id"), num, req.Comment)
 	if err != nil {
 		return writeServiceError(c, err, "failed to rollback")
 	}

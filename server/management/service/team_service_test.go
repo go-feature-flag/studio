@@ -32,7 +32,7 @@ func TestTeamServiceCreate(t *testing.T) {
 	testutil.SetCompanyMember(t, db, company.ID, admin.ID, model.CompanyRoleMember)
 
 	t.Run("happy path creates team, admin membership, two audit rows", func(t *testing.T) {
-		team, err := svc.Create(ctx, actor.ID, company.ID, &model.CreateTeamRequest{
+		team, err := svc.Create(ctx, model.UserActor(actor.ID), company.ID, &model.CreateTeamRequest{
 			Name: "Platform", AdminEmail: "admin@acme.com",
 		})
 		require.NoError(t, err)
@@ -47,7 +47,7 @@ func TestTeamServiceCreate(t *testing.T) {
 	})
 
 	t.Run("duplicate name -> conflict, no team left behind", func(t *testing.T) {
-		_, err := svc.Create(ctx, actor.ID, company.ID, &model.CreateTeamRequest{
+		_, err := svc.Create(ctx, model.UserActor(actor.ID), company.ID, &model.CreateTeamRequest{
 			Name: "Platform", AdminEmail: "admin@acme.com",
 		})
 		assert.ErrorIs(t, err, service.ErrConflict)
@@ -70,13 +70,13 @@ func TestTeamServiceCreate(t *testing.T) {
 	}
 	for _, tt := range validation {
 		t.Run(tt.name+" -> validation error", func(t *testing.T) {
-			_, err := svc.Create(ctx, actor.ID, tt.companyID, &tt.req)
+			_, err := svc.Create(ctx, model.UserActor(actor.ID), tt.companyID, &tt.req)
 			assert.Equal(t, tt.wantFields, validationFields(t, err))
 		})
 	}
 
 	t.Run("admin user not found -> not found", func(t *testing.T) {
-		_, err := svc.Create(ctx, actor.ID, company.ID, &model.CreateTeamRequest{
+		_, err := svc.Create(ctx, model.UserActor(actor.ID), company.ID, &model.CreateTeamRequest{
 			Name: "X", AdminEmail: "nobody@acme.com",
 		})
 		assert.ErrorIs(t, err, service.ErrNotFound)
@@ -85,7 +85,7 @@ func TestTeamServiceCreate(t *testing.T) {
 	t.Run("admin not in company -> not found", func(t *testing.T) {
 		outsider := testutil.SeedUser(t, db, "outsider@x.com", "Out", false)
 		_ = outsider
-		_, err := svc.Create(ctx, actor.ID, company.ID, &model.CreateTeamRequest{
+		_, err := svc.Create(ctx, model.UserActor(actor.ID), company.ID, &model.CreateTeamRequest{
 			Name: "X", AdminEmail: "outsider@x.com",
 		})
 		assert.ErrorIs(t, err, service.ErrNotFound)
@@ -101,7 +101,7 @@ func TestTeamServiceUpdateDelete(t *testing.T) {
 	actor := testutil.SeedUser(t, db, "actor@acme.com", "Actor", true)
 
 	t.Run("update happy path with audit", func(t *testing.T) {
-		updated, err := svc.Update(ctx, actor.ID, team.ID, &model.UpdateTeamRequest{Name: new("Core")})
+		updated, err := svc.Update(ctx, model.UserActor(actor.ID), team.ID, &model.UpdateTeamRequest{Name: new("Core")})
 		require.NoError(t, err)
 		assert.Equal(t, "Core", updated.Name)
 		got, err := svc.Get(ctx, team.ID)
@@ -111,29 +111,29 @@ func TestTeamServiceUpdateDelete(t *testing.T) {
 	})
 
 	t.Run("update missing -> not found", func(t *testing.T) {
-		_, err := svc.Update(ctx, actor.ID, "00000000-0000-0000-0000-000000000000",
+		_, err := svc.Update(ctx, model.UserActor(actor.ID), "00000000-0000-0000-0000-000000000000",
 			&model.UpdateTeamRequest{Name: new("X")})
 		assert.ErrorIs(t, err, service.ErrNotFound)
 	})
 
 	t.Run("update blank name -> validation error, name is trimmed", func(t *testing.T) {
-		_, err := svc.Update(ctx, actor.ID, team.ID, &model.UpdateTeamRequest{Name: new("  ")})
+		_, err := svc.Update(ctx, model.UserActor(actor.ID), team.ID, &model.UpdateTeamRequest{Name: new("  ")})
 		assert.Equal(t, []string{"name"}, validationFields(t, err))
 
-		updated, err := svc.Update(ctx, actor.ID, team.ID, &model.UpdateTeamRequest{Name: new(" Core ")})
+		updated, err := svc.Update(ctx, model.UserActor(actor.ID), team.ID, &model.UpdateTeamRequest{Name: new(" Core ")})
 		require.NoError(t, err)
 		assert.Equal(t, "Core", updated.Name)
 	})
 
 	t.Run("delete happy path records audit and removes the team", func(t *testing.T) {
-		require.NoError(t, svc.Delete(ctx, actor.ID, team.ID))
+		require.NoError(t, svc.Delete(ctx, model.UserActor(actor.ID), team.ID))
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionDelete, model.AuditTargetTeam))
 		_, err := svc.Get(ctx, team.ID)
 		assert.ErrorIs(t, err, service.ErrNotFound)
 	})
 
 	t.Run("delete missing -> not found, no audit", func(t *testing.T) {
-		assert.ErrorIs(t, svc.Delete(ctx, actor.ID, team.ID), service.ErrNotFound)
+		assert.ErrorIs(t, svc.Delete(ctx, model.UserActor(actor.ID), team.ID), service.ErrNotFound)
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionDelete, model.AuditTargetTeam))
 	})
 }
@@ -164,7 +164,7 @@ func TestTeamServiceMembers(t *testing.T) {
 	t.Run("add member is audited as an add", func(t *testing.T) {
 		team, user := seed(t)
 		before := audited(t)
-		m, added, err := svc.AddMember(ctx, actor.ID, team.ID, &model.AddMemberRequest{
+		m, added, err := svc.AddMember(ctx, model.UserActor(actor.ID), team.ID, &model.AddMemberRequest{
 			Email: user.Email, Role: model.RoleEditor,
 		})
 		require.NoError(t, err)
@@ -183,7 +183,7 @@ func TestTeamServiceMembers(t *testing.T) {
 		team, user := seed(t)
 		testutil.AddTeamMember(t, db, team.ID, user.ID, model.RoleViewer)
 		before := audited(t)
-		_, added, err := svc.AddMember(ctx, actor.ID, team.ID, &model.AddMemberRequest{
+		_, added, err := svc.AddMember(ctx, model.UserActor(actor.ID), team.ID, &model.AddMemberRequest{
 			Email: user.Email, Role: model.RoleEditor,
 		})
 		require.NoError(t, err)
@@ -199,7 +199,7 @@ func TestTeamServiceMembers(t *testing.T) {
 		var wg sync.WaitGroup
 		for range n {
 			wg.Go(func() {
-				_, added, err := svc.AddMember(ctx, actor.ID, team.ID, &model.AddMemberRequest{
+				_, added, err := svc.AddMember(ctx, model.UserActor(actor.ID), team.ID, &model.AddMemberRequest{
 					Email: user.Email, Role: model.RoleEditor,
 				})
 				assert.NoError(t, err)
@@ -228,8 +228,10 @@ func TestTeamServiceMembers(t *testing.T) {
 		release := holdLock(t, db,
 			`SELECT 1 FROM team_members WHERE team_id = $1 AND user_id IN ($2, $3) FOR NO KEY UPDATE`,
 			team.ID, user.ID, other.ID)
-		demote := start(t, db, func() error { return svc.UpdateMember(ctx, actor.ID, team.ID, user.ID, model.RoleEditor) })
-		remove := start(t, db, func() error { return svc.RemoveMember(ctx, actor.ID, team.ID, other.ID) })
+		demote := start(t, db, func() error {
+			return svc.UpdateMember(ctx, model.UserActor(actor.ID), team.ID, user.ID, model.RoleEditor)
+		})
+		remove := start(t, db, func() error { return svc.RemoveMember(ctx, model.UserActor(actor.ID), team.ID, other.ID) })
 		release()
 		require.NoError(t, demote())
 		require.ErrorIs(t, remove(), service.ErrConflict)
@@ -264,7 +266,7 @@ func TestTeamServiceMembers(t *testing.T) {
 			if tt.email != "" {
 				email = tt.email
 			}
-			_, _, err := svc.AddMember(ctx, actor.ID, teamID, &model.AddMemberRequest{Email: email, Role: tt.role})
+			_, _, err := svc.AddMember(ctx, model.UserActor(actor.ID), teamID, &model.AddMemberRequest{Email: email, Role: tt.role})
 			if want, ok := tt.wantErr.(model.ValidationErrors); ok {
 				assert.Equal(t, []string{want[0].Field}, validationFields(t, err))
 				return
@@ -277,19 +279,19 @@ func TestTeamServiceMembers(t *testing.T) {
 		team, user := seed(t)
 		testutil.AddTeamMember(t, db, team.ID, user.ID, model.RoleViewer)
 		before := audited(t)
-		require.NoError(t, svc.UpdateMember(ctx, actor.ID, team.ID, user.ID, model.RoleAdmin))
+		require.NoError(t, svc.UpdateMember(ctx, model.UserActor(actor.ID), team.ID, user.ID, model.RoleAdmin))
 		assert.Equal(t, counts{before.add, before.update + 1, before.remove}, audited(t))
 		assertLastAudit(t, db, model.AuditTargetTeamMember, user.ID, `{"role":"viewer"}`, `{"role":"admin"}`)
 		role, err := svc.Role(ctx, team.ID, user.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.RoleAdmin, role)
 
-		assert.Equal(t, []string{"role"}, validationFields(t, svc.UpdateMember(ctx, actor.ID, team.ID, user.ID, "bogus")))
+		assert.Equal(t, []string{"role"}, validationFields(t, svc.UpdateMember(ctx, model.UserActor(actor.ID), team.ID, user.ID, "bogus")))
 	})
 
 	t.Run("update role of a non-member -> not found", func(t *testing.T) {
 		team, user := seed(t)
-		assert.ErrorIs(t, svc.UpdateMember(ctx, actor.ID, team.ID, user.ID, model.RoleAdmin), service.ErrNotFound)
+		assert.ErrorIs(t, svc.UpdateMember(ctx, model.UserActor(actor.ID), team.ID, user.ID, model.RoleAdmin), service.ErrNotFound)
 	})
 
 	t.Run("the last admin can't be demoted, re-added lower or removed", func(t *testing.T) {
@@ -297,14 +299,14 @@ func TestTeamServiceMembers(t *testing.T) {
 		testutil.AddTeamMember(t, db, team.ID, user.ID, model.RoleAdmin)
 		before := audited(t)
 		for name, err := range map[string]error{
-			"update": svc.UpdateMember(ctx, actor.ID, team.ID, user.ID, model.RoleEditor),
+			"update": svc.UpdateMember(ctx, model.UserActor(actor.ID), team.ID, user.ID, model.RoleEditor),
 			"re-add": func() error {
-				_, _, err := svc.AddMember(ctx, actor.ID, team.ID, &model.AddMemberRequest{
+				_, _, err := svc.AddMember(ctx, model.UserActor(actor.ID), team.ID, &model.AddMemberRequest{
 					Email: user.Email, Role: model.RoleViewer,
 				})
 				return err
 			}(),
-			"remove": svc.RemoveMember(ctx, actor.ID, team.ID, user.ID),
+			"remove": svc.RemoveMember(ctx, model.UserActor(actor.ID), team.ID, user.ID),
 		} {
 			assert.ErrorIs(t, err, service.ErrConflict, name)
 			assert.Equal(t, "team must keep at least one admin", service.PublicMessage(err), name)
@@ -318,17 +320,17 @@ func TestTeamServiceMembers(t *testing.T) {
 		other := testutil.SeedUser(t, db, "second-"+user.Email, "S", false)
 		testutil.SetCompanyMember(t, db, company.ID, other.ID, model.CompanyRoleMember)
 		testutil.AddTeamMember(t, db, team.ID, other.ID, model.RoleAdmin)
-		require.NoError(t, svc.RemoveMember(ctx, actor.ID, team.ID, user.ID))
+		require.NoError(t, svc.RemoveMember(ctx, model.UserActor(actor.ID), team.ID, user.ID))
 	})
 
 	t.Run("remove member", func(t *testing.T) {
 		team, user := seed(t)
 		testutil.AddTeamMember(t, db, team.ID, user.ID, model.RoleViewer)
 		before := audited(t)
-		require.NoError(t, svc.RemoveMember(ctx, actor.ID, team.ID, user.ID))
+		require.NoError(t, svc.RemoveMember(ctx, model.UserActor(actor.ID), team.ID, user.ID))
 		assert.Equal(t, counts{before.add, before.update, before.remove + 1}, audited(t))
 		assertLastAudit(t, db, model.AuditTargetTeamMember, user.ID, `{"role":"viewer"}`, "")
-		assert.ErrorIs(t, svc.RemoveMember(ctx, actor.ID, team.ID, user.ID), service.ErrNotFound)
+		assert.ErrorIs(t, svc.RemoveMember(ctx, model.UserActor(actor.ID), team.ID, user.ID), service.ErrNotFound)
 	})
 }
 

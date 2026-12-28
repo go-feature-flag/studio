@@ -122,7 +122,7 @@ func TestReplaceFlagsetListErrors(t *testing.T) {
 			get := func(context.Context, string) ([]string, error) { return nil, tt.getErr }
 			update := func(context.Context, string, []string) error { return tt.updateErr }
 			noAudit := func([]string) map[string]any { return nil }
-			_, err := replaceFlagsetList(t.Context(), s, "actor", fs.ID, []string{"x"}, get, update, noAudit)
+			_, err := replaceFlagsetList(t.Context(), s, model.UserActor("actor"), fs.ID, []string{"x"}, get, update, noAudit)
 			assert.ErrorIs(t, err, tt.wantErr)
 		})
 	}
