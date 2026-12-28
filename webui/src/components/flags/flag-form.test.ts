@@ -348,6 +348,11 @@ describe("hydrateForm fills in what a hand-written payload leaves out", () => {
       want: { type: "string", variations: [{ name: "a", value: "x" }] },
     },
     {
+      name: "object variation values hydrate as indented JSON",
+      payload: { variations: { a: { x: { y: 1 } } } },
+      want: { type: "json", variations: [{ name: "a", value: '{\n  "x": {\n    "y": 1\n  }\n}' }] },
+    },
+    {
       name: "a rule without name, query or outcome",
       payload: { targeting: [{}] },
       want: { rules: [{ name: "", query: { combinator: "and", rules: [] }, outcome: { mode: "single", single: "" } }] },

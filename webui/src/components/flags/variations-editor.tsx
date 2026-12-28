@@ -5,6 +5,7 @@
 
 import type { Dispatch, SetStateAction } from "react";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -41,6 +42,8 @@ export function VariationsEditor({
   // true/false values are locked, so name and value are read-only and the
   // add/remove affordances are suppressed.
   const isBoolean = type === "boolean";
+  // JSON values are often nested, so they get a multi-line editor under the name instead of a one-line box beside it.
+  const isJson = type === "json";
 
   return (
     <div className="flex flex-col gap-2">
@@ -56,8 +59,12 @@ export function VariationsEditor({
         return (
           <div
             key={v.id}
-            className="grid grid-cols-[1fr_1fr_32px] items-start gap-2"
+            className={cn(
+              "grid items-start gap-2",
+              isJson ? "grid-cols-[1fr_32px]" : "grid-cols-[1fr_1fr_32px]",
+            )}
           >
+            <div className={isJson ? "flex flex-col gap-2" : "contents"}>
             <div className="flex flex-col gap-1">
               <Input
                 className={cn(
@@ -83,16 +90,30 @@ export function VariationsEditor({
               />
             ) : (
               <div className="flex flex-col gap-1">
-                <Input
-                  className={cn(
-                    "h-8 font-mono text-xs",
-                    valErr && "border-destructive",
-                  )}
-                  aria-label={t("flag.wizard.variationValueLabel", { index: i + 1 })}
-                  value={v.value}
-                  onChange={(e) => patch(v.id, { value: e.target.value })}
-                  placeholder={t("flag.wizard.value")}
-                />
+                {isJson ? (
+                  <Textarea
+                    className={cn(
+                      "max-h-96 min-h-16 font-mono text-xs md:text-xs",
+                      valErr && "border-destructive",
+                    )}
+                    aria-label={t("flag.wizard.variationValueLabel", { index: i + 1 })}
+                    value={v.value}
+                    onChange={(e) => patch(v.id, { value: e.target.value })}
+                    placeholder={t("flag.wizard.value")}
+                    spellCheck={false}
+                  />
+                ) : (
+                  <Input
+                    className={cn(
+                      "h-8 font-mono text-xs",
+                      valErr && "border-destructive",
+                    )}
+                    aria-label={t("flag.wizard.variationValueLabel", { index: i + 1 })}
+                    value={v.value}
+                    onChange={(e) => patch(v.id, { value: e.target.value })}
+                    placeholder={t("flag.wizard.value")}
+                  />
+                )}
                 {valErr && (
                   <span className="text-2xs text-destructive">
                     {t(valErr)}
@@ -100,6 +121,7 @@ export function VariationsEditor({
                 )}
               </div>
             )}
+            </div>
             <Button
               variant="ghost"
               size="icon"
