@@ -912,6 +912,46 @@ func TestNormalizeFlagTags(t *testing.T) {
 	}
 }
 
+func TestValidatePayloadText(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload string
+		wantErr bool
+	}{
+		{"empty payload", ``, false},
+		{"no NUL", `{"variations":{"on":true},"metadata":{"description":"a\u0001b"}}`, false},
+		{"escaped backslash before u0000", `{"metadata":{"description":"a\\u0000b"}}`, false},
+		{"NUL in a string", `{"metadata":{"description":"a\u0000b"}}`, true},
+		{"NUL in a key", `{"variations":{"o\u0000n":true}}`, true},
+		{"malformed payload left to ParseFlagPayload", `{"a":`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			errs := ValidatePayloadText(json.RawMessage(tt.payload))
+			if !tt.wantErr {
+				assert.Empty(t, errs)
+				return
+			}
+			assert.Equal(t, ValidationErrors{{Field: "payload", Message: `payload must not contain \u0000 (NUL) in any key or string`}}, errs)
+		})
+	}
+}
+
+// Payloads are user input: the check never panics, and only a \u0000 escape
+// in the text can trip it.
+func FuzzValidatePayloadText(f *testing.F) {
+	for _, s := range []string{``, `{"metadata":{"description":"a\u0000b"}}`, `{"variations":{"o\u0000n":true}}`,
+		`{"metadata":{"description":"a\\u0000b"}}`, `{"a":`} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, payload string) {
+		errs := ValidatePayloadText(json.RawMessage(payload))
+		if !strings.Contains(payload, `\u0000`) {
+			assert.Empty(t, errs)
+		}
+	})
+}
+
 func TestValidateFlagTags(t *testing.T) {
 	mkTags := func(n int) string {
 		parts := make([]string, n)

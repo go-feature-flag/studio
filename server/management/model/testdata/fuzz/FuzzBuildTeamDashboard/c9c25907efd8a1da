@@ -1,0 +1,4 @@
+go test fuzz v1
+string("{\"variations\":{\"on\":true,\"off\":false},\"defaultRule\":{\"variation\":\"on\"},\"sCheduledRollout\":[{\"dAte\":\"0000-01-01T00:00:00Z\",\"disABle\":false}]}")
+bool(true)
+bool(true)

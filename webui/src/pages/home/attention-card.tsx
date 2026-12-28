@@ -1,18 +1,18 @@
 import type { ReactNode } from "react";
 import { useTranslate } from "@refinedev/core";
 import { Link } from "react-router";
-import type { FlagInstance } from "@/types/api";
-import { CARD_LIMIT, staleVariation } from "./dashboard";
+import type { StaleFlag } from "@/types/api";
+import { CARD_LIMIT } from "./dashboard";
 import { SectionCard, SectionEmpty } from "./section-card";
 
 // AttentionCard lists what a team should act on: flags serving one variation
-// to everyone (safe to clean up) and flags nobody owns.
+// to everyone for 30+ days (safe to clean up) and flags nobody owns.
 export function AttentionCard({
   stale,
   unowned,
   count,
 }: {
-  stale: FlagInstance[];
+  stale: StaleFlag[];
   unowned: number;
   // Distinct flags needing attention (a flag can be both stale and unowned).
   count: number;
@@ -30,7 +30,7 @@ export function AttentionCard({
             key={f.id}
             dot="bg-warning"
             title={<code className="font-mono">{f.name}</code>}
-            detail={t("home.attention.stale", { variation: staleVariation(f) })}
+            detail={t("home.attention.stale", { variation: f.variation })}
             to={`/flags/${f.id}`}
             action={t("home.attention.review")}
           />

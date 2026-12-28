@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
+import type { TeamDashboard } from "@/types/api";
 import {
   AUDIT_ENTRIES,
-  FLAG,
   IDENTITIES,
   LOADING,
   paginated,
@@ -15,25 +15,45 @@ const iso = (offset: number) => new Date(Date.now() + offset).toISOString();
 // Request suffixes the dashboard makes beyond the preview's defaults.
 const CHANGES = "&pageSize=1";
 const ACTIVITY = "/audit?teamId=t-core&pageSize=5";
-const ROLLOUT = "/flags/f-onboarding";
+const DASHBOARD = "/teams/t-core/dashboard";
+
+const EMPTY_DASHBOARD: TeamDashboard = {
+  staleCount: 0,
+  stale: [],
+  unownedCount: 0,
+  attentionCount: 0,
+  rolloutCount: 0,
+  rollouts: [],
+};
 
 const data = {
   [CHANGES]: { ...paginated([]), total: 27 },
   [ACTIVITY]: paginated(AUDIT_ENTRIES.slice(0, 5)),
-  [ROLLOUT]: {
-    ...FLAG,
-    id: "f-onboarding",
-    name: "new-onboarding",
-    payload: {
-      variations: { on: true, off: false },
-      defaultRule: {
-        progressiveRollout: {
-          initial: { variation: "off", percentage: 0, date: iso(-3 * DAY) },
-          end: { variation: "on", percentage: 100, date: iso(2 * DAY) },
-        },
+  [DASHBOARD]: {
+    staleCount: 1,
+    stale: [
+      {
+        id: "f-max-items",
+        flagsetId: "fs-web",
+        name: "cart-max-items",
+        variation: "high",
+        servedSince: iso(-200 * DAY),
       },
-    },
-  },
+    ],
+    unownedCount: 1,
+    attentionCount: 1,
+    rolloutCount: 1,
+    rollouts: [
+      {
+        id: "f-onboarding",
+        flagsetId: "fs-mobile",
+        name: "new-onboarding",
+        disabled: false,
+        initial: { variation: "off", percentage: 0, date: iso(-3 * DAY) },
+        end: { variation: "on", percentage: 100, date: iso(2 * DAY) },
+      },
+    ],
+  } satisfies TeamDashboard,
 };
 
 const meta = {
@@ -59,6 +79,7 @@ export const EmptyTeam: Story = {
       ...data,
       "/teams/t-core/flagsets": [],
       "/teams/t-core/flags?pageSize=200": paginated([]),
+      [DASHBOARD]: EMPTY_DASHBOARD,
       [CHANGES]: paginated([]),
       [ACTIVITY]: paginated([]),
     },
@@ -69,6 +90,7 @@ export const Loading: Story = {
     data: {
       "/teams/t-core/flagsets": LOADING,
       "/teams/t-core/flags?pageSize=200": LOADING,
+      [DASHBOARD]: LOADING,
       [CHANGES]: LOADING,
       [ACTIVITY]: LOADING,
     },

@@ -614,3 +614,100 @@ func TestFlagRepoGetForUpdate(t *testing.T) {
 		assert.ErrorContains(t, err, "25P02")
 	})
 }
+
+// distribution_changed_at moves only when a saved version changes what the
+// flag serves; ListDashboardRows reads it for the team's live flags only.
+// No closest test sets up version saves: SeedFlag saves the first version only.
+func TestFlagRepoDistributionChangedAt(t *testing.T) {
+	db := testutil.StartPostgres(t)
+	repo := repository.NewFlagRepo(db)
+	versions := repository.NewFlagVersionRepo(db)
+	ctx := t.Context()
+
+	company := testutil.SeedCompany(t, db, "Acme")
+	team := testutil.SeedTeam(t, db, company.ID, "Platform")
+	fs := testutil.SeedFlagset(t, db, team.ID, "prod")
+	other := testutil.SeedFlagset(t, db, testutil.SeedTeam(t, db, company.ID, "Other").ID, "prod")
+	testutil.SeedFlag(t, db, other.ID, "other-team", nil, nil)
+	gone := testutil.SeedFlag(t, db, fs.ID, "gone", nil, nil)
+	require.NoError(t, repo.SoftDelete(ctx, nil, gone.ID))
+	author := testutil.SeedUser(t, db, "alice@acme.com", "Alice", false)
+	flag := testutil.SeedFlag(t, db, fs.ID, "my-flag", json.RawMessage(
+		`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"metadata":{"tags":["a"]}}`), &author.ID)
+
+	changedAt := func() time.Time {
+		rows, err := repo.ListDashboardRows(ctx, team.ID)
+		require.NoError(t, err)
+		require.Len(t, rows, 1, "live flags of the team only")
+		assert.Equal(t, flag.ID, rows[0].ID)
+		assert.False(t, rows[0].Unowned, "owned by its author")
+		return rows[0].DistributionChangedAt
+	}
+	save := func(payload string) {
+		require.NoError(t, pgx.BeginFunc(ctx, db.Pool, func(tx pgx.Tx) error {
+			v, err := versions.Insert(ctx, tx, flag.ID, json.RawMessage(payload), "", &author.ID)
+			if err != nil {
+				return err
+			}
+			_, err = repo.UpdateCurrentVersion(ctx, tx, flag.ID, v.ID)
+			return err
+		}))
+	}
+
+	tests := []struct {
+		name      string
+		change    func()
+		wantMoved bool
+	}{
+		{"metadata only", func() {
+			save(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"metadata":{"tags":["a","b"]}}`)
+		}, false},
+		{"key order, trackEvents and version", func() {
+			save(`{"defaultRule":{"variation":"on"},"variations":{"off":false,"on":true},"trackEvents":false,"version":"2"}`)
+		}, false},
+		{"disable", func() { require.NoError(t, repo.SetDisabled(ctx, nil, flag.ID, true, nil)) }, false},
+		{"enable", func() { require.NoError(t, repo.SetDisabled(ctx, nil, flag.ID, false, nil)) }, false},
+		{"default rule", func() { save(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"off"}}`) }, true},
+		{"variation value", func() { save(`{"variations":{"on":true,"off":true},"defaultRule":{"variation":"off"}}`) }, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before := changedAt()
+			tt.change()
+			after := changedAt()
+			if tt.wantMoved {
+				assert.True(t, after.After(before), "moved from %s to %s", before, after)
+			} else {
+				assert.Equal(t, before, after)
+			}
+		})
+	}
+}
+
+// The dashboard reads a payload as the relay proxy does, through jsonb: with
+// keys differing only in case, jsonb's key order decides which one
+// encoding/json keeps, here the targeting rule. TestFlagRepoDistributionChangedAt
+// covers the timestamp, not how the payload is read.
+func TestFlagRepoListDashboardRowsReadsWhatTheRelayServes(t *testing.T) {
+	db := testutil.StartPostgres(t)
+	repo := repository.NewFlagRepo(db)
+	ctx := t.Context()
+
+	company := testutil.SeedCompany(t, db, "Acme")
+	team := testutil.SeedTeam(t, db, company.ID, "Platform")
+	fs := testutil.SeedFlagset(t, db, team.ID, "prod")
+	testutil.SeedFlag(t, db, fs.ID, "beta", json.RawMessage(`{"variations":{"on":true,"off":false},`+
+		`"defaultRule":{"variation":"off"},"targeting":[{"query":"beta eq true","variation":"on"}],"Targeting":[]}`), nil)
+
+	var served json.RawMessage
+	require.NoError(t, db.Pool.QueryRow(ctx, `SELECT config FROM goff_flags WHERE flag_name = 'beta'`).Scan(&served))
+	relay, err := model.ParseFlagPayload(served)
+	require.NoError(t, err)
+	require.NotNil(t, relay.Rules)
+	require.Len(t, *relay.Rules, 1, "the relay proxy keeps the targeting rule")
+
+	rows, err := repo.ListDashboardRows(ctx, team.ID)
+	require.NoError(t, err)
+	d := model.BuildTeamDashboard(rows, time.Now().Add(2*model.StaleAfter), 5)
+	assert.Zero(t, d.StaleCount, "a flag the relay proxy serves with a targeting rule isn't stale")
+}
